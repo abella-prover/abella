@@ -180,5 +180,28 @@
     (when (get-buffer "*abella-goal*")
       (kill-buffer "*abella-goal*"))))
 
+(ert-deftest abella-test-goal-fold-main-only ()
+  "Folding fits the main conclusion; other subgoals may overflow."
+  (with-temp-buffer
+    (abella-goal-mode)
+    (let ((inhibit-read-only t))
+      (erase-buffer)
+      (insert "Subgoal 1:\n\n")
+      (dotimes (i 3)
+        (let ((beg (point)))
+          (insert (format "H%d : hyp%d\n" (1+ i) (1+ i)))
+          (put-text-property beg (point) 'abella-goal-hyp t)))
+      (insert "============================\n concl\n\n")
+      (insert "Subgoal 2 is:\n foo\n\nSubgoal 3 is:\n bar\n\n")
+      (insert "2 other subgoals.\n"))
+    (let ((needed (count-lines (point-min) (abella--goal-main-end)))
+          (total (count-lines (point-min) (point-max))))
+      ;; Main conclusion is shorter than the whole buffer.
+      (should (< needed total))
+      ;; When the main part fits, trailing subgoals must not force a fold.
+      (should (= (abella--goal-fold-to-height needed) 0))
+      ;; When the main part overflows, fold just enough for it.
+      (should (= (abella--goal-fold-to-height (- needed 1)) 2)))))
+
 (provide 'abella-test)
 ;;; abella-test.el ends here

@@ -59,10 +59,11 @@
 (defcustom abella-goal-auto-fit t
   "When non-nil, automatically fold the goal buffer to fit its window.
 Folding hides a leading block of hypotheses, just enough so the
-conclusion below the `============================' line fits in the
-viewport.  Use `abella-goal-fit' to fold manually and
-`abella-goal-show-all' to reveal everything.  A manual reveal lasts
-until the goal text changes."
+conclusion of the main subgoal below the `============================'
+line fits in the viewport.  Other subgoals and messages may still
+extend past the bottom edge.  Use `abella-goal-fit' to fold manually
+and `abella-goal-show-all' to reveal everything.  A manual reveal
+lasts until the goal text changes."
   :type 'boolean
   :group 'abella)
 
@@ -237,8 +238,40 @@ folding can hide a leading block of them."
                   'face 'shadow))
     (push ov abella--goal-fold-overlays)))
 
+(defun abella--goal-main-end ()
+  "Return the end position of the main subgoal conclusion.
+The conclusion starts on the line after the `====' separator and
+runs until the first blank line, other-subgoal header, or messages
+separator.  Anything after that may extend past the window edge
+without triggering folds."
+  (save-excursion
+    (goto-char (point-min))
+    (if (not (re-search-forward "^=+\\s-*$" nil t))
+        (point-max)
+      (forward-line 1)
+      (let ((end nil))
+        (while (and (not end) (< (point) (point-max)))
+          (cond
+           ((looking-at-p "\\s-*$")
+            (setq end (point)))
+           ((looking-at-p "^Subgoal .*is:\\s-*$")
+            (setq end (point)))
+           ((looking-at-p "^Subgoal ")
+            (setq end (point)))
+           ((looking-at-p "^[0-9]+ other subgoals?\\.\\s-*$")
+            (setq end (point)))
+           ((looking-at-p "^(")
+            (setq end (point)))
+           ((looking-at-p "^-+\\s-*$")
+            (setq end (point)))
+           (t
+            (forward-line 1))))
+        (or end (point-max))))))
+
 (defun abella--goal-fold-to-height (height)
-  "Fold hypotheses from the top so the buffer fits in HEIGHT lines.
+  "Fold hypotheses from the top so the main conclusion fits in HEIGHT lines.
+Only lines through `abella--goal-main-end' must fit; remaining
+subgoals and messages may overflow past the bottom edge.
 Hides a leading block, just enough for `count-lines' to fit.
 Returns the number of folded hypotheses, or 0 when no fold."
   (abella--goal-clear-folds)
@@ -246,10 +279,10 @@ Returns the number of folded hypotheses, or 0 when no fold."
     (let ((n (length bols)))
       (if (or (<= n 0) (not (integerp height)) (<= height 0))
           0
-        (let ((total (count-lines (point-min) (point-max))))
-          (if (<= total height)
+        (let ((needed (count-lines (point-min) (abella--goal-main-end))))
+          (if (<= needed height)
               0
-            (let* ((hidden (min n (+ (- total height) 1)))
+            (let* ((hidden (min n (+ (- needed height) 1)))
                    (start (car bols))
                    (after-last
                     (if (>= hidden n)
@@ -415,7 +448,8 @@ Refits folds locally when only the height changed."
 ;;;; Goal buffer folding commands
 
 (defun abella-goal-fit ()
-  "Fold hypotheses from the top so the conclusion fits in the viewport."
+  "Fold hypotheses from the top so the main conclusion fits in the viewport.
+Other subgoals and messages may still extend past the bottom edge."
   (interactive)
   (let ((buf (get-buffer "*abella-goal*")))
     (unless (buffer-live-p buf)

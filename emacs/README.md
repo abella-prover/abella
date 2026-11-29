@@ -49,13 +49,19 @@ via the stateful `abella_emacs` helper process.
   session inside a theorem, earlier theorems are admitted in-memory and
   highlighted with `abella-skipped-face`.
 - **`*abella-goal*`**: displays the current sequent, remaining subgoals,
-  proof outcome, and any Abella messages or errors.
+  proof outcome, and any Abella messages or errors. When the sequent is
+  taller than its window, a leading block of hypotheses is folded so the
+  conclusion below `============================` fits in the viewport;
+  use `M-x abella-goal-fit` to refold and `M-x abella-goal-show-all` to
+  reveal everything (a reveal lasts until the goal changes).
 
 ## Customization
 
 - `abella-strict` (default `nil`): treat stratification warnings as errors.
 - `abella-name-mode` (default `relaxed`): hypothesis naming discipline
   (`relaxed`, `warn`, or `strict`). Changing either flag resets the session.
+- `abella-goal-auto-fit` (default `t`): automatically fold leading
+  hypotheses in `*abella-goal*` so the conclusion fits in the viewport.
 
 ## Known Limitations
 

@@ -56,6 +56,16 @@
   :set #'abella--set-and-reset
   :group 'abella)
 
+(defcustom abella-goal-auto-fit t
+  "When non-nil, automatically fold the goal buffer to fit its window.
+Folding hides a leading block of hypotheses, just enough so the
+conclusion below the `============================' line fits in the
+viewport.  Use `abella-goal-fit' to fold manually and
+`abella-goal-show-all' to reveal everything.  A manual reveal lasts
+until the goal text changes."
+  :type 'boolean
+  :group 'abella)
+
 (defface abella-checked-face
   '((((class color) (background light)) :background "#e6f4ea")
     (((class color) (background dark))  :background "#1a3324")
@@ -96,6 +106,12 @@
 (defvar-local abella--error-overlay nil)
 (defvar-local abella--busy nil)
 (defvar-local abella--internal-edit nil)
+(defvar-local abella--goal-fold-overlays nil
+  "Fold overlays currently active in the `*abella-goal*' buffer.")
+(defvar-local abella--goal-manual-show-all nil
+  "Non-nil if the user revealed folds; keep revealed until text changes.")
+(defvar-local abella--goal-last-text nil
+  "Goal buffer text at the last render, to spot repeated displays.")
 
 ;;;; UTF-8 byte/position conversions
 
@@ -166,6 +182,86 @@
 
 ;;;; Goal and messages buffers
 
+(defun abella--goal-clear-folds ()
+  "Remove goal fold overlays in the current buffer."
+  (dolist (ov abella--goal-fold-overlays)
+    (when (overlayp ov)
+      (delete-overlay ov)))
+  (setq abella--goal-fold-overlays nil))
+
+(defun abella--goal-hyp-bols ()
+  "Return line beginnings of hypotheses marked `abella-goal-hyp'."
+  (let (bols)
+    (save-excursion
+      (goto-char (point-min))
+      (while (< (point) (point-max))
+        (when (get-text-property (point) 'abella-goal-hyp)
+          (push (point) bols))
+        (forward-line 1)))
+    (nreverse bols)))
+
+(defun abella--goal-mark-display-hyps ()
+  "Mark hypothesis lines in a preformatted goal display.
+The live helper sends a preformatted DISPLAY string, so there
+are no per-hypothesis markers.  Find the `====' separator and
+mark the non-blank, non-header lines above it as hypotheses so
+folding can hide a leading block of them."
+  (save-excursion
+    (goto-char (point-min))
+    (when (re-search-forward "^=+\\s-*$" nil t)
+      (let ((sep-beg (line-beginning-position)))
+        (goto-char (point-min))
+        (while (< (point) sep-beg)
+          (let ((bol (point))
+                (eol (line-end-position)))
+            (unless (or (get-text-property bol 'abella-goal-hyp)
+                        (save-excursion
+                          (goto-char bol)
+                          (looking-at-p
+                           "\\s-*$\\|^Subgoal \\|^Variables:")))
+              (put-text-property bol eol 'abella-goal-hyp t)))
+          (forward-line 1))))))
+
+(defun abella--goal-make-fold (start end count)
+  "Hide [START, END) in the goal buffer, showing COUNT as folded."
+  (add-to-invisibility-spec 'abella-goal-fold)
+  (let ((ov (make-overlay start end)))
+    (overlay-put ov 'invisible 'abella-goal-fold)
+    (overlay-put ov 'evaporate t)
+    (overlay-put ov 'isearch-open-invisible #'delete-overlay)
+    (overlay-put ov 'before-string
+                 (propertize
+                  (format "  ... [%d %s folded] ...\n" count
+                          (if (= count 1)
+                              "hypothesis" "hypotheses"))
+                  'face 'shadow))
+    (push ov abella--goal-fold-overlays)))
+
+(defun abella--goal-fold-to-height (height)
+  "Fold hypotheses from the top so the buffer fits in HEIGHT lines.
+Hides a leading block, just enough for `count-lines' to fit.
+Returns the number of folded hypotheses, or 0 when no fold."
+  (abella--goal-clear-folds)
+  (let ((bols (abella--goal-hyp-bols)))
+    (let ((n (length bols)))
+      (if (or (<= n 0) (not (integerp height)) (<= height 0))
+          0
+        (let ((total (count-lines (point-min) (point-max))))
+          (if (<= total height)
+              0
+            (let* ((hidden (min n (+ (- total height) 1)))
+                   (start (car bols))
+                   (after-last
+                    (if (>= hidden n)
+                        (save-excursion
+                          (goto-char (car (last bols)))
+                          (forward-line 1)
+                          (point))
+                      (nth hidden bols))))
+              (when (> hidden 0)
+                (abella--goal-make-fold start after-last hidden))
+              hidden)))))))
+
 (defun abella--goal-width ()
   "Return target column width for `*abella-goal*'."
   (let ((win (get-buffer-window "*abella-goal*" t)))
@@ -178,26 +274,39 @@
           (max 20 (- cur-w 1)))))))
 
 (defun abella--on-window-size-change (_frame)
-  "Re-format `*abella-goal*' if its window width changed."
-  (when (and (not noninteractive)
-             (abella--process-alive-p)
-             (null abella--in-flight)
-             (null abella--pending-queue)
-             (buffer-live-p abella--active-buffer))
+  "Re-format `*abella-goal*' if its window width changed.
+Refits folds locally when only the height changed."
+  (when (not noninteractive)
     (let ((win (get-buffer-window "*abella-goal*" t)))
       (when (window-live-p win)
         (let ((w (max 20 (- (window-body-width win) 1))))
-          (unless (eql w abella--last-goal-width)
-            (setq abella--last-goal-width w)
-            (abella--enqueue abella--active-buffer
-                             `((op . "format_goal")
-                               (width . ,w)))))))))
+          (if (not (eql w abella--last-goal-width))
+              (when (and (abella--process-alive-p)
+                         (null abella--in-flight)
+                         (null abella--pending-queue)
+                         (buffer-live-p abella--active-buffer))
+                (setq abella--last-goal-width w)
+                (abella--enqueue abella--active-buffer
+                                 `((op . "format_goal")
+                                   (width . ,w))))
+            (abella--goal-refit-for-window win)))))))
+
+(defun abella--goal-refit-for-window (win)
+  "Refold `*abella-goal*' for WIN unless the user revealed it."
+  (when abella-goal-auto-fit
+    (let ((buf (get-buffer "*abella-goal*")))
+      (when (buffer-live-p buf)
+        (with-current-buffer buf
+          (unless abella--goal-manual-show-all
+            (abella--goal-fold-to-height
+             (window-body-height win))))))))
 
 (define-derived-mode abella-goal-mode special-mode "Abella-Goal"
   "Major mode for the `*abella-goal*' buffer."
   (setq-local font-lock-defaults
               (list (append abella-goals-font-lock-keywords
                             abella-response-font-lock-keywords)))
+  (add-to-invisibility-spec 'abella-goal-fold)
   (add-hook 'window-size-change-functions #'abella--on-window-size-change nil t))
 
 (defun abella--collect-display-messages (messages err)
@@ -227,11 +336,13 @@
     (with-current-buffer buf
       (unless (derived-mode-p 'abella-goal-mode)
         (abella-goal-mode))
+      (abella--goal-clear-folds)
       (let ((inhibit-read-only t))
         (erase-buffer)
         (cond
          (has-display
-          (insert display "\n"))
+          (insert display "\n")
+          (abella--goal-mark-display-hyps))
          (goal
           (let ((vars (alist-get 'vars goal))
                 (hyps (alist-get 'hyps goal))
@@ -251,7 +362,9 @@
                     (insert (format " %s" vname)))))
               (insert "\n"))
             (seq-doseq (h hyps)
-              (insert (format "%s : %s\n" (elt h 0) (elt h 1))))
+              (let ((beg (point)))
+                (insert (format "%s : %s\n" (elt h 0) (elt h 1)))
+                (put-text-property beg (point) 'abella-goal-hyp t)))
             (insert "============================\n ")
             (insert gstr "\n")
             (when (> more 0)
@@ -274,6 +387,12 @@
                 (put-text-property start (point) 'face 'error)))))
         (when (and (not has-body) (null entries))
           (insert "No proof in progress.\n"))
+        (let ((new-text (buffer-string)))
+          (unless (and abella--goal-manual-show-all
+                       abella--goal-last-text
+                       (equal new-text abella--goal-last-text))
+            (setq abella--goal-manual-show-all nil))
+          (setq abella--goal-last-text new-text))
         (goto-char (point-min))))
     (unless noninteractive
       (unless (get-buffer-window buf t)
@@ -288,7 +407,55 @@
               (setq abella--last-goal-width w)
               (abella--enqueue abella--active-buffer
                                `((op . "format_goal")
-                                 (width . ,w))))))))))
+                                 (width . ,w))))))
+        (when (window-live-p win)
+          (abella--goal-maybe-auto-fit buf win))))))
+
+;;;; Goal buffer folding commands
+
+(defun abella-goal-fit ()
+  "Fold hypotheses from the top so the conclusion fits in the viewport."
+  (interactive)
+  (let ((buf (get-buffer "*abella-goal*")))
+    (unless (buffer-live-p buf)
+      (user-error "No Abella goal buffer"))
+    (with-current-buffer buf
+      (let ((win (get-buffer-window buf t)))
+        (unless (window-live-p win)
+          (user-error "Abella goal buffer is not displayed"))
+        (setq abella--goal-manual-show-all nil)
+        (let ((n (abella--goal-fold-to-height
+                  (window-body-height win))))
+          (when (called-interactively-p 'any)
+            (if (> n 0)
+                (message "Abella: folded %d %s" n
+                         (if (= n 1)
+                             "hypothesis" "hypotheses"))
+              (message "Abella: goal fits, nothing folded")))
+          n)))))
+
+(defun abella-goal-show-all ()
+  "Reveal hypotheses folded by `abella-goal-fit'.
+Stays revealed until the goal text changes."
+  (interactive)
+  (let ((buf (get-buffer "*abella-goal*")))
+    (unless (buffer-live-p buf)
+      (user-error "No Abella goal buffer"))
+    (with-current-buffer buf
+      (abella--goal-clear-folds)
+      (setq abella--goal-manual-show-all t))
+    (when (called-interactively-p 'any)
+      (message "Abella: all hypotheses revealed"))))
+
+(defun abella--goal-maybe-auto-fit (buf win)
+  "Fold BUF to fit WIN when `abella-goal-auto-fit' is non-nil.
+Skips folding if the user revealed the current goal text."
+  (when (and abella-goal-auto-fit
+             (buffer-live-p buf)
+             (window-live-p win))
+    (with-current-buffer buf
+      (unless abella--goal-manual-show-all
+        (abella--goal-fold-to-height (window-body-height win))))))
 
 ;;;; Process management and JSON-line protocol
 

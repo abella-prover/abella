@@ -34,9 +34,10 @@ via the stateful `abella_emacs` helper process.
 |---|---|---|
 | `C-c RET` / `C-c <C-return>` | `abella-check-to-cursor` | Check or rewind to point (`C-u` disables skip-to-target) |
 | `C-c C-n` | `abella-check-next` | Check the single command at the tip |
-| `C-c C-p` | `abella-undo-prev` | Undo the last checked command |
+| `C-c C-p` / `C-c C-u` | `abella-undo-prev` | Undo the last checked command |
 | `C-c C-b` | `abella-check-buffer` | Check the entire buffer |
 | `C-c C-c` | `abella-interrupt` | Interrupt a running check (`SIGINT`) |
+| `C-c C-x` | `abella-reset` | Reset the Abella session |
 | `C-c .` / `C-c C-.` | `abella-goto-tip` | Jump to the current tip |
 
 ## Buffers and Overlays

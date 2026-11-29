@@ -72,7 +72,7 @@ val back : int -> outcome
 val try_command : ?start:start_pos -> string -> outcome
 
 val current_state : unit -> Json.t option
-val current_display : unit -> string
+val current_display : ?margin:int -> unit -> string
 val in_proof : unit -> bool
 
 val scan_commands : ?filename:string -> string -> scan_result

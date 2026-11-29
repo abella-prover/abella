@@ -828,10 +828,10 @@ let update_focused to_string f =
 
 (* Proof-state display *)
 
-let get_display () =
+let get_display ?margin () =
   match !istate with
   | None -> "@\nNo proof in progress.@\n@\n"
-  | Some st -> Prover.get_display st
+  | Some st -> Prover.get_display ?margin st
 
 let maybe_print_interactions () =
   if !Setup.print_interactions && !Setup.mode = `batch then

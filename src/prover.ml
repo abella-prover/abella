@@ -3122,9 +3122,16 @@ let format_unfocused st =
         f.bullet n
         (if n = 1 then "" else "s")
 
-let get_display st =
+let get_display ?margin st =
   let buf = Buffer.create 100 in
   let fmt = Format.formatter_of_buffer buf in
+  begin match margin with
+  | Some m ->
+      let m = max 20 m in
+      Format.pp_set_margin fmt m ;
+      Format.pp_set_max_indent fmt (max 10 (m - 10))
+  | None -> ()
+  end ;
   begin
     Format.pp_open_box fmt 0 ;
     begin match st.focused with

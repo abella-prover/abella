@@ -164,6 +164,34 @@ let test_phase2_thmod_and_fallback () =
   check string "fallback ok" "ok" (get_string "status" r2) ;
   check int "fallback skip_boundary 0" 0 (get_int "skip_boundary" r2)
 
+let test_display_width_formatting () =
+  let st = Emacs_session.create () in
+  ignore (Emacs_session.handle st (init_req ())) ;
+  let text =
+    "Theorem t_long : (true /\\ true /\\ true /\\ true) -> \
+     (true /\\ true /\\ true /\\ true) -> \
+     (true /\\ true /\\ true /\\ true).\n"
+  in
+  let r_narrow =
+    Emacs_session.handle st
+      (`Assoc [ "op", `String "check_to" ;
+                "cursor", `Int (String.length text) ;
+                "text", `String text ;
+                "noSkip", `Bool true ;
+                "width", `Int 40 ])
+  in
+  let disp_narrow = get_string "display" r_narrow in
+  let lines_narrow = String.split_on_char '\n' disp_narrow in
+  let r_wide =
+    Emacs_session.handle st
+      (`Assoc [ "op", `String "format_goal" ;
+                "width", `Int 160 ])
+  in
+  let disp_wide = get_string "display" r_wide in
+  let lines_wide = String.split_on_char '\n' disp_wide in
+  check bool "narrow wraps into more lines than wide"
+    true (List.length lines_narrow > List.length lines_wide)
+
 let () =
   Alcotest.run "Abella_emacs" [
     "Emacs_session", [
@@ -172,5 +200,6 @@ let () =
       test_case "unicode_offsets" `Quick test_unicode_offsets ;
       test_case "phase2_skip_and_parity" `Quick test_phase2_skip_and_parity ;
       test_case "phase2_thmod_and_fallback" `Quick test_phase2_thmod_and_fallback ;
+      test_case "display_width_formatting" `Quick test_display_width_formatting ;
     ]
   ]

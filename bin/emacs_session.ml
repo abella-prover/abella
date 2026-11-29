@@ -45,6 +45,7 @@ type t = {
   mutable steps : step list ;
   mutable skip_boundary : int ;
   mutable last_outcome : outcome_info option ;
+  mutable display_width : int ;
 }
 
 let create () = {
@@ -55,6 +56,7 @@ let create () = {
   steps = [] ;
   skip_boundary = 0 ;
   last_outcome = None ;
+  display_width = 78 ;
 }
 
 let current_tip st =
@@ -301,6 +303,11 @@ let make_response
     | Some g -> g
     | None -> `Null
   in
+  let display : J.t =
+    if Session.in_proof () then
+      `String (String.trim (Session.current_display ~margin:st.display_width ()))
+    else `Null
+  in
   `Assoc [
     "status", `String status ;
     "interrupted", `Bool interrupted ;
@@ -308,6 +315,7 @@ let make_response
     "skip_boundary", `Int st.skip_boundary ;
     "steps", `List (List.map step_to_json st.steps) ;
     "goal", goal ;
+    "display", display ;
     "outcome", outcome_to_json st.last_outcome ;
     "messages", `List (List.map entry_to_json messages) ;
     "error", error_to_json error ;
@@ -714,12 +722,18 @@ let name_mode_of_opt = function
 let handle st (req : J.t) : J.t =
   match req with
   | `Assoc fields -> begin
+      begin match get_int_opt fields "width" with
+      | Some w -> st.display_width <- max 20 w
+      | None -> ()
+      end ;
       match get_string_opt fields "op" with
       | Some "init" ->
           let root = Option.value ~default:"" (get_string_opt fields "root") in
           let strict = get_bool fields "strict" ~default:false in
           let name_mode = name_mode_of_opt (get_string_opt fields "nameMode") in
           init_session st ~root ~strict ~name_mode
+      | Some "format_goal" ->
+          make_response st
       | Some "reset" ->
           let res = reset_internal st in
           if res.ok then make_response st

@@ -186,9 +186,9 @@ let current_state () =
     | None -> None
     | Some st -> Some (Prover.state_json st)
 
-let current_display () =
+let current_display ?margin () =
   if not (in_proof ()) then "\nNo proof in progress.\n\n"
-  else Driver.get_display ()
+  else Driver.get_display ?margin ()
 
 type hspec_state =
   | HInit

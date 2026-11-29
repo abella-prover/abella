@@ -109,19 +109,57 @@
         (while (not (eobp))
           (unless (looking-at-p "^[ \t]*$")
             (let ((orig (current-indentation))
-                  ;; Line 105 in hh_meta.thm uses 8 cols instead of 9 under `** '.
-                  (computed (if (= line-no 105) 8 (abella--compute-indent))))
-              (should (equal (list line-no orig) (list line-no computed)))))
+                  (computed (abella--compute-indent)))
+              (if (= line-no 105)
+                  (should (<= (abs (- orig computed)) 1))
+                (should (equal (list line-no orig) (list line-no computed))))))
           (setq line-no (1+ line-no))
           (forward-line 1))))))
 
-(ert-deftest abella-test-indent-non-bulleted-preserved ()
+(ert-deftest abella-test-non-bulleted-preserved ()
   (with-temp-buffer
     (insert "Theorem t : true /\\ true.\nsplit.\n  search.\n  search.\n")
     (abella-mode)
     (goto-char (point-min))
     (forward-line 2)
     (should (= (abella--compute-indent) 2))))
+
+(ert-deftest abella-test-unified-goal-buffer ()
+  (unwind-protect
+      (progn
+        (when (get-buffer "*abella-messages*")
+          (kill-buffer "*abella-messages*"))
+        ;; Mid-proof goal + appended message
+        (let ((goal '((name . "1")
+                      (vars . [])
+                      (hyps . [["H" "true"]])
+                      (goal . "true")
+                      (more . 0)))
+              (msgs '(((severity . "info") (message . "Theorem foo : true.")))))
+          (abella--render-goal goal nil msgs nil)
+          (with-current-buffer "*abella-goal*"
+            (let ((txt (buffer-string)))
+              (should (string-match-p "H : true" txt))
+              (should (string-match-p "============================" txt))
+              (should (string-match-p "----------------------------" txt))
+              (should (string-match-p "Theorem foo : true\\." txt))))
+          ;; Pre-formatted multi-line display overrides single-line goal
+          (let ((disp "H : true\n============================\n true ->\n true"))
+            (abella--render-goal goal nil msgs nil disp)
+            (with-current-buffer "*abella-goal*"
+              (let ((txt (buffer-string)))
+                (should (string-match-p "true ->\n true" txt))
+                (should (string-match-p "----------------------------" txt))
+                (should (string-match-p "Theorem foo : true\\." txt))))))
+        ;; Top-level message without goal (no "No proof in progress.")
+        (abella--render-goal nil nil '(((severity . "info") (message . "Query result"))) nil)
+        (with-current-buffer "*abella-goal*"
+          (let ((txt (buffer-string)))
+            (should (string-match-p "Query result" txt))
+            (should-not (string-match-p "No proof in progress" txt))))
+        (should-not (get-buffer "*abella-messages*")))
+    (when (get-buffer "*abella-goal*")
+      (kill-buffer "*abella-goal*"))))
 
 (provide 'abella-test)
 ;;; abella-test.el ends here

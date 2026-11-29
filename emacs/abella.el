@@ -84,6 +84,7 @@
 (defvar abella--in-flight nil)
 (defvar abella--pending-queue nil)
 (defvar abella--line-buffer "")
+(defvar abella--last-goal-width nil)
 
 ;;;; Buffer-local state
 
@@ -165,21 +166,72 @@
 
 ;;;; Goal and messages buffers
 
+(defun abella--goal-width ()
+  "Return target column width for `*abella-goal*'."
+  (let ((win (get-buffer-window "*abella-goal*" t)))
+    (if (window-live-p win)
+        (max 20 (- (window-body-width win) 1))
+      (let ((cur-w (window-body-width)))
+        (if (and (integerp split-width-threshold)
+                 (>= cur-w split-width-threshold))
+            (max 20 (- (/ cur-w 2) 2))
+          (max 20 (- cur-w 1)))))))
+
+(defun abella--on-window-size-change (_frame)
+  "Re-format `*abella-goal*' if its window width changed."
+  (when (and (not noninteractive)
+             (abella--process-alive-p)
+             (null abella--in-flight)
+             (null abella--pending-queue)
+             (buffer-live-p abella--active-buffer))
+    (let ((win (get-buffer-window "*abella-goal*" t)))
+      (when (window-live-p win)
+        (let ((w (max 20 (- (window-body-width win) 1))))
+          (unless (eql w abella--last-goal-width)
+            (setq abella--last-goal-width w)
+            (abella--enqueue abella--active-buffer
+                             `((op . "format_goal")
+                               (width . ,w)))))))))
+
 (define-derived-mode abella-goal-mode special-mode "Abella-Goal"
   "Major mode for the `*abella-goal*' buffer."
   (setq-local font-lock-defaults
               (list (append abella-goals-font-lock-keywords
-                            abella-response-font-lock-keywords))))
+                            abella-response-font-lock-keywords)))
+  (add-hook 'window-size-change-functions #'abella--on-window-size-change nil t))
 
-(defun abella--render-goal (goal outcome)
-  "Render GOAL and OUTCOME into `*abella-goal*'."
-  (let ((buf (get-buffer-create "*abella-goal*")))
+(defun abella--collect-display-messages (messages err)
+  "Collect (SEVERITY . TEXT) pairs from MESSAGES and optional ERR."
+  (let ((entries nil)
+        (seen-texts nil))
+    (seq-doseq (m messages)
+      (let ((sev (or (alist-get 'severity m) "info"))
+            (txt (string-trim-right (or (alist-get 'message m) ""))))
+        (unless (string-empty-p txt)
+          (push (cons sev txt) entries)
+          (push txt seen-texts))))
+    (when err
+      (let ((emsg (string-trim-right (or (alist-get 'message err) ""))))
+        (when (and (not (string-empty-p emsg))
+                   (not (member emsg seen-texts)))
+          (push (cons "error" emsg) entries))))
+    (nreverse entries)))
+
+(defun abella--render-goal (goal outcome &optional messages err display)
+  "Render GOAL, OUTCOME, MESSAGES, ERR, and DISPLAY into `*abella-goal*'."
+  (let ((buf (get-buffer-create "*abella-goal*"))
+        (entries (abella--collect-display-messages messages err))
+        (has-display (and (stringp display) (not (string-empty-p display))))
+        (has-body (or goal outcome (and (stringp display)
+                                        (not (string-empty-p display))))))
     (with-current-buffer buf
       (unless (derived-mode-p 'abella-goal-mode)
         (abella-goal-mode))
       (let ((inhibit-read-only t))
         (erase-buffer)
         (cond
+         (has-display
+          (insert display "\n"))
          (goal
           (let ((vars (alist-get 'vars goal))
                 (hyps (alist-get 'hyps goal))
@@ -209,22 +261,34 @@
               (insert "\n" unfocused "\n"))))
          (outcome
           (let ((msg (or (alist-get 'message outcome) "")))
-            (insert msg "\n")))
-         (t
-          (insert "No proof in progress.\n")))
-        (goto-char (point-min))))))
-
-(defun abella--log-messages (messages)
-  "Append non-empty MESSAGES to `*abella-messages*'."
-  (when (> (length messages) 0)
-    (let ((buf (get-buffer-create "*abella-messages*")))
-      (with-current-buffer buf
-        (let ((inhibit-read-only t))
-          (goto-char (point-max))
-          (seq-doseq (m messages)
-            (let ((sev (or (alist-get 'severity m) "info"))
-                  (txt (or (alist-get 'message m) "")))
-              (insert (format "[%s] %s\n" sev txt)))))))))
+            (insert msg "\n"))))
+        (when entries
+          (when has-body
+            (insert "\n----------------------------\n"))
+          (dolist (entry entries)
+            (let ((sev (car entry))
+                  (txt (cdr entry))
+                  (start (point)))
+              (insert txt "\n")
+              (when (string= sev "error")
+                (put-text-property start (point) 'face 'error)))))
+        (when (and (not has-body) (null entries))
+          (insert "No proof in progress.\n"))
+        (goto-char (point-min))))
+    (unless noninteractive
+      (unless (get-buffer-window buf t)
+        (display-buffer buf '(nil (inhibit-same-window . t))))
+      (let ((win (get-buffer-window buf t)))
+        (when (and (window-live-p win)
+                   has-display
+                   (abella--process-alive-p)
+                   (buffer-live-p abella--active-buffer))
+          (let ((w (max 20 (- (window-body-width win) 1))))
+            (unless (eql w abella--last-goal-width)
+              (setq abella--last-goal-width w)
+              (abella--enqueue abella--active-buffer
+                               `((op . "format_goal")
+                                 (width . ,w))))))))))
 
 ;;;; Process management and JSON-line protocol
 
@@ -273,6 +337,7 @@
                (skip-b (or (alist-get 'skip_boundary resp) 0))
                (steps (alist-get 'steps resp))
                (goal (alist-get 'goal resp))
+               (display (alist-get 'display resp))
                (outcome (alist-get 'outcome resp))
                (messages (alist-get 'messages resp))
                (err (alist-get 'error resp)))
@@ -289,8 +354,9 @@
             (abella--clear-error-overlay))
           (when interrupted
             (message "Abella interrupted."))
-          (abella--log-messages messages)
-          (abella--render-goal goal outcome)
+          (abella--render-goal goal outcome messages
+                               (and (string= status "error") err)
+                               display)
           (when cb
             (funcall cb resp)))))
     (abella--dispatch-next)))
@@ -351,9 +417,14 @@
 (defun abella--enqueue (buf payload &optional callback)
   "Enqueue JSON PAYLOAD for BUF with optional CALLBACK."
   (abella--ensure-process)
-  (setq abella--pending-queue
-        (append abella--pending-queue
-                (list (list :buffer buf :payload payload :callback callback))))
+  (let* ((w (or (alist-get 'width payload) (abella--goal-width)))
+         (full-payload (if (assq 'width payload)
+                           payload
+                         (cons (cons 'width w) payload))))
+    (setq abella--last-goal-width w)
+    (setq abella--pending-queue
+          (append abella--pending-queue
+                  (list (list :buffer buf :payload full-payload :callback callback)))))
   (abella--dispatch-next))
 
 (defun abella--ensure-session (buf)
@@ -731,7 +802,8 @@ the stateful `abella_emacs' helper process:
   used).  The checked prefix remains editable; edits before the tip
   automatically rewind the prover state to the preceding command
   boundary.
-- Structured goals and proof outcomes are displayed in `*abella-goal*`.
+- Structured goals, proof outcomes, and Abella messages are displayed in
+  `*abella-goal*`.
 - Bullet-driven indentation is bound to `TAB' (`abella-indent-line').
 
 Keybindings:

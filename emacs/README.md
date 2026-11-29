@@ -47,9 +47,8 @@ via the stateful `abella_emacs` helper process.
 - **Skipped prefix** `[0, skip_boundary)`: when `C-c RET` starts from a fresh
   session inside a theorem, earlier theorems are admitted in-memory and
   highlighted with `abella-skipped-face`.
-- **`*abella-goal*`**: displays the current sequent, remaining subgoals, and
-  proof outcome.
-- **`*abella-messages*`**: logs informational and diagnostic messages.
+- **`*abella-goal*`**: displays the current sequent, remaining subgoals,
+  proof outcome, and any Abella messages or errors.
 
 ## Customization
 

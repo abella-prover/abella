@@ -196,6 +196,14 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
     in
     if not use_artifact then
       decode (compile_source ~modname)
+    else if !Driver_setup.import_mode = `auto
+            && Src.is_stale
+            && not (Source.virtual_exists Src.path)
+            && not !Driver_setup.recurse then
+      (* Local import with no usable .thc on disk and recursive
+         subprocesses disabled (e.g., Emacs auto mode): compile the
+         source in-process like batch mode does via a subprocess. *)
+      decode (compile_source ~modname)
     else begin
       if Src.is_stale then begin
         if Source.virtual_exists Src.path then
@@ -217,10 +225,12 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
         let bytes =
           if Source.virtual_exists Src.path then
             compile_source ~modname
-          else begin
+          else if !Driver_setup.recurse
+                  || !Driver_setup.import_mode <> `auto then begin
             recursive_invoke () ;
             Src.thc_contents ()
-          end
+          end else
+            compile_source ~modname
         in
         decode bytes
       end else

@@ -37,7 +37,7 @@ via the stateful `abella_emacs` helper process.
 | `C-c C-p` / `C-c C-u` | `abella-undo-prev` | Undo the last checked command |
 | `C-c C-b` | `abella-check-buffer` | Check the entire buffer |
 | `C-c C-c` | `abella-interrupt` | Interrupt a running check (`SIGINT`) |
-| `C-c C-x` | `abella-reset` | Reset the Abella session |
+| `C-c C-x` | `abella-reset` | Reset the Abella session and bury `*abella-goal*` |
 | `C-c .` / `C-c C-.` | `abella-goto-tip` | Jump to the current tip |
 
 ## Buffers and Overlays

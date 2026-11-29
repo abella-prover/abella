@@ -161,5 +161,24 @@
     (when (get-buffer "*abella-goal*")
       (kill-buffer "*abella-goal*"))))
 
+(ert-deftest abella-test-reset-buries-goal ()
+  (unwind-protect
+      (let ((goal '((name . "1")
+                    (vars . [])
+                    (hyps . [["H" "true"]])
+                    (goal . "true")
+                    (more . 0))))
+        (abella--render-goal goal nil nil nil)
+        (should (buffer-live-p (get-buffer "*abella-goal*")))
+        (abella--bury-goal-buffer)
+        (should (buffer-live-p (get-buffer "*abella-goal*")))
+        (with-temp-buffer
+          (abella-mode)
+          (abella-reset)
+          (should (= abella--tip 0))
+          (should (buffer-live-p (get-buffer "*abella-goal*")))))
+    (when (get-buffer "*abella-goal*")
+      (kill-buffer "*abella-goal*"))))
+
 (provide 'abella-test)
 ;;; abella-test.el ends here

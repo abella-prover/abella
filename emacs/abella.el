@@ -395,8 +395,9 @@ Refits folds locally when only the height changed."
           (setq abella--goal-last-text new-text))
         (goto-char (point-min))))
     (unless noninteractive
-      (unless (get-buffer-window buf t)
-        (display-buffer buf '(nil (inhibit-same-window . t))))
+      (when (or has-body entries)
+        (unless (get-buffer-window buf t)
+          (display-buffer buf '(nil (inhibit-same-window . t)))))
       (let ((win (get-buffer-window buf t)))
         (when (and (window-live-p win)
                    has-display
@@ -456,6 +457,18 @@ Skips folding if the user revealed the current goal text."
     (with-current-buffer buf
       (unless abella--goal-manual-show-all
         (abella--goal-fold-to-height (window-body-height win))))))
+
+(defun abella--bury-goal-buffer (&optional _resp)
+  "Bury `*abella-goal*' and quit the windows showing it.
+Hides the stale goal after `abella-reset'; also runs as the
+`init' callback so the async re-render does not pop it back up."
+  (let ((gbuf (get-buffer "*abella-goal*")))
+    (when (buffer-live-p gbuf)
+      (dolist (win (get-buffer-window-list gbuf nil t))
+        (when (window-live-p win)
+          (quit-window nil win)))
+      (with-current-buffer gbuf
+        (bury-buffer)))))
 
 ;;;; Process management and JSON-line protocol
 
@@ -734,7 +747,8 @@ With prefix argument NO-SKIP, disable skip-to-target optimization."
       (recenter))))
 
 (defun abella-reset ()
-  "Reset the Abella session for the current buffer."
+  "Reset the Abella session for the current buffer.
+Buries the `*abella-goal*' buffer."
   (interactive)
   (let ((buf (if (derived-mode-p 'abella-mode)
                  (current-buffer)
@@ -742,6 +756,7 @@ With prefix argument NO-SKIP, disable skip-to-target optimization."
     (when (buffer-live-p buf)
       (with-current-buffer buf
         (abella--reset-buffer-state))
+      (abella--bury-goal-buffer)
       (when (abella--process-alive-p)
         (setq abella--active-buffer buf)
         (abella--enqueue
@@ -749,10 +764,12 @@ With prefix argument NO-SKIP, disable skip-to-target optimization."
          `((op . "init")
            (root . ,(abella--buffer-root buf))
            (strict . ,(if abella-strict t :json-false))
-           (nameMode . ,(symbol-name abella-name-mode))))))))
+           (nameMode . ,(symbol-name abella-name-mode)))
+         #'abella--bury-goal-buffer)))))
 
 (defun abella-restart ()
-  "Kill and restart the `abella_emacs' helper process."
+  "Kill and restart the `abella_emacs' helper process.
+Buries the `*abella-goal*' buffer."
   (interactive)
   (when (processp abella--process)
     (ignore-errors (delete-process abella--process)))
@@ -764,6 +781,7 @@ With prefix argument NO-SKIP, disable skip-to-target optimization."
     (with-current-buffer abella--active-buffer
       (abella--reset-buffer-state)))
   (setq abella--active-buffer nil)
+  (abella--bury-goal-buffer)
   (when (derived-mode-p 'abella-mode)
     (abella--ensure-session (current-buffer))))
 

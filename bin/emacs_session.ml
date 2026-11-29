@@ -437,6 +437,21 @@ let active_theorem_name st =
   | [] -> None
   | s :: _ -> if Session.in_proof () then s.theorem else None
 
+let goal_key st =
+  let state_key =
+    match Session.current_state () with
+    | None -> "none"
+    | Some g -> J.to_string g
+  in
+  let outcome_key =
+    match st.last_outcome with
+    | None -> "none"
+    | Some o ->
+        o.status ^ "|" ^ o.message ^ "|"
+        ^ (match o.theorem with Some t -> t | None -> "")
+  in
+  (Session.in_proof (), state_key, outcome_key)
+
 let run_single_chunk st ~skip (chunk : Session.command_chunk) =
   let from_off = chunk.start.offset in
   let to_off = from_off + String.length chunk.text in
@@ -522,6 +537,15 @@ let check_to st ~cursor ~text ?target ?(no_skip = false) () =
             st
       | Ok () ->
           let all_msgs = ref [] in
+          let prev_key = ref (goal_key st) in
+          let add_entries entries =
+            let cur = goal_key st in
+            if cur = !prev_key then
+              all_msgs := !all_msgs @ entries
+            else
+              all_msgs := entries ;
+            prev_key := cur
+          in
           let skip_err = ref None in
           let interrupted = ref false in
           if st.steps = [] && not no_skip then begin
@@ -539,13 +563,13 @@ let check_to st ~cursor ~text ?target ?(no_skip = false) () =
                   | c :: rest ->
                       begin match run_single_chunk st ~skip:true c with
                       | `Ok entries ->
-                          all_msgs := !all_msgs @ entries ;
+                          add_entries entries ;
                           run_skip rest
                       | `Interrupted entries ->
-                          all_msgs := !all_msgs @ entries ;
+                          add_entries entries ;
                           interrupted := true
                       | `Error (err, entries) ->
-                          all_msgs := !all_msgs @ entries ;
+                          add_entries entries ;
                           skip_err := Some err
                       end
                 in
@@ -585,13 +609,13 @@ let check_to st ~cursor ~text ?target ?(no_skip = false) () =
                   | c :: rest ->
                       begin match run_single_chunk st ~skip:false c with
                       | `Ok entries ->
-                          all_msgs := !all_msgs @ entries ;
+                          add_entries entries ;
                           run_normal rest
                       | `Interrupted entries ->
-                          all_msgs := !all_msgs @ entries ;
+                          add_entries entries ;
                           interrupted := true
                       | `Error (err, entries) ->
-                          all_msgs := !all_msgs @ entries ;
+                          add_entries entries ;
                           err_opt := Some err
                       end
                 in

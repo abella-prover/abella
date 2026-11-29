@@ -192,6 +192,70 @@ let test_display_width_formatting () =
   check bool "narrow wraps into more lines than wide"
     true (List.length lines_narrow > List.length lines_wide)
 
+let get_messages json =
+  match get_field "messages" json with
+  | Some (`List lst) ->
+      List.filter_map
+        (function
+          | `Assoc fields -> begin
+              match List.assoc_opt "message" fields with
+              | Some (`String s) -> Some s
+              | _ -> None
+            end
+          | _ -> None)
+        lst
+  | _ -> []
+
+let contains_sub ~sub s =
+  let slen = String.length sub in
+  let len = String.length s in
+  let rec loop i =
+    if i > len - slen then false
+    else if String.sub s i slen = sub then true
+    else loop (i + 1)
+  in
+  loop 0
+
+let test_import_messages_pruned_on_goal_change () =
+  let dir = Filename.temp_dir "abella_emacs_import" "" in
+  let write path content =
+    let oc = open_out path in
+    output_string oc content ;
+    close_out oc
+  in
+  write (Filename.concat dir "imported.thm")
+    "Theorem t0 : true.\nsearch.\n" ;
+  let main = Filename.concat dir "main.thm" in
+  let main_text =
+    "Import \"imported\".\nTheorem t1 : true.\nsearch.\n"
+  in
+  write main main_text ;
+  let st = Emacs_session.create () in
+  ignore (Emacs_session.handle st (init_req ~root:main ())) ;
+  (* Import alone leaves the goal unchanged, so its output is shown. *)
+  let r1 =
+    Emacs_session.handle st (check_to_req ~no_skip:true 19 main_text)
+  in
+  check string "import ok" "ok" (get_string "status" r1) ;
+  let msgs1 = get_messages r1 in
+  check bool "import message shown when goal unchanged" true
+    (List.exists (contains_sub ~sub:"Importing") msgs1) ;
+  (* Full check ends with "Proof completed"; the earlier import output
+     must not be appended to it. *)
+  ignore (Emacs_session.handle st (init_req ~root:main ())) ;
+  let r2 =
+    Emacs_session.handle st
+      (check_to_req (String.length main_text) main_text)
+  in
+  check string "full ok" "ok" (get_string "status" r2) ;
+  check string "completed outcome" "completed"
+    (match get_field "outcome" r2 with
+     | Some o -> get_string "status" o
+     | None -> fail "expected outcome") ;
+  let msgs2 = get_messages r2 in
+  check bool "stale import message pruned after goal changed" true
+    (not (List.exists (contains_sub ~sub:"Importing") msgs2))
+
 let () =
   Alcotest.run "Abella_emacs" [
     "Emacs_session", [
@@ -201,5 +265,7 @@ let () =
       test_case "phase2_skip_and_parity" `Quick test_phase2_skip_and_parity ;
       test_case "phase2_thmod_and_fallback" `Quick test_phase2_thmod_and_fallback ;
       test_case "display_width_formatting" `Quick test_display_width_formatting ;
+      test_case "import_messages_pruned_on_goal_change" `Quick
+        test_import_messages_pruned_on_goal_change ;
     ]
   ]

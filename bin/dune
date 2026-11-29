@@ -61,9 +61,23 @@
  (modules abella_mcp)
  (libraries abella_lib unix yojson cmdliner))
 
+(library
+ (name abella_emacs_lib)
+ (wrapped false)
+ (modules emacs_session)
+ (libraries abella_lib yojson))
+
+(executable
+ (name abella_emacs)
+ (public_name abella_emacs)
+ (package abella)
+ (modes byte exe)
+ (modules abella_emacs)
+ (libraries abella_lib abella_emacs_lib unix yojson))
+
 (alias
  (name default)
- (deps abella.exe abella_doc.exe abella_dep.exe abella_mcp.exe))
+ (deps abella.exe abella_doc.exe abella_dep.exe abella_mcp.exe abella_emacs.exe))
 
 (rule
  (targets abella.1 abella_doc.1 abella_dep.1)

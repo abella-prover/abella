@@ -1,8 +1,15 @@
 (test
   (name test)
   (modes exe)
-  (modules (:standard \ test_doc_manifest))
+  (modules (:standard \ test_doc_manifest test_emacs))
   (libraries abella_lib alcotest unix)
+  (action (run %{test} --compact)))
+
+(test
+  (name test_emacs)
+  (modes exe)
+  (modules test_emacs)
+  (libraries abella_lib abella_emacs_lib alcotest unix)
   (action (run %{test} --compact)))
 
 (test

@@ -42,6 +42,17 @@ type command_chunk = {
   end_col : int ;
 }
 
+type scan_error = {
+  message : string ;
+  from_offset : int ;
+  to_offset : int ;
+}
+
+type scan_result = {
+  commands : command_chunk list ;
+  error : scan_error option ;
+}
+
 val system_message : severity:string -> string -> Json.t
 
 val init :
@@ -56,6 +67,7 @@ val init :
   outcome
 
 val process : ?start:start_pos -> string -> outcome
+val process_skip : ?start:start_pos -> string -> outcome
 val back : int -> outcome
 val try_command : ?start:start_pos -> string -> outcome
 
@@ -63,4 +75,5 @@ val current_state : unit -> Json.t option
 val current_display : unit -> string
 val in_proof : unit -> bool
 
+val scan_commands : ?filename:string -> string -> scan_result
 val split_commands : ?filename:string -> string -> command_chunk list

@@ -1456,6 +1456,39 @@ and process_top1_body () =
       if !Setup.mode = `interactive then process_top1_body_normal ()
       else process_top1_body_skip ()
 
+(* Interactive skip step: admits theorems and ignores proof-body
+   commands while keeping [Setup.mode = `interactive]. *)
+and process1_skip state =
+  processing_state := state ;
+  State.Undo.push () ;
+  match state with
+  | Process_proof _ ->
+      Error (Runtime_error "process1_skip called inside proof")
+  | Process_top -> begin
+      try
+        last_pos := Extensions.ghost_pos ;
+        let any_input =
+          Parser.any_command_start Lexer.token !Setup.lexbuf
+        in
+        last_pos := any_input.pos ;
+        let next =
+          match any_input.el with
+          | Types.ATopCommand (Theorem _ as tc) ->
+              admit_theorem tc any_input.pos (top_command_to_string tc)
+          | Types.ATopCommand tc ->
+              run_top_command tc any_input.pos (top_command_to_string tc)
+          | Types.ACommon cc ->
+              let tc = Types.TopCommon cc in
+              run_top_command tc any_input.pos (top_command_to_string tc)
+          | Types.ACommand _ -> Process_top
+        in
+        ensure_no_prop_schematic_instantiation () ;
+        processing_state := next ;
+        Ok next
+      with
+      | e -> Error (handle_process_exception e)
+    end
+
 and load_thm_artifact ~modname =
   Thm.Codec.load ~process:process1 ~init:Process_top ~modname
 

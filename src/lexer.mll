@@ -99,6 +99,7 @@
     List.iter (fun (k, t) -> Hashtbl.add keyword_table k t) keywords ;;
 
   let comment_level = ref 0
+  let comment_start_pos = ref Lexing.dummy_pos
 }
 
 let number = ['0'-'9'] +
@@ -114,7 +115,10 @@ let qualid = name ('.' name)+
 let blank = ' ' | '\t' | '\r'
 
 rule token = parse
-| "/*"               { incr comment_level; comment lexbuf }
+| "/*"               { if !comment_level = 0 then
+                         comment_start_pos := lexbuf.Lexing.lex_start_p ;
+                       incr comment_level;
+                       comment lexbuf }
 | "%:" (name as s) ":" [^'\n']* '\n'
                      { Lexing.new_line lexbuf; CLAUSENAME s }
 | '%' [^'\n']* '\n'? { Lexing.new_line lexbuf; token lexbuf }

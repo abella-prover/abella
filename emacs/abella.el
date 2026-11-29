@@ -1,129 +1,758 @@
-;; Emacs mode for Abella theorem files.
-;;
-;; Based on tutorial at:
-;;   http://two-wugs.net/emacs/mode-tutorial.html
-;;
+;;; abella.el --- Bespoke interactive mode for Abella -*- lexical-binding: t -*-
 
-(defvar abella-mode-hook nil)
+;; Copyright (C) 2026 Inria (Institut National de Recherche
+;;                         en Informatique et en Automatique)
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+
+;; Bespoke major mode for Abella (.thm and .thmod) files, replicating the
+;; Abella Web checking model on the local file system via the stateful
+;; `abella_emacs' JSON-line helper.
+
+;;; Code:
+
+(require 'prog-mode)
+(require 'json)
+(require 'cl-lib)
+
+(eval-and-compile
+  (let ((dir (file-name-directory (or load-file-name
+                                      buffer-file-name
+                                      byte-compile-current-file))))
+    (if dir
+        (require 'abella-syntax (expand-file-name "abella-syntax" dir))
+      (require 'abella-syntax))))
+
+;;;; Customization and faces
+
+(defgroup abella nil
+  "Interactive theorem proving with Abella."
+  :group 'languages)
+
+(defcustom abella-emacs-program "abella_emacs"
+  "Executable name or path for the `abella_emacs' helper process."
+  :type 'string
+  :group 'abella)
+
+(defun abella--set-and-reset (sym val)
+  "Set SYM to VAL and reset any active Abella session."
+  (set-default sym val)
+  (when (fboundp 'abella-reset)
+    (ignore-errors (abella-reset))))
+
+(defcustom abella-strict nil
+  "When non-nil, treat stratification warnings as errors."
+  :type 'boolean
+  :set #'abella--set-and-reset
+  :group 'abella)
+
+(defcustom abella-name-mode 'relaxed
+  "Hypothesis naming discipline (`relaxed', `warn', or `strict')."
+  :type '(choice (const relaxed)
+                 (const warn)
+                 (const strict))
+  :set #'abella--set-and-reset
+  :group 'abella)
+
+(defface abella-checked-face
+  '((((class color) (background light)) :background "#e6f4ea")
+    (((class color) (background dark))  :background "#1a3324")
+    (t :inverse-video t))
+  "Face for the checked prefix [skip_boundary, tip)."
+  :group 'abella)
+
+(defface abella-skipped-face
+  '((((class color) (background light)) :background "#e8eef7")
+    (((class color) (background dark))  :background "#1d2838")
+    (t :underline t))
+  "Face for the skipped prefix [0, skip_boundary)."
+  :group 'abella)
+
+(defface abella-error-face
+  '((((class color) (background light)) :background "#fce8e6" :underline (:color "#d93025" :style wave))
+    (((class color) (background dark))  :background "#3c1e1e" :underline (:color "#f28b82" :style wave))
+    (t :underline t))
+  "Face for the failing command range."
+  :group 'abella)
+
+;;;; Helper process state (one active entry buffer at a time)
+
+(defvar abella--process nil)
+(defvar abella--active-buffer nil)
+(defvar abella--in-flight nil)
+(defvar abella--pending-queue nil)
+(defvar abella--line-buffer "")
+
+;;;; Buffer-local state
+
+(defvar-local abella--tip 0)
+(defvar-local abella--skip-boundary 0)
+(defvar-local abella--steps nil)
+(defvar-local abella--checked-overlay nil)
+(defvar-local abella--skipped-overlay nil)
+(defvar-local abella--error-overlay nil)
+(defvar-local abella--busy nil)
+(defvar-local abella--internal-edit nil)
+
+;;;; UTF-8 byte/position conversions
+
+(defun abella--pos-to-byte (pos)
+  "Convert 1-based Emacs buffer POS to 0-based UTF-8 byte offset."
+  (max 0 (- (position-bytes pos) 1)))
+
+(defun abella--byte-to-pos (offset)
+  "Convert 0-based UTF-8 byte OFFSET to 1-based Emacs buffer position."
+  (let ((p (byte-to-position (+ offset 1))))
+    (if p
+        (max (point-min) (min (point-max) p))
+      (if (<= offset 0) (point-min) (point-max)))))
+
+;;;; Overlay management
+
+(defun abella--ensure-overlays ()
+  "Ensure buffer-local overlays exist."
+  (unless (overlayp abella--skipped-overlay)
+    (setq abella--skipped-overlay (make-overlay (point-min) (point-min)))
+    (overlay-put abella--skipped-overlay 'face 'abella-skipped-face)
+    (overlay-put abella--skipped-overlay 'evaporate nil))
+  (unless (overlayp abella--checked-overlay)
+    (setq abella--checked-overlay (make-overlay (point-min) (point-min)))
+    (overlay-put abella--checked-overlay 'face 'abella-checked-face)
+    (overlay-put abella--checked-overlay 'evaporate nil)))
+
+(defun abella--update-overlays ()
+  "Update skipped and checked overlays for current tip and skip boundary."
+  (abella--ensure-overlays)
+  (let ((skip-pos (abella--byte-to-pos abella--skip-boundary))
+        (tip-pos (abella--byte-to-pos abella--tip)))
+    (if (> abella--skip-boundary 0)
+        (move-overlay abella--skipped-overlay (point-min) skip-pos)
+      (move-overlay abella--skipped-overlay (point-min) (point-min)))
+    (if (> tip-pos skip-pos)
+        (move-overlay abella--checked-overlay skip-pos tip-pos)
+      (move-overlay abella--checked-overlay (point-min) (point-min)))))
+
+(defun abella--set-error-overlay (from-off to-off)
+  "Highlight error range [FROM-OFF, TO-OFF)."
+  (let ((p1 (abella--byte-to-pos from-off))
+        (p2 (abella--byte-to-pos to-off)))
+    (when (= p1 p2)
+      (setq p2 (min (point-max) (1+ p1))))
+    (if (overlayp abella--error-overlay)
+        (move-overlay abella--error-overlay p1 p2)
+      (setq abella--error-overlay (make-overlay p1 p2))
+      (overlay-put abella--error-overlay 'face 'abella-error-face))))
+
+(defun abella--clear-error-overlay ()
+  "Remove any active error overlay."
+  (when (overlayp abella--error-overlay)
+    (delete-overlay abella--error-overlay)
+    (setq abella--error-overlay nil)))
+
+(defun abella--reset-buffer-state ()
+  "Reset local checking state and overlays in current buffer."
+  (setq abella--tip 0
+        abella--skip-boundary 0
+        abella--steps nil
+        abella--busy nil)
+  (abella--clear-error-overlay)
+  (when (overlayp abella--skipped-overlay)
+    (move-overlay abella--skipped-overlay (point-min) (point-min)))
+  (when (overlayp abella--checked-overlay)
+    (move-overlay abella--checked-overlay (point-min) (point-min))))
+
+;;;; Goal and messages buffers
+
+(define-derived-mode abella-goal-mode special-mode "Abella-Goal"
+  "Major mode for the `*abella-goal*' buffer."
+  (setq-local font-lock-defaults
+              (list (append abella-goals-font-lock-keywords
+                            abella-response-font-lock-keywords))))
+
+(defun abella--render-goal (goal outcome)
+  "Render GOAL and OUTCOME into `*abella-goal*'."
+  (let ((buf (get-buffer-create "*abella-goal*")))
+    (with-current-buffer buf
+      (unless (derived-mode-p 'abella-goal-mode)
+        (abella-goal-mode))
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (cond
+         (goal
+          (let ((vars (alist-get 'vars goal))
+                (hyps (alist-get 'hyps goal))
+                (gstr (or (alist-get 'goal goal) ""))
+                (more (or (alist-get 'more goal) 0))
+                (unfocused (alist-get 'unfocused goal))
+                (name (alist-get 'name goal)))
+            (when (and name (not (string-empty-p name)))
+              (insert (format "Subgoal %s:\n\n" name)))
+            (when (> (length vars) 0)
+              (insert "Variables:")
+              (seq-doseq (v vars)
+                (let ((vname (elt v 0))
+                      (vval (elt v 1)))
+                  (if vval
+                      (insert (format " %s = %s" vname vval))
+                    (insert (format " %s" vname)))))
+              (insert "\n"))
+            (seq-doseq (h hyps)
+              (insert (format "%s : %s\n" (elt h 0) (elt h 1))))
+            (insert "============================\n ")
+            (insert gstr "\n")
+            (when (> more 0)
+              (insert (format "\n(%d more subgoal%s)\n"
+                              more (if (= more 1) "" "s"))))
+            (when (and unfocused (not (string-empty-p unfocused)))
+              (insert "\n" unfocused "\n"))))
+         (outcome
+          (let ((msg (or (alist-get 'message outcome) "")))
+            (insert msg "\n")))
+         (t
+          (insert "No proof in progress.\n")))
+        (goto-char (point-min))))))
+
+(defun abella--log-messages (messages)
+  "Append non-empty MESSAGES to `*abella-messages*'."
+  (when (> (length messages) 0)
+    (let ((buf (get-buffer-create "*abella-messages*")))
+      (with-current-buffer buf
+        (let ((inhibit-read-only t))
+          (goto-char (point-max))
+          (seq-doseq (m messages)
+            (let ((sev (or (alist-get 'severity m) "info"))
+                  (txt (or (alist-get 'message m) "")))
+              (insert (format "[%s] %s\n" sev txt)))))))))
+
+;;;; Process management and JSON-line protocol
+
+(defun abella--buffer-root (buf)
+  "Return the file path to report as root for BUF."
+  (with-current-buffer buf
+    (or (buffer-file-name buf)
+        (expand-file-name (buffer-name buf) default-directory))))
+
+(defun abella--process-alive-p ()
+  "Return non-nil if the helper process is running."
+  (and (processp abella--process)
+       (process-live-p abella--process)))
+
+(defun abella--unlock-active ()
+  "Unlock `abella--active-buffer' if it is live."
+  (when (buffer-live-p abella--active-buffer)
+    (with-current-buffer abella--active-buffer
+      (setq abella--busy nil))))
+
+(defun abella--sentinel (proc event)
+  "Handle helper PROC termination EVENT."
+  (when (eq proc abella--process)
+    (abella--unlock-active)
+    (setq abella--in-flight nil
+          abella--pending-queue nil
+          abella--process nil
+          abella--line-buffer "")
+    (unless (memq (process-status proc) '(run open))
+      (let ((trimmed (string-trim event)))
+        (unless (string= trimmed "finished")
+          (message "Abella helper exited: %s" trimmed))))))
+
+(defun abella--handle-response (resp)
+  "Apply parsed JSON response RESP to the in-flight request."
+  (let* ((req abella--in-flight)
+         (buf (plist-get req :buffer))
+         (cb (plist-get req :callback)))
+    (setq abella--in-flight nil)
+    (when (buffer-live-p buf)
+      (with-current-buffer buf
+        (setq abella--busy nil)
+        (let* ((status (alist-get 'status resp))
+               (interrupted (alist-get 'interrupted resp))
+               (tip (or (alist-get 'tip resp) 0))
+               (skip-b (or (alist-get 'skip_boundary resp) 0))
+               (steps (alist-get 'steps resp))
+               (goal (alist-get 'goal resp))
+               (outcome (alist-get 'outcome resp))
+               (messages (alist-get 'messages resp))
+               (err (alist-get 'error resp)))
+          (setq abella--tip tip
+                abella--skip-boundary skip-b
+                abella--steps (append steps nil))
+          (abella--update-overlays)
+          (if (and (string= status "error") err)
+              (let ((efrom (or (alist-get 'from err) tip))
+                    (eto (or (alist-get 'to err) tip))
+                    (emsg (or (alist-get 'message err) "Abella error")))
+                (abella--set-error-overlay efrom eto)
+                (message "Abella error: %s" emsg))
+            (abella--clear-error-overlay))
+          (when interrupted
+            (message "Abella interrupted."))
+          (abella--log-messages messages)
+          (abella--render-goal goal outcome)
+          (when cb
+            (funcall cb resp)))))
+    (abella--dispatch-next)))
+
+(defun abella--filter (proc chunk)
+  "Process filter for helper PROC receiving CHUNK."
+  (when (eq proc abella--process)
+    (setq abella--line-buffer (concat abella--line-buffer chunk))
+    (while (string-match "\n" abella--line-buffer)
+      (let ((line (substring abella--line-buffer 0 (match-beginning 0))))
+        (setq abella--line-buffer (substring abella--line-buffer (match-end 0)))
+        (when (not (string-empty-p (string-trim line)))
+          (condition-case err
+              (let ((resp (json-parse-string line
+                                             :object-type 'alist
+                                             :null-object nil
+                                             :false-object nil)))
+                (abella--handle-response resp))
+            (error
+             (abella--unlock-active)
+             (setq abella--in-flight nil)
+             (message "Abella protocol parse error: %s" (error-message-string err))
+             (abella--dispatch-next))))))))
+
+(defun abella--ensure-process ()
+  "Start the `abella_emacs' helper process if not running."
+  (unless (abella--process-alive-p)
+    (setq abella--line-buffer ""
+          abella--in-flight nil
+          abella--pending-queue nil)
+    (let ((process-connection-type nil))
+      (setq abella--process
+            (make-process
+             :name "abella-emacs"
+             :buffer nil
+             :command (list abella-emacs-program)
+             :coding 'utf-8-unix
+             :noquery t
+             :filter #'abella--filter
+             :sentinel #'abella--sentinel)))))
+
+(defun abella--dispatch-next ()
+  "Send the next queued request if none is currently in flight."
+  (when (and (null abella--in-flight)
+             abella--pending-queue
+             (abella--process-alive-p))
+    (let* ((req (pop abella--pending-queue))
+           (buf (plist-get req :buffer))
+           (payload (plist-get req :payload)))
+      (if (not (buffer-live-p buf))
+          (abella--dispatch-next)
+        (setq abella--in-flight req)
+        (with-current-buffer buf
+          (setq abella--busy t))
+        (process-send-string abella--process
+                             (concat (json-encode payload) "\n"))))))
+
+(defun abella--enqueue (buf payload &optional callback)
+  "Enqueue JSON PAYLOAD for BUF with optional CALLBACK."
+  (abella--ensure-process)
+  (setq abella--pending-queue
+        (append abella--pending-queue
+                (list (list :buffer buf :payload payload :callback callback))))
+  (abella--dispatch-next))
+
+(defun abella--ensure-session (buf)
+  "Ensure helper session is initialized for BUF."
+  (abella--ensure-process)
+  (unless (eq abella--active-buffer buf)
+    (when (buffer-live-p abella--active-buffer)
+      (with-current-buffer abella--active-buffer
+        (abella--reset-buffer-state)))
+    (setq abella--active-buffer buf)
+    (with-current-buffer buf
+      (abella--reset-buffer-state))
+    (abella--enqueue
+     buf
+     `((op . "init")
+       (root . ,(abella--buffer-root buf))
+       (strict . ,(if abella-strict t :json-false))
+       (nameMode . ,(symbol-name abella-name-mode))))))
+
+(defun abella--send-request (buf payload &optional callback)
+  "Ensure session for BUF and send PAYLOAD with CALLBACK."
+  (abella--ensure-session buf)
+  (abella--enqueue buf payload callback))
+
+;;;; Edit locking and auto-rewind
+
+(defun abella--before-change (_beg _end)
+  "Reject user edits while a check request is in flight."
+  (when (and abella--busy (not abella--internal-edit))
+    (user-error "Abella is busy checking; use C-c C-c to interrupt")))
+
+(defun abella--after-change (beg _end _len)
+  "Auto-rewind if an edit touches the checked prefix before `abella--tip'."
+  (when (and (not abella--internal-edit)
+             (> abella--tip 0))
+    (let ((beg-byte (abella--pos-to-byte beg)))
+      (when (< beg-byte abella--tip)
+        (if (and (> abella--skip-boundary 0)
+                 (< beg-byte abella--skip-boundary))
+            (setq abella--tip 0
+                  abella--skip-boundary 0
+                  abella--steps nil)
+          (let ((kept nil))
+            (dolist (s abella--steps)
+              (when (<= (alist-get 'to s) beg-byte)
+                (push s kept)))
+            (setq abella--steps (nreverse kept))
+            (setq abella--tip
+                  (if abella--steps
+                      (alist-get 'tip (car (last abella--steps)))
+                    0))))
+        (abella--clear-error-overlay)
+        (abella--update-overlays)
+        (when (and (eq abella--active-buffer (current-buffer))
+                   (abella--process-alive-p))
+          (abella--enqueue (current-buffer)
+                           `((op . "rewind")
+                             (offset . ,beg-byte))))))))
+
+;;;; Interactive commands
+
+(defun abella--ensure-supported-file ()
+  "Signal an error if the current buffer is busy."
+  (when abella--busy
+    (user-error "Abella is busy checking; use C-c C-c to interrupt")))
+
+(defun abella-check-to-cursor (&optional no-skip)
+  "Check or rewind to point.
+With prefix argument NO-SKIP, disable skip-to-target optimization."
+  (interactive "P")
+  (abella--ensure-supported-file)
+  (let* ((buf (current-buffer))
+         (cursor (abella--pos-to-byte (point)))
+         (text (buffer-substring-no-properties (point-min) (point-max))))
+    (abella--send-request
+     buf
+     `((op . "check_to")
+       (cursor . ,cursor)
+       (text . ,text)
+       (noSkip . ,(if no-skip t :json-false))))))
+
+(defun abella-check-next ()
+  "Check the single command starting at the current tip."
+  (interactive)
+  (abella--ensure-supported-file)
+  (let* ((buf (current-buffer))
+         (orig-pos (point))
+         (old-tip-pos (abella--byte-to-pos abella--tip))
+         (at-tip (= orig-pos old-tip-pos))
+         (text (buffer-substring-no-properties (point-min) (point-max))))
+    (abella--send-request
+     buf
+     `((op . "check_next")
+       (text . ,text))
+     (lambda (resp)
+       (when (and at-tip
+                  (string= (alist-get 'status resp) "ok")
+                  (not (alist-get 'interrupted resp)))
+         (goto-char (abella--byte-to-pos (or (alist-get 'tip resp) 0))))))))
+
+(defun abella-undo-prev ()
+  "Undo the last checked command."
+  (interactive)
+  (abella--ensure-supported-file)
+  (let* ((buf (current-buffer))
+         (orig-pos (point))
+         (old-tip-pos (abella--byte-to-pos abella--tip))
+         (at-or-after (>= orig-pos old-tip-pos)))
+    (abella--send-request
+     buf
+     '((op . "undo_prev"))
+     (lambda (resp)
+       (when at-or-after
+         (goto-char (abella--byte-to-pos (or (alist-get 'tip resp) 0))))))))
+
+(defun abella-check-buffer ()
+  "Check the entire buffer."
+  (interactive)
+  (abella--ensure-supported-file)
+  (let ((buf (current-buffer))
+        (text (buffer-substring-no-properties (point-min) (point-max))))
+    (abella--send-request
+     buf
+     `((op . "check_all")
+       (text . ,text)))))
+
+(defun abella-interrupt ()
+  "Interrupt a running Abella check."
+  (interactive)
+  (if (abella--process-alive-p)
+      (interrupt-process abella--process)
+    (message "No Abella helper process is running.")))
+
+(defun abella-goto-tip ()
+  "Move point to the end of the checked prefix and scroll into view."
+  (interactive)
+  (let ((pos (abella--byte-to-pos abella--tip)))
+    (goto-char pos)
+    (when (get-buffer-window (current-buffer))
+      (recenter))))
+
+(defun abella-reset ()
+  "Reset the Abella session for the current buffer."
+  (interactive)
+  (let ((buf (if (derived-mode-p 'abella-mode)
+                 (current-buffer)
+               abella--active-buffer)))
+    (when (buffer-live-p buf)
+      (with-current-buffer buf
+        (abella--reset-buffer-state))
+      (when (abella--process-alive-p)
+        (setq abella--active-buffer buf)
+        (abella--enqueue
+         buf
+         `((op . "init")
+           (root . ,(abella--buffer-root buf))
+           (strict . ,(if abella-strict t :json-false))
+           (nameMode . ,(symbol-name abella-name-mode))))))))
+
+(defun abella-restart ()
+  "Kill and restart the `abella_emacs' helper process."
+  (interactive)
+  (when (processp abella--process)
+    (ignore-errors (delete-process abella--process)))
+  (setq abella--process nil
+        abella--in-flight nil
+        abella--pending-queue nil
+        abella--line-buffer "")
+  (when (buffer-live-p abella--active-buffer)
+    (with-current-buffer abella--active-buffer
+      (abella--reset-buffer-state)))
+  (setq abella--active-buffer nil)
+  (when (derived-mode-p 'abella-mode)
+    (abella--ensure-session (current-buffer))))
+
+;;;; Phase 3: Bullet-driven indentation
+
+(defconst abella--top-command-regexp
+  (concat "^\\s-*\\("
+          (regexp-opt '("Theorem" "Axiom" "Define" "CoDefine"
+                        "Kind" "Type" "Import" "Specification"
+                        "Split" "Close" "Query" "Set" "Show"
+                        "Suspend" "Module" "End"))
+          "\\)\\_>")
+  "Regexp matching an Abella top-level command at line start.")
+
+(defun abella--in-comment-or-string-p (&optional pos)
+  "Return non-nil if POS (default point) is inside a comment or string."
+  (save-excursion
+    (save-match-data
+      (let ((ppss (syntax-ppss pos)))
+        (or (nth 3 ppss) (nth 4 ppss))))))
+
+(defun abella--find-enclosing-context ()
+  "Scan backward from current line to find enclosing top-level command.
+Returns a plist (:kind KIND :col COL :header-end POS :module-depth N)."
+  (save-excursion
+    (beginning-of-line)
+    (let ((case-fold-search nil)
+          (limit (point))
+          (top-pos nil)
+          (top-kw nil)
+          (top-col 0)
+          (mod-depth 0))
+      ;; Compute module nesting depth from point-min up to limit.
+      (goto-char (point-min))
+      (while (re-search-forward "^\\s-*\\(Module\\|End\\)\\_>" limit t)
+        (unless (abella--in-comment-or-string-p (match-beginning 1))
+          (if (string= (match-string 1) "Module")
+              (setq mod-depth (1+ mod-depth))
+            (setq mod-depth (max 0 (1- mod-depth))))))
+      ;; Find last top-level command before limit.
+      (goto-char limit)
+      (while (and (not top-pos)
+                  (re-search-backward abella--top-command-regexp (point-min) t))
+        (unless (abella--in-comment-or-string-p (match-beginning 1))
+          (setq top-pos (match-beginning 1)
+                top-kw (match-string-no-properties 1)
+                top-col (save-excursion
+                          (goto-char top-pos)
+                          (current-indentation)))))
+      ;; Find the terminating '.' of that top-level command (if any).
+      (let ((header-end nil))
+        (when top-pos
+          (goto-char top-pos)
+          (while (and (not header-end)
+                      (re-search-forward "\\." limit t))
+            (unless (abella--in-comment-or-string-p (match-beginning 0))
+              ;; Ensure '.' is not part of a qualified identifier (Foo.x).
+              (when (or (eobp)
+                        (looking-at-p "[ \t\n\r%]\\|/\\*"))
+                (setq header-end (point))))))
+        (list :kind top-kw
+              :pos top-pos
+              :col top-col
+              :header-end header-end
+              :module-depth mod-depth)))))
+
+(defun abella--build-bullet-stack (start-pos limit)
+  "Scan from START-POS to LIMIT building active bullet stack.
+Each entry is (TOKEN BULLET-COL CONTENT-COL), newest first."
+  (let ((stack nil))
+    (save-excursion
+      (goto-char start-pos)
+      (while (< (point) limit)
+        (beginning-of-line)
+        (when (and (< (point) limit)
+                   (not (abella--in-comment-or-string-p (point)))
+                   (looking-at abella-bullet-regexp))
+          (let* ((tok (match-string-no-properties 1))
+                 (bcol (save-excursion
+                         (goto-char (match-beginning 1))
+                         (current-column)))
+                 (ccol (+ bcol (length tok) 1))
+                 (existing (assoc tok stack)))
+            (if existing
+                (while (and stack (not (equal (caar stack) tok)))
+                  (pop stack))
+              (push (list tok bcol ccol) stack))))
+        (forward-line 1)))
+    stack))
+
+(defun abella--prev-nonblank-indent ()
+  "Return indentation of the previous non-blank line, or 0."
+  (save-excursion
+    (beginning-of-line)
+    (if (re-search-backward "^[ \t]*[^ \t\n]" (point-min) t)
+        (current-indentation)
+      0)))
+
+(defun abella--compute-indent ()
+  "Compute target indentation column for the current line."
+  (save-excursion
+    (beginning-of-line)
+    (let* ((case-fold-search nil)
+           (cur-indent (current-indentation))
+           (is-blank (looking-at-p "^[ \t]*$"))
+           (is-comment (looking-at-p "^[ \t]*%"))
+           (ctx (abella--find-enclosing-context))
+           (kind (plist-get ctx :kind))
+           (top-col (plist-get ctx :col))
+           (header-end (plist-get ctx :header-end))
+           (mod-depth (plist-get ctx :module-depth))
+           (base (* 2 mod-depth)))
+      (cond
+       ;; Inside a multi-line /* ... */ comment: keep existing indent.
+       ((nth 4 (syntax-ppss (point)))
+        cur-indent)
+       ;; Top-level command line.
+       ((looking-at abella--top-command-regexp)
+        (let ((kw (match-string-no-properties 1)))
+          (if (string= kw "End")
+              (* 2 (max 0 (1- mod-depth)))
+            base)))
+       ;; No enclosing top-level command.
+       ((null kind) base)
+       ;; Inside a Theorem/Axiom proof (after terminating '.').
+       ((and (member kind '("Theorem" "Axiom")) header-end)
+        (let ((stack (abella--build-bullet-stack header-end (point))))
+          (cond
+           (is-comment
+            (if (not is-blank)
+                cur-indent
+              (if stack (nth 2 (car stack)) base)))
+           ((looking-at abella-bullet-regexp)
+            (let* ((tok (match-string-no-properties 1))
+                   (existing (assoc tok stack)))
+              (cond
+               (existing (nth 1 existing))
+               (stack (nth 2 (car stack)))
+               (t base))))
+           (stack
+            (nth 2 (car stack)))
+           (is-blank
+            (abella--prev-nonblank-indent))
+           (t
+            cur-indent))))
+       ;; Inside a Theorem/Axiom statement header (before terminating '.').
+       ((member kind '("Theorem" "Axiom"))
+        (cond
+         (is-comment (if (not is-blank) cur-indent (+ top-col 2)))
+         ((looking-at-p "^[ \t]*\\(/\\\\\\|\\\\/\\)") top-col)
+         ((and (not is-blank) (> cur-indent top-col)) cur-indent)
+         (t (+ top-col 2))))
+       ;; Inside Define / CoDefine declaration (before terminating '.').
+       ((and (member kind '("Define" "CoDefine")) (null header-end))
+        (cond
+         (is-comment (if (not is-blank) cur-indent (+ top-col 2)))
+         ((looking-at-p "^[ \t]*\\(;\\|by\\_>\\)") top-col)
+         (t (+ top-col 2))))
+       ;; After any other completed top-level command.
+       (header-end base)
+       ;; Continuation of other top-level command.
+       (t (+ top-col 2))))))
+
+(defun abella-indent-line ()
+  "Indent the current line according to Abella's bullet-driven rules."
+  (interactive)
+  (let ((abella--internal-edit t)
+        (target (abella--compute-indent))
+        (offset (- (point) (save-excursion (back-to-indentation) (point)))))
+    (unless (= (current-indentation) target)
+      (save-excursion
+        (beginning-of-line)
+        (delete-horizontal-space)
+        (indent-to target)))
+    (if (> offset 0)
+        (goto-char (+ (save-excursion (back-to-indentation) (point)) offset))
+      (back-to-indentation))))
+
+;;;; Keymap and major mode
+
+(defvar abella-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c RET") #'abella-check-to-cursor)
+    (define-key map (kbd "C-c <C-return>") #'abella-check-to-cursor)
+    (define-key map (kbd "C-c C-n") #'abella-check-next)
+    (define-key map (kbd "C-c C-p") #'abella-undo-prev)
+    (define-key map (kbd "C-c C-b") #'abella-check-buffer)
+    (define-key map (kbd "C-c C-c") #'abella-interrupt)
+    (define-key map (kbd "C-c .") #'abella-goto-tip)
+    (define-key map (kbd "C-c C-.") #'abella-goto-tip)
+    map)
+  "Keymap for `abella-mode'.")
+
+;;;###autoload
+(define-derived-mode abella-mode prog-mode "Abella"
+  "Bespoke major mode for interactive Abella theorem proving.
+
+Replicates the Abella Web checking model on the local file system using
+the stateful `abella_emacs' helper process:
+
+- A checked prefix [0, tip) is highlighted (`abella-checked-face', or
+  `abella-skipped-face' for [0, skip_boundary) when skip-to-target is
+  used).  The checked prefix remains editable; edits before the tip
+  automatically rewind the prover state to the preceding command
+  boundary.
+- Structured goals and proof outcomes are displayed in `*abella-goal*`.
+- Bullet-driven indentation is bound to `TAB' (`abella-indent-line').
+
+Keybindings:
+\\{abella-mode-map}"
+  (let ((entries abella-syntax-table-entries))
+    (while entries
+      (modify-syntax-entry (car entries) (cadr entries))
+      (setq entries (cddr entries))))
+  (setq-local font-lock-defaults '(abella-font-lock-keywords))
+  (setq-local comment-start "%")
+  (setq-local comment-end "")
+  (setq-local comment-start-skip "%+\\s-*")
+  (setq-local indent-line-function #'abella-indent-line)
+  (add-hook 'before-change-functions #'abella--before-change nil t)
+  (add-hook 'after-change-functions #'abella--after-change nil t))
+
+;;;###autoload
 (add-to-list 'auto-mode-alist '("\\.thm\\'" . abella-mode))
+;;;###autoload
+(add-to-list 'auto-mode-alist '("\\.thmod\\'" . abella-mode))
 
-(defun make-regex (&rest args)
-  (concat "\\<\\(" (regexp-opt args) "\\)\\>"))
+(provide 'abella)
 
-(defun make-command-regex (&rest args)
-  (concat "\\<\\(" (regexp-opt args) "\\)[^.]*."))
-
-(require 'font-lock)
-(defvar abella-font-lock-keywords
-  (list
-    (cons (make-command-regex "Set" "Query") font-lock-type-face)
-    (cons (make-regex "Import" "Specification") font-lock-variable-name-face)
-    (cons (make-command-regex "Type" "Kind" "Close") font-lock-keyword-face)
-    (cons (make-command-regex "Define" "CoDefine") font-lock-keyword-face)
-    (cons (make-command-regex "Axiom" "Theorem" "Split")
-          font-lock-function-name-face)
-    (cons (make-regex "skip") font-lock-warning-face))
-  "Default highlighting for Abella major mode")
-
-(setq xemacsp (and (boundp 'xemacsp) xemacsp))
-
-(defvar abella-mode-syntax-table
-  (let ((abella-mode-syntax-table (make-syntax-table)))
-    (modify-syntax-entry ?_ "w"     abella-mode-syntax-table)
-    (modify-syntax-entry ?' "w"     abella-mode-syntax-table)
-    (modify-syntax-entry ?/ (if xemacsp "w 14" "w 14n")
-                         abella-mode-syntax-table)
-    (modify-syntax-entry ?* (if xemacsp ". 23" ". 23n")
-                         abella-mode-syntax-table)
-    (modify-syntax-entry ?% "< b"   abella-mode-syntax-table)
-    (modify-syntax-entry ?\n "> b"  abella-mode-syntax-table)
-    (modify-syntax-entry ?. "."     abella-mode-syntax-table)
-    (modify-syntax-entry ?+ "."     abella-mode-syntax-table)
-    (modify-syntax-entry ?- "."     abella-mode-syntax-table)
-    (modify-syntax-entry ?= "."     abella-mode-syntax-table)
-    (modify-syntax-entry ?> "."     abella-mode-syntax-table)
-    (modify-syntax-entry ?< "."     abella-mode-syntax-table)
-    (modify-syntax-entry ?# "."     abella-mode-syntax-table)
-    (modify-syntax-entry ?\ "."     abella-mode-syntax-table)
-    abella-mode-syntax-table)
-  "Syntax table for Abella major mode")
-
-;; Proof navigation
-(defvar abella-mode-keymap
-  (let ((abella-mode-keymap (make-keymap)))
-    (define-key abella-mode-keymap "\C-c\C-e" 'abella-previous-command-send)
-    (define-key abella-mode-keymap "\C-c\C-n" 'abella-forward-command-send)
-    (define-key abella-mode-keymap "\C-c\C-p" 'abella-backward-command-send)
-    abella-mode-keymap)
-  "Keymap for Abella major mode")
-
-(defun abella-forward-command ()
-  (interactive)
-  (search-forward-regexp "%\\|\\.")
-  (if (equal (match-string 0) "%")
-      (progn (beginning-of-line)
-             (next-line 1)
-             (abella-forward-command))))
-
-
-(defun abella-backward-command ()
-  (interactive)
-  (backward-char 1)
-  (abella-backward-command-rec)
-  (if (not (bobp))
-    (forward-char 1)))
-
-(defun abella-backward-command-rec ()
-  (interactive)
-  (while (search-backward "%" (point-at-bol) t))
-  (if (not (search-backward "." (point-at-bol) t))
-      (progn
-        (beginning-of-line 1)
-        (if (not (bobp))
-            (progn (end-of-line 0)
-                   (abella-backward-command-rec))))))
-
-(defun abella-previous-command-send ()
-  (interactive)
-  (abella-backward-command)
-  (abella-forward-command-send))
-
-(defun abella-forward-command-send ()
-  (interactive)
-  (let ((beg (point))
-        str)
-    (abella-forward-command)
-    (setq str (buffer-substring beg (point)))
-    (other-window 1)
-    (switch-to-buffer "*shell*")
-    (end-of-buffer)
-    (insert str)
-    (comint-send-input)
-    (other-window -1)))
-
-(defun abella-backward-command-send ()
-  (interactive)
-  (abella-backward-command)
-  (other-window 1)
-  (switch-to-buffer "*shell*")
-  (end-of-buffer)
-  (insert "undo.")
-  (comint-send-input)
-  (other-window -1))
-
-(defun abella-mode ()
-  "Major mode for editing abella theorem files"
-  (interactive)
-  (kill-all-local-variables)
-  (set-syntax-table abella-mode-syntax-table)
-  (use-local-map abella-mode-keymap)
-  (set (make-local-variable 'font-lock-defaults)
-       '(abella-font-lock-keywords))
-  (set (make-local-variable 'comment-start) "%")
-;  (set (make-local-variable 'indent-line-function) 'abella-indent-line)
-  (setq major-mode 'abella-mode)
-  (setq mode-name "Abella")
-  (run-hooks 'abella-mode-hook))
-
-(provide 'abella-mode)
+;;; abella.el ends here

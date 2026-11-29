@@ -40,6 +40,17 @@ type command_chunk = {
   end_col : int ;
 }
 
+type scan_error = {
+  message : string ;
+  from_offset : int ;
+  to_offset : int ;
+}
+
+type scan_result = {
+  commands : command_chunk list ;
+  error : scan_error option ;
+}
+
 let system_message ~severity message : Json.t =
   `Assoc [
     "type", `String "system_message" ;
@@ -97,7 +108,7 @@ let init
     { ok = false ;
       messages = [system_message ~severity:"error" (Printexc.to_string e)] }
 
-let process ?start command =
+let process_with fn ?start command =
   try
     let lb = Lexing.from_string command in
     begin match start with
@@ -120,7 +131,7 @@ let process ?start command =
     Driver.Setup.lexbuf := lb ;
     let ok =
       try
-        match Driver.process1 !Driver.processing_state with
+        match fn !Driver.processing_state with
         | Ok state ->
             Driver.processing_state := state ;
             true
@@ -137,6 +148,9 @@ let process ?start command =
     let messages = Output.drain () in
     { ok = false ;
       messages = messages @ [system_message ~severity:"error" (sorry e)] }
+
+let process ?start command = process_with Driver.process1 ?start command
+let process_skip ?start command = process_with Driver.process1_skip ?start command
 
 let back count =
   if count <= 0 then { ok = true ; messages = [] }
@@ -176,14 +190,53 @@ let current_display () =
   if not (in_proof ()) then "\nNo proof in progress.\n\n"
   else Driver.get_display ()
 
-let split_commands ?(filename = "") content =
+type hspec_state =
+  | HInit
+  | HPlain_expect_bang_name
+  | HPlain_banged
+  | HPlain_plain
+  | HBrack_banged
+  | HBrack_expect_bang_name
+  | HBrack_plain
+  | HBrack_done
+  | HNot_hspec
+
+let hspec_can_imp = function
+  | HPlain_banged | HPlain_plain | HBrack_done -> true
+  | HInit | HPlain_expect_bang_name | HBrack_banged
+  | HBrack_expect_bang_name | HBrack_plain | HNot_hspec -> false
+
+let hspec_step state tok =
+  match state, tok with
+  | HInit, Parser.LBRACK -> HBrack_banged
+  | HInit, Parser.BANG -> HPlain_expect_bang_name
+  | HInit, (Parser.STRINGID _ | Parser.UNDERSCORE) -> HPlain_plain
+  | HPlain_expect_bang_name, (Parser.STRINGID _ | Parser.UNDERSCORE) ->
+      HPlain_banged
+  | HPlain_banged, Parser.BANG -> HPlain_expect_bang_name
+  | HPlain_banged, (Parser.STRINGID _ | Parser.UNDERSCORE) -> HPlain_plain
+  | HPlain_plain, (Parser.STRINGID _ | Parser.UNDERSCORE) -> HPlain_plain
+  | HBrack_banged, Parser.BANG -> HBrack_expect_bang_name
+  | HBrack_banged, (Parser.STRINGID _ | Parser.UNDERSCORE) -> HBrack_plain
+  | HBrack_banged, Parser.BAR -> HBrack_banged
+  | HBrack_banged, Parser.RBRACK -> HBrack_done
+  | HBrack_expect_bang_name, (Parser.STRINGID _ | Parser.UNDERSCORE) ->
+      HBrack_banged
+  | HBrack_plain, (Parser.STRINGID _ | Parser.UNDERSCORE) -> HBrack_plain
+  | HBrack_plain, Parser.BAR -> HBrack_banged
+  | HBrack_plain, Parser.RBRACK -> HBrack_done
+  | _ -> HNot_hspec
+
+let scan_commands_internal ~include_incomplete ?(filename = "") content =
   let len = String.length content in
+  let clamp n = max 0 (min len n) in
   let lb = Lexing.from_string content in
   Lexing.set_filename lb filename ;
   Lexer.comment_level := 0 ;
+  Lexer.comment_start_pos := Lexing.dummy_pos ;
   let make_chunk (p1 : Lexing.position) (p2 : Lexing.position) =
-    let off1 = max 0 (min len p1.pos_cnum) in
-    let off2 = max off1 (min len p2.pos_cnum) in
+    let off1 = clamp p1.pos_cnum in
+    let off2 = max off1 (clamp p2.pos_cnum) in
     {
       text = String.sub content off1 (off2 - off1) ;
       start = {
@@ -199,34 +252,84 @@ let split_commands ?(filename = "") content =
     let p = lb.Lexing.lex_curr_p in
     { p with Lexing.pos_cnum = len }
   in
-  let rec spin acc cmd_start =
+  let rec spin acc cmd_start hstate =
     match Lexer.token lb with
     | Parser.EOF ->
-        let acc =
+        if !Lexer.comment_level > 0 then begin
+          let cpos = !Lexer.comment_start_pos in
+          Lexer.comment_level := 0 ;
+          let from_offset =
+            if cpos == Lexing.dummy_pos then
+              (match cmd_start with
+               | Some (p1 : Lexing.position) -> clamp p1.pos_cnum
+               | None -> len)
+            else clamp cpos.Lexing.pos_cnum
+          in
+          let acc =
+            if include_incomplete then
+              match cmd_start with
+              | None -> acc
+              | Some p1 -> make_chunk p1 (eof_pos ()) :: acc
+            else acc
+          in
+          { commands = List.rev acc ;
+            error = Some { message = "Unclosed comment" ;
+                           from_offset ;
+                           to_offset = len } }
+        end else begin
           match cmd_start with
-          | None -> acc
-          | Some p1 -> make_chunk p1 (eof_pos ()) :: acc
-        in
-        List.rev acc
+          | None -> { commands = List.rev acc ; error = None }
+          | Some p1 ->
+              let acc =
+                if include_incomplete then make_chunk p1 (eof_pos ()) :: acc
+                else acc
+              in
+              { commands = List.rev acc ;
+                error = Some { message = "Incomplete command (missing '.')" ;
+                               from_offset = clamp p1.pos_cnum ;
+                               to_offset = len } }
+        end
     | (Parser.BULLET _ | Parser.STAR | Parser.STARS _
       | Parser.PLUS | Parser.PLUSES _ | Parser.BACK | Parser.RESET)
       when cmd_start = None ->
         let chunk = make_chunk lb.Lexing.lex_start_p lb.Lexing.lex_curr_p in
-        spin (chunk :: acc) None
+        spin (chunk :: acc) None HInit
+    | Parser.IMP when hspec_can_imp hstate ->
+        let p1 = match cmd_start with Some p -> p | None -> lb.Lexing.lex_start_p in
+        let chunk = make_chunk p1 lb.Lexing.lex_curr_p in
+        spin (chunk :: acc) None HInit
     | Parser.DOT ->
         let p1 = match cmd_start with Some p -> p | None -> lb.Lexing.lex_start_p in
         let chunk = make_chunk p1 lb.Lexing.lex_curr_p in
-        spin (chunk :: acc) None
-    | _ ->
+        spin (chunk :: acc) None HInit
+    | tok ->
         let cmd_start =
           match cmd_start with
           | Some _ -> cmd_start
           | None -> Some lb.Lexing.lex_start_p
         in
-        spin acc cmd_start
-    | exception _ ->
+        let hstate = hspec_step hstate tok in
+        spin acc cmd_start hstate
+    | exception e ->
+        Lexer.comment_level := 0 ;
         let p1 = match cmd_start with Some p -> p | None -> lb.Lexing.lex_start_p in
-        let chunk = make_chunk p1 (eof_pos ()) in
-        List.rev (chunk :: acc)
+        let from_offset = clamp p1.pos_cnum in
+        let message =
+          match e with
+          | Failure msg -> msg
+          | _ -> sorry e
+        in
+        let acc =
+          if include_incomplete then make_chunk p1 (eof_pos ()) :: acc
+          else acc
+        in
+        { commands = List.rev acc ;
+          error = Some { message ; from_offset ; to_offset = len } }
   in
-  spin [] None
+  spin [] None HInit
+
+let scan_commands ?filename content =
+  scan_commands_internal ~include_incomplete:false ?filename content
+
+let split_commands ?filename content =
+  (scan_commands_internal ~include_incomplete:true ?filename content).commands

@@ -604,6 +604,54 @@ let test_session_try_command_and_back_zero () =
   Alcotest.check Alcotest.string "state unchanged after failed try"
     before_display (Session.current_display ())
 
+let test_session_scan_commands () =
+  let src =
+    "Theorem t : forall A, {A => A} -> true.\n\
+     - H1 =>\n\
+       search.\n\
+     + [H2 | !x H3] =>\n\
+       !_ !F H4 =>\n\
+       Foo.bar.\n"
+  in
+  let res = Session.scan_commands src in
+  Alcotest.check Alcotest.bool "no scan error" true (res.error = None) ;
+  let texts = List.map (fun (c : Session.command_chunk) -> String.trim c.text) res.commands in
+  Alcotest.check (Alcotest.list Alcotest.string) "scanned commands"
+    [ "Theorem t : forall A, {A => A} -> true." ;
+      "-" ;
+      "H1 =>" ;
+      "search." ;
+      "+" ;
+      "[H2 | !x H3] =>" ;
+      "!_ !F H4 =>" ;
+      "Foo.bar." ]
+    texts ;
+  let res_inc = Session.scan_commands "Theorem t : true.\nsearch" in
+  Alcotest.check Alcotest.int "only complete command returned" 1 (List.length res_inc.commands) ;
+  Alcotest.check Alcotest.bool "incomplete scan error" true (res_inc.error <> None) ;
+  let res_cmt = Session.scan_commands "Theorem t : true. /* outer /* inner */" in
+  Alcotest.check Alcotest.int "complete command before unclosed comment" 1 (List.length res_cmt.commands) ;
+  Alcotest.check Alcotest.bool "unclosed comment error" true
+    (match res_cmt.error with
+     | Some e -> e.message = "Unclosed comment"
+     | None -> false)
+
+let test_session_process_skip () =
+  let init = Session.init ~welcome:false ~root:"skip.thm" () in
+  Alcotest.check Alcotest.bool "init ok" true init.ok ;
+  let r1 = Session.process_skip "Theorem t1 : true." in
+  Alcotest.check Alcotest.bool "admit t1 ok" true r1.ok ;
+  Alcotest.check Alcotest.bool "not in proof after admit" false (Session.in_proof ()) ;
+  let r2 = Session.process_skip "search." in
+  Alcotest.check Alcotest.bool "proof body ignored" true r2.ok ;
+  Alcotest.check Alcotest.bool "still not in proof" false (Session.in_proof ()) ;
+  let r3 = Session.process "Theorem t2 : true." in
+  Alcotest.check Alcotest.bool "t2 starts proof" true r3.ok ;
+  Alcotest.check Alcotest.bool "in proof for t2" true (Session.in_proof ()) ;
+  let r4 = Session.process "search." in
+  Alcotest.check Alcotest.bool "t2 completed" true r4.ok ;
+  Alcotest.check Alcotest.bool "proof finished" false (Session.in_proof ())
+
 let tests = suite "web_core" [
   test_case "virtual_source" (fun () -> with_session test_virtual_source) ;
   test_case "thc_cache_bound" (fun () -> with_session test_thc_cache_bound) ;
@@ -628,4 +676,8 @@ let tests = suite "web_core" [
     (fun () -> with_session test_back_across_proof_boundary) ;
   test_case "back_command_across_proof_boundary"
     (fun () -> with_session test_back_command_across_proof_boundary) ;
+  test_case "session_scan_commands"
+    (fun () -> with_session test_session_scan_commands) ;
+  test_case "session_process_skip"
+    (fun () -> with_session test_session_process_skip) ;
 ]

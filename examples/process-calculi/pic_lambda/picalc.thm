@@ -50,40 +50,24 @@ Define
 /* str_ker is symmetrical */
 
 Theorem str_ker_sym : forall P Q, str_ker P Q -> str_ker Q P.
-
-intros. case H1.
-- search.
-- search.
-- search.
-- search.
-- search.
-- search.
-- search.
-- search.
-- search.
-- search.
-- search.
-- search.
-- search.
-- search.
+intros Hker. case Hker ; search.
 
 /* str_eq is symmetrical */
 
 Theorem str_eq_sym : forall P Q, str_eq P Q -> str_eq Q P.
-
-induction on 1. intros. case H1.
+IHsym : induction on 1. intros HstrEq. case HstrEq.
 - search.
-- apply str_ker_sym to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H3. apply IH to H2. search.
+- Hker => apply str_ker_sym to *Hker. search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hleft Hright =>
+  apply IHsym to *Hright. apply *IHsym to *Hleft. search.
 
 /* P is equivalent to nu x P if x is not in P */
 
 Theorem nu_gen : forall P, str_eq P (nu x\P).
-
-intros.
+intros !P.
 unfold 20. exists nu x\par P null. search.
 
 %Definition of reduction
@@ -140,95 +124,78 @@ Define
 
 Theorem red_ker_tensor_null_cases : forall P Q,
    red_ker_tensor null P Q -> false.
-
-induction on 1. intros. case H1.
-- apply IH to H2.
-- apply IH to H2.
-- apply IH to H2.
+IHnull : induction on 1. intros Hnull. case Hnull.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
 
 Theorem red_ker_exp_null_cases : forall P Q,
    red_ker_exp null P Q -> false.
-
-induction on 1. intros. case H1.
-- apply IH to H2.
-- apply IH to H2.
-- apply IH to H2.
+IHnull : induction on 1. intros Hnull. case Hnull.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
 
 /*no new names appear in communication (red_ker_tensor red_tensor
 red_ker_exp and red_exp)*/
 
 Theorem red_ker_tensor_no_new_names : forall P Q (R : pt -> pt),
    nabla x, red_ker_tensor P Q (R x) -> exists S, nabla x, S = R x.
-
-induction on 1. intros. case H1.
-- search.
-- search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
+IHnames : induction on 1. intros Hnn. case Hnn ; try search.
+- Hrec => apply *IHnames to *Hrec. search.
+- Hrec => apply *IHnames to *Hrec. search.
+- Hrec => apply *IHnames to *Hrec. search.
+- Hrec => apply *IHnames to *Hrec. search.
+- Hrec => apply *IHnames to *Hrec. search.
+- Hrec => apply *IHnames to *Hrec. search.
 
 Theorem red_tensor_no_new_names : forall P (Q : pt -> pt),
    nabla x, red_tensor P (Q x) -> exists R, nabla y, R = Q y.
-
-induction on 1. intros. case H1.
+IHnames : induction on 1. intros Hnn. case Hnn.
 - backchain red_ker_tensor_no_new_names with x = n1.
-- apply IH to H2 with x = n1. search.
-- apply IH to H2 with x = n1. search.
-- apply IH to H2 with x = n1. search.
+- Hrec => apply *IHnames to *Hrec with x = n1. search.
+- Hrec => apply *IHnames to *Hrec with x = n1. search.
+- Hrec => apply *IHnames to *Hrec with x = n1. search.
 
 Theorem red_ker_exp_no_new_names : forall P Q (R : pt -> pt),
    nabla x, red_ker_exp P Q (R x) -> exists S, nabla x, S = R x.
-
-induction on 1. intros. case H1.
-- search.
-- search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
+IHnames : induction on 1. intros Hnn. case Hnn ; try search.
+- Hrec => apply *IHnames to *Hrec. search.
+- Hrec => apply *IHnames to *Hrec. search.
+- Hrec => apply *IHnames to *Hrec. search.
+- Hrec => apply *IHnames to *Hrec. search.
+- Hrec => apply *IHnames to *Hrec. search.
+- Hrec => apply *IHnames to *Hrec. search.
 
 Theorem red_exp_no_new_names : forall P (Q : pt -> pt),
     nabla x, red_exp P (Q x) -> exists R, nabla y, R = Q y.
-
-induction on 1. intros. case H1.
+IHnames : induction on 1. intros Hnn. case Hnn.
 - backchain red_ker_exp_no_new_names with x = n1.
-- apply IH to H2 with x = n1. search.
-- apply IH to H2 with x = n1. search.
-- apply IH to H2 with x = n1. search.
+- Hrec => apply *IHnames to *Hrec with x = n1. search.
+- Hrec => apply *IHnames to *Hrec with x = n1. search.
+- Hrec => apply *IHnames to *Hrec with x = n1. search.
 
 /*if P and Q communicate then also Q and P */
 
 Theorem red_ker_tensor_par_sym : forall P Q R, red_ker_tensor P Q R
    -> red_ker_tensor Q P R.
-
-induction on 1. intros. case H1.
-- search.
-- search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
+IHsym : induction on 1. intros Hsym. case Hsym ; try search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
 
 Theorem red_ker_exp_par_sym : forall P Q R, red_ker_exp P Q R
    -> red_ker_exp Q P R.
-
-induction on 1. intros. case H1.
-- search.
-- search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
-
+IHsym : induction on 1. intros Hsym. case Hsym ; try search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
+- Hrec => apply *IHsym to *Hrec. search.
 
 /* two possible cases if reduction with P|Q as left process */
 
@@ -236,26 +203,23 @@ Theorem red_ker_tensor_par_cases : forall P Q R S,
    red_ker_tensor (par P Q) R S
    -> (exists T, red_ker_tensor P R T /\ str_eq S (par T Q))
       \/ exists T, red_ker_tensor Q R T /\ str_eq S (par P T).
-
-induction on 1. intros. case H1.
-- search.
-- search.
-- apply IH to H2. case H3.
-  + left. exists par T R1. split.
+IHcases : induction on 1. intros !P !Q HredPar. case HredPar ; try search.
+- !Rp Hrec => Hih : apply *IHcases to *Hrec. case Hih.
+  + !T => left. exists par T Rp. split.
     * search.
-    * unfold 20. exists par (par R1 T) Q. search.
-  + right. exists par T R1. split.
+    * unfold 20. exists par (par Rp T) Q. search.
+  + !T => right. exists par T Rp. split.
     * search.
-    * unfold 20. exists par (par T R1) P. split.
+    * unfold 20. exists par (par T Rp) P. split.
       -- search.
-      -- unfold 20. exists par (par P T) R1. search.
-- apply IH to H2. case H3.
+      -- unfold 20. exists par (par P T) Rp. search.
+- !_ !Qp Hrec => Hih : apply *IHcases to *Hrec. case Hih.
   + search.
-  + right. exists par Q1 T. split.
+  + !T => right. exists par Qp T. split.
     * search.
-    * unfold 20. exists par Q1 (par P T). search.
-- apply IH to H2. case H3.
-  + left. exists nu T. split.
+    * unfold 20. exists par Qp (par P T). search.
+- Hrec => Hih : apply *IHcases to *Hrec. case Hih.
+  + !T => left. exists nu T. split.
     * search.
     * unfold 20. exists nu (x\par (T x) Q). search.
   + search.
@@ -264,26 +228,23 @@ Theorem red_ker_exp_par_cases : forall P Q R S,
    red_ker_exp (par P Q) R S
    -> (exists T, red_ker_exp P R T /\ str_eq S (par T Q))
       \/ exists T, red_ker_exp Q R T /\ str_eq S (par P T).
-
-induction on 1. intros. case H1.
-- search.
-- search.
-- apply IH to H2. case H3.
-  + left. exists par T R1. split.
+IHcases : induction on 1. intros !P !Q HredPar. case HredPar ; try search.
+- !Rp Hrec => Hih : apply *IHcases to *Hrec. case Hih.
+  + !T => left. exists par T Rp. split.
     * search.
-    * unfold 20. exists par (par R1 T) Q. search.
-  + right. exists par T R1. split.
+    * unfold 20. exists par (par Rp T) Q. search.
+  + !T => right. exists par T Rp. split.
     * search.
-    * unfold 20. exists par (par T R1) P. split.
+    * unfold 20. exists par (par T Rp) P. split.
       -- search.
-      -- unfold 20. exists par (par P T) R1. search.
-- apply IH to H2. case H3.
+      -- unfold 20. exists par (par P T) Rp. search.
+- !_ !Qp Hrec => Hih : apply *IHcases to *Hrec. case Hih.
   + search.
-  + right. exists par Q1 T. split.
+  + !T => right. exists par Qp T. split.
     * search.
-    * unfold 20. exists par Q1 (par P T). search.
-- apply IH to H2. case H3.
-  + left. exists nu T. split.
+    * unfold 20. exists par Qp (par P T). search.
+- Hrec => Hih : apply *IHcases to *Hrec. case Hih.
+  + !T => left. exists nu T. split.
     * search.
     * unfold 20. exists nu (x\par (T x) Q). search.
   + search.
@@ -294,66 +255,63 @@ Theorem red_ker_tensor_nu_cases : forall P Q R,
    red_ker_tensor (nu P) Q R
    -> exists S, nabla x, red_ker_tensor (P x) Q (S x)
       /\ str_eq R (nu S).
-
-induction on 1. intros. case H1.
+IHcases : induction on 1. intros Hnu. case Hnu.
 - search.
-- apply IH to H2. exists x\par (S1 x) R1. intros. split.
+- !Rp Hrec =>
+  !Sp : apply *IHcases to *Hrec. exists x\par (Sp x) Rp. intros.
+  split.
   + search.
-  + unfold 20. exists par (nu S1) R1. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
+  + unfold 20. exists par (nu Sp) Rp. search.
+- Hrec => apply *IHcases to *Hrec. search.
+- Hrec => apply *IHcases to *Hrec. search.
 
 Theorem red_ker_exp_nu_cases : forall P Q R,
    red_ker_exp (nu P) Q R
    -> exists S, nabla x, red_ker_exp (P x) Q (S x)
       /\ str_eq R (nu S).
-
-induction on 1. intros. case H1.
+IHcases : induction on 1. intros Hnu. case Hnu.
 - search.
-- apply IH to H2. exists x\par (S1 x) R1. intros. split.
+- !Rp Hrec =>
+  !Sp : apply *IHcases to *Hrec. exists x\par (Sp x) Rp. intros.
+  split.
   + search.
-  + unfold 20. exists par (nu S1) R1. search.
-- apply IH to H2. search.
-- apply IH to H2. search.
+  + unfold 20. exists par (nu Sp) Rp. search.
+- Hrec => apply *IHcases to *Hrec. search.
+- Hrec => apply *IHcases to *Hrec. search.
 
 /* no possible communication without the communicating channel name */
 
 Theorem red_ker_tensor_out2_no_com_case : forall P Q, nabla a b c,
    red_ker_tensor (out2 a b c) (P b c) (Q a b c) -> false.
-
-induction on 1. intros. case H1.
-- apply IH to H2.
-- apply IH to H2.
-- apply IH to H2.
+IHnull : induction on 1. intros Hout. case Hout.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
 
 Theorem red_ker_exp_out2_case : forall P Q, nabla a b c,
    red_ker_exp (out2 a b c) (P a b c) (Q a b c) -> false.
-
-induction on 1. intros. case H1.
-- apply IH to H2.
-- apply IH to H2.
-- apply IH to H2.
+IHnull : induction on 1. intros Hout. case Hout.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
 
 Theorem red_ker_exp_in2_case : forall P Q R, nabla a,
    red_ker_exp (in2 a (P a)) (Q a) (R a) -> false.
-
-induction on 1. intros. case H1.
-- apply IH to H2.
-- apply IH to H2.
-- apply IH to H2.
+IHnull : induction on 1. intros Hin. case Hin.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
 
 Theorem red_ker_exp_in_no_com_case : forall P Q R, nabla a,
    red_ker_exp (in a (P a)) Q (R a) -> false.
-
-induction on 1. intros. case H1.
-- apply IH to H2.
-- apply IH to H2.
-- apply IH to H2.
+IHnull : induction on 1. intros Hin. case Hin.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
 
 Theorem red_ker_tensor_in_case : forall P Q R, nabla a,
    red_ker_tensor (in a (P a)) (Q a) (R a) -> false.
-
-induction on 1. intros. case H1.
-- apply IH to H2.
-- apply IH to H2.
-- apply IH to H2.
+IHnull : induction on 1. intros Hin. case Hin.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.
+- Hrec => apply *IHnull to *Hrec.

@@ -10,58 +10,80 @@ Theorem red_ker_tensor_str_eq_left_of_par : forall P1 P2 Q R2,
       str_eq P2 P1 -> red_ker_tensor P2 Q R2
       -> exists R1, red_ker_tensor P1 Q R1 /\ str_eq R2 R1.
 
-induction on 1. intros. case H1.
+IH : induction on 1. intros HstrEq Hred. case HstrEq.
 - search.
-- case H3.
-  + apply red_ker_tensor_par_cases to H2. case H4.
+- HstrKer =>
+  case HstrKer.
+  + HparDisj : apply red_ker_tensor_par_cases to Hred.
+    case HparDisj.
     * search.
-    * apply red_ker_tensor_null_cases to H5.
-  + apply red_ker_tensor_par_cases to H2. case H4.
-    * apply red_ker_tensor_null_cases to H5.
+    * HredNull => apply red_ker_tensor_null_cases to *HredNull.
+  + HparDisj : apply red_ker_tensor_par_cases to Hred.
+    case HparDisj.
+    * HredNull => apply red_ker_tensor_null_cases to *HredNull.
     * search.
   + search.
   + search.
-  + apply red_ker_tensor_nu_cases to H2.
-    apply red_ker_tensor_null_cases to H4.
-  + apply red_ker_tensor_null_cases to H2.
-  + apply red_ker_tensor_par_cases to H2. case H4.
+  + HredNu : apply red_ker_tensor_nu_cases to Hred.
+    apply red_ker_tensor_null_cases to *HredNu.
+  + apply red_ker_tensor_null_cases to *Hred.
+  + HparDisj : apply red_ker_tensor_par_cases to Hred.
+    case HparDisj.
     * search.
     * search.
-  + apply red_ker_tensor_par_cases to H2. case H4.
-    * apply red_ker_tensor_par_cases to H5. case H7.
+  + HparDisj : apply red_ker_tensor_par_cases to Hred.
+    case HparDisj.
+    * HredPar =>
+      HparDisjInner : apply red_ker_tensor_par_cases to HredPar.
+      case HparDisjInner.
       -- search.
       -- search.
     * search.
-  + apply red_ker_tensor_par_cases to H2. case H4.
+  + HparDisj : apply red_ker_tensor_par_cases to Hred.
+    case HparDisj.
     * search.
-    * apply red_ker_tensor_par_cases to H5. case H7.
+    * HredPar =>
+      HparDisjInner : apply red_ker_tensor_par_cases to HredPar.
+      case HparDisjInner.
       -- search.
       -- search.
-  + apply red_ker_tensor_nu_cases to H2.
-    apply red_ker_tensor_par_cases to H4. case H6.
-    * apply red_ker_tensor_no_new_names to H7. search.
+  + HredNu : apply red_ker_tensor_nu_cases to Hred.
+    HparDisj : apply red_ker_tensor_par_cases to HredNu.
+    case HparDisj.
+    * HredPar => apply red_ker_tensor_no_new_names to HredPar. search.
     * search.
-  + apply red_ker_tensor_nu_cases to H2.
-    apply red_ker_tensor_par_cases to H4. case H6.
+  + HredNu : apply red_ker_tensor_nu_cases to Hred.
+    HparDisj : apply red_ker_tensor_par_cases to HredNu.
+    case HparDisj.
     * search.
-    * apply red_ker_tensor_no_new_names to H7. search.
-  + apply red_ker_tensor_par_cases to H2. case H4.
+    * HredPar => apply red_ker_tensor_no_new_names to HredPar. search.
+  + HparDisj : apply red_ker_tensor_par_cases to Hred.
+    case HparDisj.
     * search.
-    * apply red_ker_tensor_nu_cases to H5. search.
-  + apply red_ker_tensor_par_cases to H2. case H4.
-    * apply red_ker_tensor_nu_cases to H5. search.
+    * HredPar => apply red_ker_tensor_nu_cases to *HredPar. search.
+  + HparDisj : apply red_ker_tensor_par_cases to Hred.
+    case HparDisj.
+    * HredPar => apply red_ker_tensor_nu_cases to *HredPar. search.
     * search.
-  + apply red_ker_tensor_nu_cases to H2.
-    apply red_ker_tensor_nu_cases to H4. search.
-- apply red_ker_tensor_nu_cases to H2.
-  apply IH to H3 H4. search.
-- apply red_ker_tensor_par_cases to H2. case H4.
-  + apply IH to H3 H5. search.
+  + HredNu : apply red_ker_tensor_nu_cases to Hred.
+    apply red_ker_tensor_nu_cases to *HredNu.
+    search.
+- HstrEqNu =>
+  HredNu : apply red_ker_tensor_nu_cases to Hred.
+  apply IH to *HstrEqNu *HredNu. search.
+- HstrEqParL =>
+  HparDisj : apply red_ker_tensor_par_cases to Hred.
+  case HparDisj.
+  + HredPar => apply IH to *HstrEqParL *HredPar. search.
   + search.
-- apply red_ker_tensor_par_cases to H2. case H4.
+- HstrEqParR =>
+  HparDisj : apply red_ker_tensor_par_cases to Hred.
+  case HparDisj.
   + search.
-  + apply IH to H3 H5. search.
-- apply IH to H3 H2. apply IH to H4 H5. search.
+  + HredPar => apply IH to *HstrEqParR *HredPar. search.
+- HstrEqTrans1 HstrEqTrans2 =>
+  HredQ1 : apply IH to *HstrEqTrans1 *Hred.
+  apply IH to *HstrEqTrans2 *HredQ1. search.
 
 /* proof */
 
@@ -69,76 +91,91 @@ Theorem red_str_eq_delay_tensor : forall P1 P2 Q2,
    str_eq P2 P1 -> red_tensor P2 Q2
    -> exists Q1, red_tensor P1 Q1 /\ str_eq Q2 Q1.
 
-induction on 1. intros. case H1.
+IH : induction on 1. intros HstrEq Hred. case HstrEq.
 - search.
-- case H3.
-  + case H2.
-    * apply red_ker_tensor_par_sym to H4.
-      apply red_ker_tensor_null_cases to H5.
+- HstrKer =>
+  case HstrKer.
+  + case Hred.
+    * HredKer =>
+      HredSym : apply red_ker_tensor_par_sym to HredKer.
+      apply red_ker_tensor_null_cases to *HredSym.
     * search.
-    * case H4.
-  + case H2.
-    * apply red_ker_tensor_null_cases to H4.
-    * case H4.
+    * HredNull => case HredNull.
+  + case Hred.
+    * HredKer => apply red_ker_tensor_null_cases to *HredKer.
+    * HredNull => case HredNull.
     * search.
   + search.
   + search.
-  + case H2. case H4.
-  + case H2.
-  + case H2.
-    * apply red_ker_tensor_par_sym to H4. search.
+  + HredTensor : case Hred. case HredTensor.
+  + case Hred.
+  + case Hred.
+    * HredKer => apply red_ker_tensor_par_sym to *HredKer. search.
     * search.
     * search.
-  + case H2.
-    * apply red_ker_tensor_par_cases to H4. case H5.
+  + case Hred.
+    * HredKer =>
+      HparDisj : apply red_ker_tensor_par_cases to HredKer.
+      case HparDisj.
       -- search.
       -- search.
-    * case H4.
-      -- search.
-      -- search.
-      -- search.
-    * search.
-  + case H2.
-    * apply red_ker_tensor_par_sym to H4.
-      apply red_ker_tensor_par_cases to H5. case H6.
-      -- apply red_ker_tensor_par_sym to H7. search.
-      -- apply red_ker_tensor_par_sym to H7. search.
-    * search.
-    * case H4.
+    * HredPar => case HredPar.
       -- search.
       -- search.
       -- search.
-  + case H2. case H4.
     * search.
-    * apply red_tensor_no_new_names to H5. search.
+  + case Hred.
+    * HredKer =>
+      HredSym : apply red_ker_tensor_par_sym to HredKer.
+      HparDisj : apply red_ker_tensor_par_cases to HredSym.
+      case HparDisj.
+      -- HredPar => apply red_ker_tensor_par_sym to *HredPar. search.
+      -- HredPar => apply red_ker_tensor_par_sym to *HredPar. search.
     * search.
-  + case H2. case H4.
+    * HredPar => case HredPar.
+      -- search.
+      -- search.
+      -- search.
+  + HredTensor : case Hred. case HredTensor.
+    * search.
+    * HredTensorPar => apply red_tensor_no_new_names to HredTensorPar. search.
+    * search.
+  + HredTensor : case Hred. case HredTensor.
     * search.
     * search.
-    * apply red_tensor_no_new_names to H5. search.
-  + case H2.
-    * apply red_ker_tensor_par_sym to H4.
-      apply red_ker_tensor_nu_cases to H5.
-      apply red_ker_tensor_par_sym to H6. search.
+    * HredTensorQ => apply red_tensor_no_new_names to HredTensorQ. search.
+  + case Hred.
+    * HredKer =>
+      HredSym : apply red_ker_tensor_par_sym to HredKer.
+      HredNu : apply red_ker_tensor_nu_cases to HredSym.
+      apply red_ker_tensor_par_sym to *HredNu. search.
     * search.
-    * case H4. search.
-  + case H2.
-    * apply red_ker_tensor_nu_cases to H4. search.
-    * case H4. search.
+    * HredNu => case HredNu. search.
+  + case Hred.
+    * HredKer => apply red_ker_tensor_nu_cases to *HredKer. search.
+    * HredNu => case HredNu. search.
     * search.
-  + case H2. case H4. search.
-- case H2. apply IH to H3 H4. search.
-- case H2.
-  + apply red_ker_tensor_str_eq_left_of_par to H3 H4. search.
-  + apply IH to H3 H4. search.
+  + HredTensor : case Hred. case HredTensor. search.
+- HstrEqNu =>
+  HredTensor : case Hred.
+  apply IH to *HstrEqNu *HredTensor. search.
+- HstrEqParL =>
+  case Hred.
+  + HredKer =>
+    apply red_ker_tensor_str_eq_left_of_par to *HstrEqParL *HredKer. search.
+  + HredTensor => apply IH to *HstrEqParL *HredTensor. search.
   + search.
-- case H2.
-  + apply red_ker_tensor_par_sym to H4.
-    apply red_ker_tensor_str_eq_left_of_par to H3 H5.
-    apply red_ker_tensor_par_sym to H6. search.
+- HstrEqParR =>
+  case Hred.
+  + HredKer =>
+    HredSym : apply red_ker_tensor_par_sym to HredKer.
+    HredKer2 : apply red_ker_tensor_str_eq_left_of_par to HstrEqParR HredSym.
+    apply red_ker_tensor_par_sym to *HredKer2. search.
   + search.
-  + apply IH to H3 H4. search.
-- apply IH to H3 H2. apply IH to H4 H5. search.
+  + HredTensor => apply IH to *HstrEqParR *HredTensor. search.
+- HstrEqTrans1 HstrEqTrans2 =>
+  HredQ : apply IH to *HstrEqTrans1 *Hred.
+  apply IH to *HstrEqTrans2 *HredQ. search.
 
 /*** structural equivalence is bisimulation in the exponential case */
 
@@ -148,58 +185,80 @@ Theorem red_ker_exp_str_eq_left_of_par : forall P1 P2 Q R2,
       str_eq P2 P1 -> red_ker_exp P2 Q R2
       -> exists R1, red_ker_exp P1 Q R1 /\ str_eq R2 R1.
 
-induction on 1. intros. case H1.
+IH : induction on 1. intros HstrEq Hred. case HstrEq.
 - search.
-- case H3.
-  + apply red_ker_exp_par_cases to H2. case H4.
+- HstrKer =>
+  case HstrKer.
+  + HparDisj : apply red_ker_exp_par_cases to Hred.
+    case HparDisj.
     * search.
-    * apply red_ker_exp_null_cases to H5.
-  + apply red_ker_exp_par_cases to H2. case H4.
-    * apply red_ker_exp_null_cases to H5.
+    * HredNull => apply red_ker_exp_null_cases to *HredNull.
+  + HparDisj : apply red_ker_exp_par_cases to Hred.
+    case HparDisj.
+    * HredNull => apply red_ker_exp_null_cases to *HredNull.
     * search.
   + search.
   + search.
-  + apply red_ker_exp_nu_cases to H2.
-    apply red_ker_exp_null_cases to H4.
-  + apply red_ker_exp_null_cases to H2.
-  + apply red_ker_exp_par_cases to H2. case H4.
+  + HredNu : apply red_ker_exp_nu_cases to Hred.
+    apply red_ker_exp_null_cases to *HredNu.
+  + apply red_ker_exp_null_cases to *Hred.
+  + HparDisj : apply red_ker_exp_par_cases to Hred.
+    case HparDisj.
     * search.
     * search.
-  + apply red_ker_exp_par_cases to H2. case H4.
-    * apply red_ker_exp_par_cases to H5. case H7.
+  + HparDisj : apply red_ker_exp_par_cases to Hred.
+    case HparDisj.
+    * HredPar =>
+      HparDisjInner : apply red_ker_exp_par_cases to HredPar.
+      case HparDisjInner.
       -- search.
       -- search.
     * search.
-  + apply red_ker_exp_par_cases to H2. case H4.
+  + HparDisj : apply red_ker_exp_par_cases to Hred.
+    case HparDisj.
     * search.
-    * apply red_ker_exp_par_cases to H5. case H7.
+    * HredPar =>
+      HparDisjInner : apply red_ker_exp_par_cases to HredPar.
+      case HparDisjInner.
       -- search.
       -- search.
-  + apply red_ker_exp_nu_cases to H2.
-    apply red_ker_exp_par_cases to H4. case H6.
-    * apply red_ker_exp_no_new_names to H7. search.
+  + HredNu : apply red_ker_exp_nu_cases to Hred.
+    HparDisj : apply red_ker_exp_par_cases to HredNu.
+    case HparDisj.
+    * HredPar => apply red_ker_exp_no_new_names to HredPar. search.
     * search.
-  + apply red_ker_exp_nu_cases to H2.
-    apply red_ker_exp_par_cases to H4. case H6.
+  + HredNu : apply red_ker_exp_nu_cases to Hred.
+    HparDisj : apply red_ker_exp_par_cases to HredNu.
+    case HparDisj.
     * search.
-    * apply red_ker_exp_no_new_names to H7. search.
-  + apply red_ker_exp_par_cases to H2. case H4.
+    * HredPar => apply red_ker_exp_no_new_names to HredPar. search.
+  + HparDisj : apply red_ker_exp_par_cases to Hred.
+    case HparDisj.
     * search.
-    * apply red_ker_exp_nu_cases to H5. search.
-  + apply red_ker_exp_par_cases to H2. case H4.
-    * apply red_ker_exp_nu_cases to H5. search.
+    * HredPar => apply red_ker_exp_nu_cases to *HredPar. search.
+  + HparDisj : apply red_ker_exp_par_cases to Hred.
+    case HparDisj.
+    * HredPar => apply red_ker_exp_nu_cases to *HredPar. search.
     * search.
-  + apply red_ker_exp_nu_cases to H2.
-    apply red_ker_exp_nu_cases to H4. search.
-- apply red_ker_exp_nu_cases to H2.
-  apply IH to H3 H4. search.
-- apply red_ker_exp_par_cases to H2. case H4.
-  + apply IH to H3 H5. search.
+  + HredNu : apply red_ker_exp_nu_cases to Hred.
+    apply red_ker_exp_nu_cases to *HredNu.
+    search.
+- HstrEqNu =>
+  HredNu : apply red_ker_exp_nu_cases to Hred.
+  apply IH to *HstrEqNu *HredNu. search.
+- HstrEqParL =>
+  HparDisj : apply red_ker_exp_par_cases to Hred.
+  case HparDisj.
+  + HredPar => apply IH to *HstrEqParL *HredPar. search.
   + search.
-- apply red_ker_exp_par_cases to H2. case H4.
+- HstrEqParR =>
+  HparDisj : apply red_ker_exp_par_cases to Hred.
+  case HparDisj.
   + search.
-  + apply IH to H3 H5. search.
-- apply IH to H3 H2. apply IH to H4 H5. search.
+  + HredPar => apply IH to *HstrEqParR *HredPar. search.
+- HstrEqTrans1 HstrEqTrans2 =>
+  HredQ1 : apply IH to *HstrEqTrans1 *Hred.
+  apply IH to *HstrEqTrans2 *HredQ1. search.
 
 /* proof */
 
@@ -207,73 +266,88 @@ Theorem red_str_eq_delay_exp : forall P1 P2 Q2,
    str_eq P2 P1 ->  red_exp P2 Q2
    -> exists Q1, red_exp P1 Q1 /\ str_eq Q2 Q1.
 
-induction on 1. intros. case H1.
+IH : induction on 1. intros HstrEq Hred. case HstrEq.
 - search.
-- case H3.
-  + case H2.
-    * apply red_ker_exp_par_sym to H4.
-      apply red_ker_exp_null_cases to H5.
+- HstrKer =>
+  case HstrKer.
+  + case Hred.
+    * HredKer =>
+      HredSym : apply red_ker_exp_par_sym to HredKer.
+      apply red_ker_exp_null_cases to *HredSym.
     * search.
-    * case H4.
-  + case H2.
-    * apply red_ker_exp_null_cases to H4.
-    * case H4.
+    * HredNull => case HredNull.
+  + case Hred.
+    * HredKer => apply red_ker_exp_null_cases to *HredKer.
+    * HredNull => case HredNull.
     * search.
   + search.
   + search.
-  + case H2. case H4.
-  + case H2.
-  + case H2.
-    * apply red_ker_exp_par_sym to H4. search.
+  + HredTensor : case Hred. case HredTensor.
+  + case Hred.
+  + case Hred.
+    * HredKer => apply red_ker_exp_par_sym to *HredKer. search.
     * search.
     * search.
-  + case H2.
-    * apply red_ker_exp_par_cases to H4. case H5.
+  + case Hred.
+    * HredKer =>
+      HparDisj : apply red_ker_exp_par_cases to HredKer.
+      case HparDisj.
       -- search.
       -- search.
-    * case H4.
-      -- search.
-      -- search.
-      -- search.
-    * search.
-  + case H2.
-    * apply red_ker_exp_par_sym to H4.
-      apply red_ker_exp_par_cases to H5. case H6.
-      -- apply red_ker_exp_par_sym to H7. search.
-      -- apply red_ker_exp_par_sym to H7. search.
-    * search.
-    * case H4.
+    * HredPar => case HredPar.
       -- search.
       -- search.
       -- search.
-  + case H2. case H4.
     * search.
-    * apply red_exp_no_new_names to H5. search.
+  + case Hred.
+    * HredKer =>
+      HredSym : apply red_ker_exp_par_sym to HredKer.
+      HparDisj : apply red_ker_exp_par_cases to HredSym.
+      case HparDisj.
+      -- HredPar => apply red_ker_exp_par_sym to *HredPar. search.
+      -- HredPar => apply red_ker_exp_par_sym to *HredPar. search.
     * search.
-  + case H2. case H4.
+    * HredPar => case HredPar.
+      -- search.
+      -- search.
+      -- search.
+  + HredTensor : case Hred. case HredTensor.
+    * search.
+    * HredTensorPar => apply red_exp_no_new_names to HredTensorPar. search.
+    * search.
+  + HredTensor : case Hred. case HredTensor.
     * search.
     * search.
-    * apply red_exp_no_new_names to H5. search.
-  + case H2.
-    * apply red_ker_exp_par_sym to H4.
-      apply red_ker_exp_nu_cases to H5.
-      apply red_ker_exp_par_sym to H6. search.
+    * HredTensorQ => apply red_exp_no_new_names to HredTensorQ. search.
+  + case Hred.
+    * HredKer =>
+      HredSym : apply red_ker_exp_par_sym to HredKer.
+      HredNu : apply red_ker_exp_nu_cases to HredSym.
+      apply red_ker_exp_par_sym to *HredNu. search.
     * search.
-    * case H4. search.
-  + case H2.
-    * apply red_ker_exp_nu_cases to H4. search.
-    * case H4. search.
+    * HredNu => case HredNu. search.
+  + case Hred.
+    * HredKer => apply red_ker_exp_nu_cases to *HredKer. search.
+    * HredNu => case HredNu. search.
     * search.
-  + case H2. case H4. search.
-- case H2. apply IH to H3 H4. search.
-- case H2.
-  + apply red_ker_exp_str_eq_left_of_par to H3 H4. search.
-  + apply IH to H3 H4. search.
+  + HredTensor : case Hred. case HredTensor. search.
+- HstrEqNu =>
+  HredTensor : case Hred.
+  apply IH to *HstrEqNu *HredTensor. search.
+- HstrEqParL =>
+  case Hred.
+  + HredKer =>
+    apply red_ker_exp_str_eq_left_of_par to *HstrEqParL *HredKer. search.
+  + HredTensor => apply IH to *HstrEqParL *HredTensor. search.
   + search.
-- case H2.
-  + apply red_ker_exp_par_sym to H4.
-    apply red_ker_exp_str_eq_left_of_par to H3 H5.
-    apply red_ker_exp_par_sym to H6. search.
+- HstrEqParR =>
+  case Hred.
+  + HredKer =>
+    HredSym : apply red_ker_exp_par_sym to HredKer.
+    HredKer2 : apply red_ker_exp_str_eq_left_of_par to HstrEqParR HredSym.
+    apply red_ker_exp_par_sym to *HredKer2. search.
   + search.
-  + apply IH to H3 H4. search.
-- apply IH to H3 H2. apply IH to H4 H5. search.
+  + HredTensor => apply IH to *HstrEqParR *HredTensor. search.
+- HstrEqTrans1 HstrEqTrans2 =>
+  HredQ : apply IH to *HstrEqTrans1 *Hred.
+  apply IH to *HstrEqTrans2 *HredQ. search.

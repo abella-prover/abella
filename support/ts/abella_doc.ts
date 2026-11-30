@@ -6,96 +6,13 @@
 import { abellaKeywords } from "./keywords.generated";
 import { createThemeToggle } from "./theme-toggle";
 import { installProjectShare } from "./abella-doc-share";
-
-const htmlEscapes: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
-function escapeHtml(txt: string): string {
-  return txt.replace(/[&<>"']/g, (ch) => htmlEscapes[ch]);
-}
-
-type RexHandler = {
-  rex: RegExp;
-  cls: string;
-};
-
-const rexHandlers: Array<RexHandler> = [
-  {
-    // op_re
-    rex: /(:[:=-]?|=(?:&gt;)?|\|-|-&gt;|\\\/?|\/\\|\{|\})/g,
-    cls: "s-op",
-  },
-  {
-    // type_re
-    rex: /\b(olist|prop|o)\b/g,
-    cls: "s-ty",
-  },
-  {
-    // term_re
-    rex: /\b(forall|exists|nabla|pi|sigma)\b/g,
-    cls: "s-tm",
-  },
-];
-
-function fontify(txt: string): string {
-  txt = escapeHtml(txt);
-  rexHandlers.forEach((hnd) => {
-    txt = txt.replaceAll(hnd.rex, `<span class="${hnd.cls}">$1</span>`);
-  });
-  return txt;
-}
-
-type SequentObj = {
-  vars: [string, string][];
-  hyps: [string, string][];
-  goal: string;
-  more: number;
-  name?: string;
-  unfocused?: string;
-}
-
-function bg(count: number): string {
-  return (count & 1) === 0 ? "rl-even" : "rl-odd";
-}
-
-function sequentToString(obj: SequentObj, doInsts?: boolean): string {
-  let repr = '<div class="rl">';
-  if (obj.unfocused) {
-    repr += `<div class="rl-more">${obj.unfocused}</div></div>`;
-    return repr;
-  }
-  if (obj.name)
-    repr += `<div><span class="rl-name">Subgoal ${obj.name}</span></div>`;
-  let count = 0;
-  if (obj.vars && obj.vars.length > 0) {
-    const vars: string[] = [];
-    const insts: [string, string][] = [];
-    obj.vars.forEach((v) => {
-      if (v[1]) insts.push(v);
-      else vars.push(v[0]);
-    });
-    if (vars.length)
-      repr += `<div class="${bg(count++)}"><code>Variables: ${vars.join(" ")}</code></div>`;
-    if (doInsts)
-      insts.forEach((v) => {
-        repr += `<div class="${bg(count++)}"><code>  ${v[0]} &larr; ${v[1]}</code></div>`;
-      });
-  }
-  obj.hyps.forEach((h) => {
-    repr += `<div class="${bg(count++)}"><code><span class="rl-hyp">${h[0]}</span>: ${fontify(h[1])}</code></div>`;
-  });
-  repr += '<div class="rl-line"></div>';
-  repr += `<div>&nbsp;<code>${fontify(obj.goal)}</code></div>`;
-  if (obj.more > 0)
-    repr += `<div class="rl-more">(+ ${obj.more} more subgoal${obj.more > 1 ? "s" : ""})</div>`;
-  repr += '</div>';
-  return repr;
-}
+import {
+  diffSequentsToString,
+  escapeHtml,
+  isBulletCommand,
+  sequentToString,
+  type SequentObj,
+} from "./abella-doc-sequent";
 
 function isPresent<A>(arg: A | null | undefined): A {
   if (arg === undefined || arg === null) throw new Error("Bug: isPresent()");
@@ -277,7 +194,8 @@ async function loadModule(boxId: string, thmContents: string, thmJson: any[]) {
         thmText.fontify(start, stop, proofCmdRex, "s-pc");
         thmText.fontify(start, stop, proofSpecRex, "s-ps");
       }
-      elm.command = escapeHtml(thmText.source.slice(start, stop));
+      elm.rawCommand = thmText.source.slice(start, stop);
+      elm.command = escapeHtml(elm.rawCommand);
     } else if (elm.type === "link") {
       const [start, , , stop, , ] = elm.source;
       thmText.addMark(start + 1, `<a href="/${elm.url}" class="ln">`);
@@ -327,95 +245,122 @@ async function loadModule(boxId: string, thmContents: string, thmJson: any[]) {
     proofEl.before(document.createElement("br"));
     setExpanded(false);
   });
-  // create the floats
+  // create the floats and modal contents
   runData.forEach((elm) => {
     elm.float = "";
+    elm.modal = "";
     if (elm.type === "top_command" || elm.type === "proof_command") {
       if (elm.type === "top_command") {
         // elm.float += `<div class="ab-int"><span class="ab-pr">Abella &lt;</span> <strong>${elm.command}</strong></div>`;
       } else {
         const startSeq = elm.start_state as SequentObj;
         const endSeq = elm.end_state as SequentObj | undefined;
-        elm.float += sequentToString(startSeq);
         elm.theorem = escapeHtml(elm.theorem);
-        elm.float += `<div class="ab-int"><span class="ab-pr">${elm.theorem} &lt;</span> <strong>${elm.command}</strong></div>`;
-        if (endSeq) elm.float += sequentToString(endSeq);
+        const cmdHtml =
+          `<div class="ab-int"><span class="ab-pr">${elm.theorem} &lt;</span>` +
+          ` <strong>${elm.command}</strong></div>`;
+        elm.modal += sequentToString(startSeq) + cmdHtml;
+        if (endSeq) {
+          elm.modal += sequentToString(endSeq);
+          if (isBulletCommand(elm.command)) {
+            elm.float += cmdHtml + sequentToString(endSeq);
+          } else {
+            const [beforeHtml, afterHtml] = diffSequentsToString(
+              startSeq,
+              endSeq,
+              elm.rawCommand
+            );
+            if (beforeHtml || afterHtml) {
+              elm.float += beforeHtml + cmdHtml + afterHtml;
+            }
+          }
+        } else {
+          elm.float += sequentToString(startSeq) + cmdHtml;
+        }
       }
     }
   });
-  // add system messages to floats
+  // add system messages to floats and modals
   let floatDest : any | undefined = undefined;
   runData.forEach((elm) => {
     if (elm.type === "system_message" && floatDest) {
       // [HACK] below, if happens, is possible Abella bug; skip
       if (floatDest.float === undefined) return;
       elm.message = escapeHtml(elm.message);
-      floatDest.float += `<div class="ab-sys">${elm.message}</div>`;
+      const sysHtml = `<div class="ab-sys">${elm.message}</div>`;
+      floatDest.float += sysHtml;
+      floatDest.modal += sysHtml;
     }
     if (elm.type === "top_command" || elm.type === "proof_command")
       floatDest = elm;
   });
   // link the floats
   runData.forEach((elm) => {
-    if (elm.float) {
+    if (elm.float || elm.modal) {
       const targetChunk = document.getElementById(`chunk-${elm.id}`);
       if (!targetChunk) {
         console.log(`Bug: could not find chunk #${elm.id}`);
         return;
       }
-      const float = document.createElement("div");
-      float.classList.add("float");
-      float.innerHTML = `<div class="float-container">${elm.float}</div>`;
-      targetChunk.addEventListener("mousemove", () => {
-        float.dataset.visible = "true";
-        float.style.transform = "";
-        const flRect = float.getBoundingClientRect();
-        const flWidth = Math.max(flRect.width, 1);
-        const flHeight = Math.max(flRect.height, 1);
-        const wWidth = window.innerWidth, wHeight = window.innerHeight;
-        const proofCommandRect = targetChunk.getBoundingClientRect();
-        // Tuck the shared border under the command's opaque tab background
-        // so the tab and the float do not show a double edge.
-        let yscale = 1;
-        if (proofCommandRect.bottom + flHeight <= wHeight) {
-          // below command
-          targetChunk.dataset.floatSide = "below";
-          float.style.top = `${proofCommandRect.bottom - 1}px`;
-        } else if (proofCommandRect.top - flHeight >= 0) {
-          // above command
-          targetChunk.dataset.floatSide = "above";
-          float.style.top = `${proofCommandRect.top - flHeight + 1}px`;
-        } else if (proofCommandRect.top > wHeight - proofCommandRect.bottom) {
-          // above command scaled
-          targetChunk.dataset.floatSide = "above";
-          const maxHeight = proofCommandRect.top;
-          yscale = maxHeight / flHeight;
-          float.style.top = "1px";
-          float.style.transform = `scaleY(${yscale})`;
-        } else {
-          // below command scaled
-          targetChunk.dataset.floatSide = "below";
-          const maxHeight = Math.max(wHeight - proofCommandRect.bottom, 1);
-          yscale = maxHeight / flHeight;
-          float.style.top = `${proofCommandRect.bottom - 1}px`;
-          float.style.transform = `scaleY(${yscale})`;
-        }
-        if (proofCommandRect.left + flWidth <= wWidth)
-          // left-adjusted with command
-          float.style.left = `${proofCommandRect.left}px`;
-        else
-          // flush right
-          float.style.left = `${Math.max(wWidth - flWidth, 0)}px`;
-      });
-      targetChunk.addEventListener("mouseleave", () => {
-        delete float.dataset.visible;
-      });
-      targetChunk.addEventListener("click", (ev) => {
-        if (ev.target instanceof Element && ev.target.closest("a")) return;
-        delete float.dataset.visible;
-        focusDialog.show(float.innerHTML);
-      });
-      document.body.append(float);
+      let float: HTMLDivElement | undefined;
+      if (elm.float) {
+        const fl = document.createElement("div");
+        fl.classList.add("float");
+        fl.innerHTML = `<div class="float-container">${elm.float}</div>`;
+        targetChunk.addEventListener("mousemove", () => {
+          fl.dataset.visible = "true";
+          fl.style.transform = "";
+          const flRect = fl.getBoundingClientRect();
+          const flWidth = Math.max(flRect.width, 1);
+          const flHeight = Math.max(flRect.height, 1);
+          const wWidth = window.innerWidth, wHeight = window.innerHeight;
+          const proofCommandRect = targetChunk.getBoundingClientRect();
+          // Tuck the shared border under the command's opaque tab background
+          // so the tab and the float do not show a double edge.
+          let yscale = 1;
+          if (proofCommandRect.bottom + flHeight <= wHeight) {
+            // below command
+            targetChunk.dataset.floatSide = "below";
+            fl.style.top = `${proofCommandRect.bottom - 1}px`;
+          } else if (proofCommandRect.top - flHeight >= 0) {
+            // above command
+            targetChunk.dataset.floatSide = "above";
+            fl.style.top = `${proofCommandRect.top - flHeight + 1}px`;
+          } else if (proofCommandRect.top > wHeight - proofCommandRect.bottom) {
+            // above command scaled
+            targetChunk.dataset.floatSide = "above";
+            const maxHeight = proofCommandRect.top;
+            yscale = maxHeight / flHeight;
+            fl.style.top = "1px";
+            fl.style.transform = `scaleY(${yscale})`;
+          } else {
+            // below command scaled
+            targetChunk.dataset.floatSide = "below";
+            const maxHeight = Math.max(wHeight - proofCommandRect.bottom, 1);
+            yscale = maxHeight / flHeight;
+            fl.style.top = `${proofCommandRect.bottom - 1}px`;
+            fl.style.transform = `scaleY(${yscale})`;
+          }
+          if (proofCommandRect.left + flWidth <= wWidth)
+            // left-adjusted with command
+            fl.style.left = `${proofCommandRect.left}px`;
+          else
+            // flush right
+            fl.style.left = `${Math.max(wWidth - flWidth, 0)}px`;
+        });
+        targetChunk.addEventListener("mouseleave", () => {
+          delete fl.dataset.visible;
+        });
+        document.body.append(fl);
+        float = fl;
+      }
+      if (elm.modal) {
+        targetChunk.addEventListener("click", (ev) => {
+          if (ev.target instanceof Element && ev.target.closest("a")) return;
+          if (float) delete float.dataset.visible;
+          focusDialog.show(`<div class="float-container">${elm.modal}</div>`);
+        });
+      }
     }
   });
   const btnExpandAll = document.createElement("button");

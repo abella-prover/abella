@@ -83,15 +83,19 @@ hasty  (clo c\ (closure (cons c K) (abs M))) T:=
 
 Theorem consistency: forall Ks M W TE T,
   reval Ks M W -> hasty_env Ks TE -> has TE M T -> hasty W T.
-IH : induction on 1. intros H1 H2 H3. case H1.
+IH : induction on 1. intros Hreval HhastyEnv Hhas. case Hreval.
 - % one
-  case H3. case H2. search.
+  case Hhas. case HhastyEnv. search.
 - % fix
-  coinduction. case H3. search.
-- H4 => % shift
-  H5 : case H3. H6 : case H2. apply IH to H4 H6 H5. search.
+  coinduction. case Hhas. search.
+- Hreval => % shift
+  HhasM1 : case Hhas. HhastyEnvK : case HhastyEnv.
+  apply IH to Hreval HhastyEnvK HhasM1. search.
 - % lam
-  case H3. unfold. search.
-- H4 H5 H6 => % app
-  H7 H8 : case H3. H9 : apply IH to H4 H2 H7. apply IH to H5 H2 H8.
-  H11 : case H9. H13 : case H11. apply IH to H6 _ H13. search.
+  case Hhas. unfold. search.
+- HrevalFun HrevalArg HrevalBody => % app
+  HhasFun HhasArg : case Hhas.
+  HhastyFun : apply IH to HrevalFun HhastyEnv HhasFun.
+  apply IH to HrevalArg HhastyEnv HhasArg.
+  HhasAbs : case HhastyFun. HhasBody : case HhasAbs.
+  apply IH to HrevalBody _ HhasBody. search.

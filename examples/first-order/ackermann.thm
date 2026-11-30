@@ -19,9 +19,10 @@ Define ack : nat -> nat -> nat -> prop by
 
 Theorem ack_total : forall M N,
   nat M -> nat N -> exists R, nat R /\ ack M N R.
-IH : induction on 1. IH1 : induction on 2. intros H1 H2.
-case H1 (keep).
+IHM : induction on 1. IHN : induction on 2. intros HnatM HnatN.
+case HnatM (keep).
 - search.
-- H3 => case H2.
-  + apply IH to H3 _ with N = s z. search.
-  + H4 => H5 : apply IH1 to H1 H4. apply IH to H3 H5. search.
+- HnatMpred => case HnatN.
+  + apply IHM to HnatMpred _ with N = s z. search.
+  + HnatNpred => HnatR : apply IHN to HnatM HnatNpred.
+    apply IHM to HnatMpred HnatR. search.

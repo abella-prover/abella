@@ -9,100 +9,105 @@ Specification "gcd".
 
 Theorem sub_total_tt : forall X Y,
   {less X Y tt} -> exists Z, {sub Y X Z}.
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros Hless. case Hless.
 - search.
-- H2 => apply IH to H2. search.
+- HlessRec => apply IH to HlessRec. search.
 
 Theorem sub_total_ff : forall X Y,
   {less X Y ff} -> exists Z, {sub X Y Z}.
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros Hless. case Hless.
 - search.
-- H2 => apply IH to H2. search.
+- HlessRec => apply IH to HlessRec. search.
 
 Theorem less_total : forall X Y,
   {nat X} -> {nat Y} -> exists B, {bool B} /\ {less X Y B}.
-IH : induction on 1. intros H1 H2. case H1.
-- case H2.
+IH : induction on 1. intros HnatX HnatY. case HnatX.
+- case HnatY.
   + search.
   + search.
-- H3 => case H2.
+- HnatN => case HnatY.
   + search.
-  + H4 => apply IH to H3 H4. search.
+  + HnatN1 => apply IH to HnatN HnatN1. search.
 
 Theorem lt_trans : forall X Y Z,
   {lt X (s Y)} -> {lt Y Z} -> {lt X Z}.
-IH : induction on 1. intros H1 H2. case H1.
-- case H2.
+IH : induction on 1. intros HltXSY HltYZ. case HltXSY.
+- case HltYZ.
   + search.
   + search.
-- H3 => case H2.
-  + case H3.
-  + H4 => apply IH to H3 H4. search.
+- HltX1SX2 => case HltYZ.
+  + case HltX1SX2.
+  + HltX2Y1 => apply IH to HltX1SX2 HltX2Y1. search.
 
 Theorem lt_nat : forall X Y,
   {lt X Y} -> {nat X}.
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros HltXY. case HltXY.
 - search.
-- H2 => apply IH to H2. search.
+- HltRec => apply IH to HltRec. search.
 
 Theorem lt_x_sx : forall X,
   {nat X} -> {lt X (s X)}.
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros HnatX. case HnatX.
 - search.
-- H2 => apply IH to H2. search.
+- HnatN => apply IH to HnatN. search.
 
 Theorem lt_s : forall X Y,
   {lt X Y} -> {lt X (s Y)}.
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros HltXY. case HltXY.
 - search.
-- H2 => apply IH to H2. search.
+- HltRec => apply IH to HltRec. search.
 
 Theorem sub_lt : forall X Y Z,
   {nat X} -> {sub X Y Z} -> {lt Z (s X)}.
-IH : induction on 2. intros H1 H2. case H2.
-- apply lt_x_sx to H1. search.
-- H3 => H4 : case H1. H5 : apply IH to H4 H3.
-  apply lt_s to H5. search.
+IH : induction on 2. intros HnatX Hsub. case Hsub.
+- apply lt_x_sx to HnatX. search.
+- HsubRec => HnatXpred : case HnatX.
+  HltZSXpred : apply IH to HnatXpred HsubRec.
+  apply lt_s to HltZSXpred. search.
 
 Theorem gcd_total_strong : forall A B,
   {nat A} -> {nat B} ->
     (forall X Y, {lt X A} -> {lt Y B} -> exists Z, {nat Z} /\ {gcd X Y Z}).
-IH : induction on 1. IH1 : induction on 2. intros H1 H2 H3 H4.
-  H5 : apply lt_nat to H3. H6 : apply lt_nat to H4.
+IH : induction on 1. IHB : induction on 2. intros HnatA HnatB HltXA HltYB.
+  HnatX : apply lt_nat to HltXA. HnatY : apply lt_nat to HltYB.
 
   % Trivial base cases
-  case H1 (keep).
-  - case H3.
-  - H7 => case H2 (keep).
-    + case H4.
+  case HnatA (keep).
+  - case HltXA.
+  - HnatN => case HnatB (keep).
+    + case HltYB.
     % A = s N, B = s N1
-    + H8 => H9 : apply IH to H7 H2. H10 : apply IH1 to H1 H8.
-      clear IH IH1 H1 H2 H7 H8.
+    + HnatN1 => IHAN : apply IH to HnatN HnatB.
+      IHBN1 : apply IHB to HnatA HnatN1.
+      clear IH IHB HnatA HnatB HnatN HnatN1.
 
       % X = z
-      case H3.
+      case HltXA.
       * search.
       % Y = z
-      * !X1 H11 => case H4.
+      * !Xpred HltXpredN => case HltYB.
         ++ search.
         % X = s X1, Y = s X2
-        ++ !X2 H12 => H13 : case H5. H14 : case H6.
-           H15 H16 : apply less_total to H13 H14. case H15.
+        ++ !Ypred HltYpredN1 => HnatXpred : case HnatX.
+           HnatYpred : case HnatY.
+           HlessTotal HlessXpredYpred :
+             apply less_total to HnatXpred HnatYpred. case HlessTotal.
            % X1 < X2
-           -- H17 : apply sub_total_tt to H16.
-              H18 : apply sub_lt to H14 H17.
-              H19 : apply lt_trans to H18 H12.
-              apply H10 to _ H19 with X = s X1. search.
+           -- HsubYpredXpred : apply sub_total_tt to HlessXpredYpred.
+              HltZSYpred : apply sub_lt to HnatYpred HsubYpredXpred.
+              HltZN1 : apply lt_trans to HltZSYpred HltYpredN1.
+              apply IHBN1 to _ HltZN1 with X = s Xpred. search.
            % X1 >= X2
-           -- H17 : apply sub_total_ff to H16.
-              H18 : apply sub_lt to H13 H17.
-              H19 : apply lt_trans to H18 H11.
-              apply H9 to H19 _ with Y = s X2. search.
+           -- HsubXpredYpred : apply sub_total_ff to HlessXpredYpred.
+              HltZSXpred : apply sub_lt to HnatXpred HsubXpredYpred.
+              HltZN : apply lt_trans to HltZSXpred HltXpredN.
+              apply IHAN to HltZN _ with Y = s Ypred. search.
 
 
 Theorem gcd_total : forall X Y,
    {nat X} -> {nat Y} -> exists Z, {nat Z} /\ {gcd X Y Z}.
-intros !X !Y H1 H2. H3 : assert {nat (s X)}. H4 : assert {nat (s Y)}.
-H5 : apply gcd_total_strong to H3 H4.
-H6 : apply lt_x_sx to H1. H7 : apply lt_x_sx to H2.
-apply H5 to H6 H7. search.
+intros !X !Y HnatX HnatY. HnatSX : assert {nat (s X)}.
+HnatSY : assert {nat (s Y)}.
+HgcdStrong : apply gcd_total_strong to HnatSX HnatSY.
+HltXSX : apply lt_x_sx to HnatX. HltYSY : apply lt_x_sx to HnatY.
+apply HgcdStrong to HltXSX HltYSY. search.

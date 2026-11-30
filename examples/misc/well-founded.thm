@@ -29,24 +29,26 @@ Define lt_acc : nat -> prop by
 %%%% Every natural number is accessible.
 
 Theorem nat_acc : forall N, nat N -> lt_acc N.
-IH : induction on 1. intros H1. case H1.
-- unfold. intros !_ H2. case H2.
-- H2 => H3 : apply IH to H2. unfold. intros !_ H4. case H4.
+IH : induction on 1. intros Hnat. case Hnat.
+- unfold. intros !_ Hlt. case Hlt.
+- Hnat => HltAcc : apply IH to Hnat. unfold. intros !_ HltSucc.
+  case HltSucc.
   + search.
-  + H5 => H6 : case H3. apply H6 to H5. search.
+  + HltPred => HltAccUnfold : case HltAcc.
+    apply HltAccUnfold to HltPred. search.
 
 
 %%%% Some properties of lt
 
 Theorem lt_z : forall N, nat N -> lt z (s N).
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros Hnat. case Hnat.
 - search.
-- H2 => apply IH to H2. search.
+- Hnat => apply IH to Hnat. search.
 
 Theorem lt_s : forall N1 N2, lt N1 N2 -> lt (s N1) (s N2).
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros Hlt. case Hlt.
 - search.
-- H2 => apply IH to H2. search.
+- Hlt => apply IH to Hlt. search.
 
 
 %%%% Algorithms
@@ -73,62 +75,64 @@ Define gcd : nat -> nat -> nat -> prop by
 Theorem sub_total : forall N1 N2,
   nat N1 -> nat N2 ->
     lt N1 N2 \/ exists N3, nat N3 /\ sub N1 N2 N3.
-IH : induction on 1. intros H1 H2. case H1.
-- case H2.
+IH : induction on 1. intros Hnat HnatN2. case Hnat.
+- case HnatN2.
   + search.
-  + H3 => apply lt_z to H3. search.
-- H3 => case H2.
+  + Hnat => apply lt_z to Hnat. search.
+- Hnat => case HnatN2.
   + search.
-  + H4 => H5 : apply IH to H3 H4. case H5.
-    * H6 => apply lt_s to H6. search.
+  + HnatN3 => HsubTotal : apply IH to Hnat HnatN3. case HsubTotal.
+    * Hlt => apply lt_s to Hlt. search.
     * search.
 
 % Non-zero subtraction gets smaller
 Theorem sub_lt : forall N1 N2 N3,
   nat N2 -> sub N1 (s N2) N3 ->
     lt N3 N1.
-IH : induction on 1. intros H1 H2. case H1.
-- H3 : case H2. case H3. search.
-- H3 => H4 : case H2. apply IH to H3 H4. search.
+IH : induction on 1. intros Hnat Hsub. case Hnat.
+- HsubZero : case Hsub. case HsubZero. search.
+- Hnat => HsubStep : case Hsub. apply IH to Hnat HsubStep. search.
 
 
 % Totality of mod N (s M) R, by strong induction on N
 Theorem mod_total_strong : forall N M,
   nat N -> lt_acc N -> nat M ->
     exists R, nat R /\ mod N (s M) R.
-IH : induction on 2. intros !_ !M H1 H2 H3. H4 : case H2.
-H5 : apply sub_total to H1 _ with N2 = s M. case H5.
+IH : induction on 2. intros !_ !M Hnat HltAcc HnatM. HltAccUnfold : case HltAcc.
+HsubTotal : apply sub_total to Hnat _ with N2 = s M. case HsubTotal.
 - search.
-- H6 H7 => H8 : apply sub_lt to H3 H7. H9 : apply H4 to H8.
-  apply IH to H6 H9 H3. search.
+- HnatR Hsub => Hlt : apply sub_lt to HnatM Hsub.
+  HltAcc : apply HltAccUnfold to Hlt.
+  apply IH to HnatR HltAcc HnatM. search.
 
 Theorem mod_total : forall N M,
   nat N -> nat M ->
     exists R, nat R /\ mod N (s M) R.
-intros H1 H2. H3 : apply nat_acc to H1.
-apply mod_total_strong to H1 H3 H2. search.
+intros Hnat HnatM. HltAcc : apply nat_acc to Hnat.
+apply mod_total_strong to Hnat HltAcc HnatM. search.
 
 
 % Remainder smaller than divisor
 Theorem mod_lt : forall N M R, mod N M R -> lt R M.
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros Hmod. case Hmod.
 - search.
-- _ H3 => apply IH to H3. search.
+- _ Hmod => apply IH to Hmod. search.
 
 
 % Totality of gcd N M D, by strong induction on m
 Theorem gcd_total_strong : forall N M,
   nat N -> nat M -> lt_acc M ->
     exists D, nat D /\ gcd N M D.
-IH : induction on 3. intros H1 H2 H3. H4 : case H3.
-  case H2.
+IH : induction on 3. intros Hnat HnatM HltAcc. HltAccUnfold : case HltAcc.
+  case HnatM.
   - search.
-  - !N1 H5 => H6 H7 : apply mod_total to H1 H5. H8 : apply mod_lt to H7.
-    H9 : apply H4 to H8. %\
-      apply IH to _ H6 H9 with N = s N1. search.
+  - !Mpred HnatPred => HnatR Hmod : apply mod_total to Hnat HnatPred.
+    Hlt : apply mod_lt to Hmod.
+    HltAcc : apply HltAccUnfold to Hlt. %\
+      apply IH to _ HnatR HltAcc with N = s Mpred. search.
 
 Theorem gcd_total : forall N M,
   nat N -> nat M ->
     exists D, nat D /\ gcd N M D.
-intros H1 H2. H3 : apply nat_acc to H2.
-apply gcd_total_strong to H1 H2 H3. search.
+intros Hnat HnatM. HltAcc : apply nat_acc to HnatM.
+apply gcd_total_strong to Hnat HnatM HltAcc. search.

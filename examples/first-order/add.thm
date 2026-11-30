@@ -7,36 +7,39 @@ Specification "add".
 % Add is commutative
 
 Theorem add_base : forall N, {nat N} -> {add N z N}.
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros HnatN. case HnatN.
 - search.
-- H2 => apply IH to H2. search.
+- HnatNpred => apply IH to HnatNpred. search.
 
 Theorem add_step : forall A B C, {add A B C} -> {add A (s B) (s C)}.
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros HaddABC. case HaddABC.
 - search.
-- H2 => apply IH to H2. search.
+- HaddStep => apply IH to HaddStep. search.
 
 Theorem add_comm : forall A B C, {nat B} -> {add A B C} -> {add B A C}.
-IH : induction on 2. intros H1 H2. case H2.
-- apply add_base to H1. search.
-- H3 => H4 : apply IH to H1 H3. apply add_step to H4. search.
+IH : induction on 2. intros HnatB HaddABC. case HaddABC.
+- apply add_base to HnatB. search.
+- HaddStep => HaddBA : apply IH to HnatB HaddStep.
+  apply add_step to HaddBA. search.
 
 % Add is deterministic
 
 Theorem add_det : forall A B C D,
   {add A B C} -> {add A B D} -> C = D.
-IH : induction on 1. intros H1 H2. case H1.
-- case H2. search.
-- H3 => H4 : case H2. apply IH to H3 H4. search.
+IH : induction on 1. intros HaddABC HaddABD. case HaddABC.
+- case HaddABD. search.
+- HaddCpred => HaddDpred : case HaddABD.
+  apply IH to HaddCpred HaddDpred. search.
 
 % Add is associative
 
 Theorem add_assoc : forall A B C AB ABC,
   {add A B AB} -> {add AB C ABC} ->
     exists BC, {add B C BC} /\ {add A BC ABC}.
-IH : induction on 1. intros H1 H2. case H1.
+IH : induction on 1. intros HaddAB HaddABC. case HaddAB.
 - search.
-- H3 => H4 : case H2. apply IH to H3 H4. search.
+- HaddABpred => HaddABCpred : case HaddABC.
+  apply IH to HaddABpred HaddABCpred. search.
 
 % We can use Query to "run add in reverse"
 

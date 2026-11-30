@@ -8,38 +8,38 @@ Define ctx : olist -> olist -> prop by
 
 Theorem ctx_member1 : forall L K E,
   ctx L K -> member E L -> exists T, E = term T /\ member (copy T T) K.
-IH : induction on 1. intros H1 H2. case H1.
-- case H2.
-- H3 => case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- Hctx => case Hmem.
   + search.
-  + H4 => apply IH to H3 H4. search.
+  + Hmem => apply IH to Hctx Hmem. search.
 
 Theorem ctx_member2 : forall L K E,
   ctx L K -> member E K -> exists T, E = copy T T.
-IH : induction on 1. intros H1 H2. case H1.
-- case H2.
-- H3 => case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- Hctx => case Hmem.
   + search.
-  + H4 => apply IH to H3 H4. search.
+  + Hmem => apply IH to Hctx Hmem. search.
 
 Theorem copy_id :
   forall L K T, ctx L K -> {L |- term T} -> {K |- copy T T}.
-IH : induction on 2. intros H1 H2. case H2.
-- H3 H4 => apply IH to H1 H3. apply IH to H1 H4. search.
-- H3 => apply IH to _ H3. search.
-- H3 H4 => apply ctx_member1 to H1 H4. case H3. search.
+IH : induction on 2. intros Hctx Hterm. case Hterm.
+- HtermM HtermN => apply IH to Hctx HtermM. apply IH to Hctx HtermN. search.
+- Hterm => apply IH to _ Hterm. search.
+- Hterm Hmem => apply ctx_member1 to Hctx Hmem. case Hterm. search.
 
 Theorem copy_eq : forall L K T S, ctx L K -> {K |- copy T S} -> T = S.
-IH : induction on 2. intros H1 H2. case H2.
-- H3 H4 => apply IH to H1 H3. apply IH to H1 H4. search.
-- H3 => apply IH to _ H3. search.
-- H3 H4 => apply ctx_member2 to H1 H4. case H3. search.
+IH : induction on 2. intros Hctx Hcopy. case Hcopy.
+- HcopyN HcopyM => apply IH to Hctx HcopyN. apply IH to Hctx HcopyM. search.
+- Hcopy => apply IH to _ Hcopy. search.
+- Hcopy Hmem => apply ctx_member2 to Hctx Hmem. case Hcopy. search.
 
 Theorem subst : forall R T S, {term T} -> {subst R T S} -> R T = S.
-intros !_ !T H1 H2.
-H3 : case H2.
-H4 : apply copy_id to _ H1.
-H5 : inst H3 with n1 = T.
-H6 : cut H5 with H4.
-apply copy_eq to _ H6.
+intros !_ !T Hterm Hsubst.
+HsubstBody : case Hsubst.
+HcopyT : apply copy_id to _ Hterm.
+HcopyInst : inst HsubstBody with n1 = T.
+HcopyR : cut HcopyInst with HcopyT.
+apply copy_eq to _ HcopyR.
 search.

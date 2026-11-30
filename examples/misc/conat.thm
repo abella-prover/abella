@@ -23,48 +23,54 @@ CoDefine coadd : conat -> conat -> conat -> prop by
 
 Theorem coeq_refl : forall A,
   conat A -> coeq A A.
-CH : coinduction. intros H1. case H1.
+CH : coinduction. intros Hconat. case Hconat.
 - search.
-- H2 => apply CH to H2. search.
+- HconatTail => apply CH to HconatTail. search.
 
 Theorem coeq_sym : forall A B,
   coeq A B -> coeq B A.
-CH : coinduction. intros H1. case H1.
+CH : coinduction. intros Hcoeq. case Hcoeq.
 - search.
-- H2 => apply CH to H2. search.
+- HcoeqTail => apply CH to HcoeqTail. search.
 
 Theorem coeq_trans : forall A B C,
   coeq A B -> coeq B C -> coeq A C.
-CH : coinduction. intros H1 H2. case H1.
+CH : coinduction. intros HcoeqAB HcoeqBC. case HcoeqAB.
 - search.
-- H3 => H4 : case H2. apply CH to H3 H4. search.
+- HcoeqABTail => HcoeqBCTail : case HcoeqBC.
+  apply CH to HcoeqABTail HcoeqBCTail. search.
 
 Theorem inf_plus_one : forall A,
   inf A -> coeq A (s A).
-CH : coinduction. intros H1. case H1.
-- H2 => apply CH to H2. search.
+CH : coinduction. intros Hinf. case Hinf.
+- HinfTail => apply CH to HinfTail. search.
 
 Theorem coadd_det : forall A B C D,
   coadd A B C -> coadd A B D -> coeq C D.
-CH : coinduction. intros H1 H2. case H1.
-- H3 => H4 : case H2. apply CH to H3 H4. search.
-- H3 => H4 : case H2. apply CH to H3 H4. search.
-- case H2. search.
+CH : coinduction. intros HcoaddC HcoaddD. case HcoaddC.
+- HcoaddCTail => HcoaddDTail : case HcoaddD.
+  apply CH to HcoaddCTail HcoaddDTail. search.
+- HcoaddCTail => HcoaddDTail : case HcoaddD.
+  apply CH to HcoaddCTail HcoaddDTail. search.
+- case HcoaddD. search.
 
 Theorem coadd_z : forall A,
   conat A -> coadd A z A.
-CH : coinduction. intros H1. case H1.
+CH : coinduction. intros Hconat. case Hconat.
 - search.
-- H2 => apply CH to H2. search.
+- HconatTail => apply CH to HconatTail. search.
 
 Theorem coadd_inf1 : forall A B C,
   inf A -> coadd A B C -> inf C.
-CH : coinduction. intros H1 H2. case H1.
-- H3 => H4 : case H2. apply CH to H3 H4. search.
+CH : coinduction. intros Hinf Hcoadd. case Hinf.
+- HinfTail => HcoaddTail : case Hcoadd.
+  apply CH to HinfTail HcoaddTail. search.
 
 Theorem coadd_inf2 : forall A B C,
   conat A -> inf B -> coadd A B C -> inf C.
-CH : coinduction. intros H1 H2 H3. case H3.
-- H4 => H5 : case H1. apply CH to H5 H2 H4. search.
-- H4 => H5 : case H2. apply CH to H1 H5 H4. search.
+CH : coinduction. intros Hconat Hinf Hcoadd. case Hcoadd.
+- HcoaddTail => HconatTail : case Hconat.
+  apply CH to HconatTail Hinf HcoaddTail. search.
+- HcoaddTail => HinfTail : case Hinf.
+  apply CH to Hconat HinfTail HcoaddTail. search.
 - search.

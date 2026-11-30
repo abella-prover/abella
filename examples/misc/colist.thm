@@ -26,54 +26,56 @@ Define eqf : olist -> olist -> prop by
 
 Theorem eqi_take : forall L R S N,
   eqi L R -> tk N L S -> tk N R S.
-IH : induction on 2. intros H1 H2. case H2.
+IH : induction on 2. intros Heqi Htk. case Htk.
 - search.
-- case H1. search.
-- H3 => H4 : case H1. apply IH to H4 H3. search.
+- case Heqi. search.
+- HtkTail => HeqiTail : case Heqi. apply IH to HeqiTail HtkTail. search.
 
 Theorem eqi_sym : forall L R,
   eqi L R -> eqi R L.
-CH : coinduction. intros H1. case H1.
+CH : coinduction. intros Heqi. case Heqi.
 - search.
-- H2 => apply CH to H2. search.
+- HeqiTail => apply CH to HeqiTail. search.
 
 Theorem eqi_eqf : forall L R,
   eqi L R -> eqf L R.
-intros H1. unfold.
-  intros H2. apply eqi_take to H1 H2. search.
-  intros H2. H3 : apply eqi_sym to H1. apply eqi_take to H3 H2. search.
+intros Heqi. unfold.
+  intros HtkL. apply eqi_take to Heqi HtkL. search.
+  intros HtkR. HeqiSym : apply eqi_sym to Heqi.
+  apply eqi_take to HeqiSym HtkR. search.
 
 
 %% Second we show eqf implies eqi
 
 Theorem eqf_nil : forall L,
   eqf nil L -> L = nil.
-intros H1. H2 : case H1.
-  H4 : apply H2 to _ with N = s z. case H4. search.
+intros Heqf. HeqfFwd : case Heqf.
+  HtkS : apply HeqfFwd to _ with N = s z. case HtkS. search.
 
 Theorem eqf_cons : forall X L R,
   eqf (X :: L) R -> exists S, R = X :: S.
-intros H1. H2 : case H1. H4 : apply H2 to _ with N = s z.
-  case H4. search.
+intros Heqf. HeqfFwd : case Heqf. HtkS : apply HeqfFwd to _ with N = s z.
+  case HtkS. search.
 
 Theorem eqf_sym : forall L R,
   eqf L R -> eqf R L.
-intros H1. case H1. search.
+intros Heqf. case Heqf. search.
 
 Theorem eqf_downward : forall X L R,
   eqf (X :: L) (X :: R) -> eqf L R.
-intros !X !L !R H1. H2 H3 : case H1. unfold.
-  intros !N !S. H5 : assert tk (s N) (X :: L) (X :: S).
-    H6 : apply H2 to H5. case H6. search.
-  intros !N !S. H5 : assert tk (s N) (X :: R) (X :: S).
-    H6 : apply H3 to H5. case H6. search.
+intros !X !L !R Heqf. HeqfFwd HeqfBwd : case Heqf. unfold.
+  intros !N !S. HtkL : assert tk (s N) (X :: L) (X :: S).
+    HtkR : apply HeqfFwd to HtkL. case HtkR. search.
+  intros !N !S. HtkR : assert tk (s N) (X :: R) (X :: S).
+    HtkL : apply HeqfBwd to HtkR. case HtkL. search.
 
 Theorem eqf_eqi : forall L R,
   colist L -> eqf L R -> eqi L R.
-CH : coinduction. intros H1 H2. case H1.
-- apply eqf_nil to H2. search.
-- H3 => apply eqf_cons to H2. H4 : apply eqf_downward to H2.
-  apply CH to H3 H4. search.
+CH : coinduction. intros Hcolist Heqf. case Hcolist.
+- apply eqf_nil to Heqf. search.
+- HcolistTail => apply eqf_cons to Heqf.
+  HeqfTail : apply eqf_downward to Heqf.
+  apply CH to HcolistTail HeqfTail. search.
 
 
 % We define co-inductive append and show it is associative
@@ -85,9 +87,13 @@ CoDefine coapp : olist -> olist -> olist -> prop by
 
 Theorem coapp_assoc : forall A B C AB ABC BC,
   coapp A B AB -> coapp AB C ABC -> coapp B C BC -> coapp A BC ABC.
-CH : coinduction. intros H1 H2 H3. case H1.
-- H4 => H5 : case H2. apply CH to H4 H5 H3. search.
-- H4 => H5 : case H2. H6 : case H3. apply CH to H4 H5 H6. search.
-- case H2.
-  + H4 => H5 : case H3. apply CH to _ H4 H5. search.
-  + case H3. search.
+CH : coinduction. intros HcoappAB HcoappABC HcoappBC. case HcoappAB.
+- HcoappABTail => HcoappABCTail : case HcoappABC.
+  apply CH to HcoappABTail HcoappABCTail HcoappBC. search.
+- HcoappABTail => HcoappABCTail : case HcoappABC.
+  HcoappBCTail : case HcoappBC.
+  apply CH to HcoappABTail HcoappABCTail HcoappBCTail. search.
+- case HcoappABC.
+  + HcoappABCTail => HcoappBCTail : case HcoappBC.
+    apply CH to _ HcoappABCTail HcoappBCTail. search.
+  + case HcoappBC. search.

@@ -21,11 +21,11 @@ Define odd : nat -> prop by
   odd (s (s N)) := odd N.
 
 Theorem even_or_odd : forall N, nat N -> even N \/ odd N.
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros HnatN. case HnatN.
 - search.
-- H2 => case H2.
+- HnatN1 => case HnatN1.
   + search.
-  + H3 => H4 : apply IH to H3. case H4.
+  + HnatN2 => Hdisj : apply IH to HnatN2. case Hdisj.
     * search.
     * search.
 
@@ -41,12 +41,12 @@ by
   even' (s N) := odd' N.
 
 Theorem even'_nat : forall N, even' N -> nat N.
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros Heven. case Heven.
 - search.
-- H2 => H3 : case H2. apply IH to H3. search.
+- Hodd => HevenPred : case Hodd. apply IH to HevenPred. search.
 
 Theorem odd'_nat : forall N, odd' N -> nat N.
-IH : induction on 1. intros H1. H2 : case H1. case H2.
+IH : induction on 1. intros Hodd. Heven : case Hodd. case Heven.
 - search.
-- H3 => apply IH to H3. search.
+- HoddPred => apply IH to HoddPred. search.
 

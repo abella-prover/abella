@@ -4,9 +4,9 @@ Specification "copy".
 
 Theorem member_fresh : forall (L:olist) E, nabla (x:tm),
   member (E x) L -> exists F, E = y\F.
-IH : induction on 1. intros H1. case H1.
+IH : induction on 1. intros Hmem. case Hmem.
 - search.
-- H2 => apply IH to H2. search.
+- HmemTail => apply IH to HmemTail. search.
 
 
 Define ctxs : olist -> olist -> prop by
@@ -18,19 +18,19 @@ Define name : tm -> prop by
 
 Theorem ctx_mem1 : forall F L1 L2,
   ctxs L1 L2 -> member F L1 -> exists X Y, F = copy X Y.
-IH : induction on 1. intros H1 H2. case H1.
-- case H2.
-- H3 => case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- Hctx => case Hmem.
   + search.
-  + H4 => apply IH to H3 H4. search.
+  + Hmem => apply IH to Hctx Hmem. search.
 
 Theorem ctx_mem2 : forall F L1 L2,
   ctxs L1 L2 -> member F L2 -> exists X Y, F = copy2 X Y.
-IH : induction on 1. intros H1 H2. case H1.
-- case H2.
-- H3 => case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- Hctx => case Hmem.
   + search.
-  + H4 => apply IH to H3 H4. search.
+  + Hmem => apply IH to Hctx Hmem. search.
 
 
 %% copy implies copy2
@@ -41,28 +41,32 @@ Theorem copy2_align : forall M N K L, nabla z,
   ctxs K L ->
   {L, copy2 z z |- copy2 (M z) (N z)} ->
     nabla x y, {L, copy2 x y |- copy2 (M x) (N y)}.
-IH : induction on 2. intros H1 H2. case H2.
-- H3 H4 => apply IH to H1 H3. apply IH to H1 H4. search.
-- H3 => apply IH to _ H3. search.
-- H3 H4 => case H4.
-  + case H3. search.
-  + H5 => apply member_fresh to H5. apply ctx_mem2 to H1 H5. case H3. search.
+IH : induction on 2. intros Hctx Hcopy. case Hcopy.
+- HcopyN HcopyM =>
+  apply IH to Hctx HcopyN. apply IH to Hctx HcopyM. search.
+- Hcopy => apply IH to _ Hcopy. search.
+- Hcopy Hmem => case Hmem.
+  + case Hcopy. search.
+  + HmemTail => apply member_fresh to HmemTail.
+    apply ctx_mem2 to Hctx HmemTail. case Hcopy. search.
 
 Theorem ctxs_member1 : forall X Y L K,
   ctxs L K -> member (copy X Y) L -> member (copy2 X Y) K.
-IH : induction on 1. intros H1 H2. case H1.
-- case H2.
-- H3 => case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- Hctx => case Hmem.
   + search.
-  + H4 => apply IH to H3 H4. search.
+  + Hmem => apply IH to Hctx Hmem. search.
 
 Theorem copy_copy2 : forall L K M N,
   ctxs L K -> {L |- copy M N} -> {K |- copy2 M N}.
-IH : induction on 2. intros H1 H2. case H2.
-- H3 H4 => apply IH to H1 H3. apply IH to H1 H4. search.
-- H3 => H4 : apply IH to _ H3. apply copy2_align to H1 H4. search.
-- H3 H4 => apply ctx_mem1 to H1 H4. case H3. apply ctxs_member1 to H1 H4.
-    search.
+IH : induction on 2. intros Hctx Hcopy. case Hcopy.
+- HcopyN HcopyM =>
+  apply IH to Hctx HcopyN. apply IH to Hctx HcopyM. search.
+- Hcopy => Halign : apply IH to _ Hcopy.
+  apply copy2_align to Hctx Halign. search.
+- Hcopy Hmem => apply ctx_mem1 to Hctx Hmem. case Hcopy.
+    apply ctxs_member1 to Hctx Hmem. search.
 
 
 %% copy2 implies copy
@@ -72,20 +76,22 @@ IH : induction on 2. intros H1 H2. case H2.
 Theorem copy_align : forall M N L, nabla x y,
   {L, copy x y |- copy (M x) (N y)} ->
     nabla z, {L, copy z z |- copy (M z) (N z)}.
-intros H1. inst H1 with n2 = n1. search.
+intros Hcopy. inst Hcopy with n2 = n1. search.
 
 Theorem ctxs_member2 : forall X Y L K,
   ctxs L K -> member (copy2 X Y) K -> member (copy X Y) L.
-IH : induction on 1. intros H1 H2. case H1.
-- case H2.
-- H3 => case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- Hctx => case Hmem.
   + search.
-  + H4 => apply IH to H3 H4. search.
+  + Hmem => apply IH to Hctx Hmem. search.
 
 Theorem copy2_copy : forall L K M N,
   ctxs L K -> {K |- copy2 M N} -> {L |- copy M N}.
-IH : induction on 2. intros H1 H2. case H2.
-- H3 H4 => apply IH to H1 H3. apply IH to H1 H4. search.
-- H3 => H4 : apply IH to _ H3. apply copy_align to H4. search.
-- H3 H4 => apply ctx_mem2 to H1 H4. case H3. apply ctxs_member2 to H1 H4.
-    search.
+IH : induction on 2. intros Hctx Hcopy. case Hcopy.
+- HcopyN HcopyM =>
+  apply IH to Hctx HcopyN. apply IH to Hctx HcopyM. search.
+- Hcopy => Halign : apply IH to _ Hcopy.
+  apply copy_align to Halign. search.
+- Hcopy Hmem => apply ctx_mem2 to Hctx Hmem. case Hcopy.
+    apply ctxs_member2 to Hctx Hmem. search.

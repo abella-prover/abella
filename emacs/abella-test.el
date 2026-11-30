@@ -203,5 +203,67 @@
       ;; When the main part overflows, fold just enough for it.
       (should (= (abella--goal-fold-to-height (- needed 1)) 2)))))
 
+(ert-deftest abella-test-stderr-separation ()
+  "Diagnostic lines on helper stderr must not disrupt JSON protocol."
+  (let* ((root (locate-dominating-file default-directory "dune-project"))
+         (exe (expand-file-name "_build/default/bin/abella_emacs.exe" root)))
+    (skip-unless (file-executable-p exe))
+    (let ((wrapper (make-temp-file "abella-stderr-wrap-" nil ".sh")))
+      (unwind-protect
+          (progn
+            (with-temp-file wrapper
+              (insert "#!/bin/sh\n"
+                      "printf 'ABELLA BUG at test.ml:1.0\\n"
+                      "synthetic bug\\n"
+                      "Please report this\\n' >&2\n"
+                      "exec " (shell-quote-argument exe) " \"$@\"\n"))
+            (set-file-modes wrapper #o755)
+            (let ((abella-emacs-program wrapper))
+              (with-temp-buffer
+                (setq buffer-file-name (expand-file-name "stderr-test.thm" root))
+                (insert "Theorem t : true.\nsearch.\n")
+                (abella-mode)
+                (abella-check-buffer)
+                (abella-test--wait-idle)
+                (should-not abella--busy)
+                (should-not abella--in-flight)
+                (should (= abella--tip (1- (abella--pos-to-byte (point-max)))))
+                ;; Session remains usable without restarting.
+                (abella-undo-prev)
+                (abella-test--wait-idle)
+                (should (< abella--tip (1- (abella--pos-to-byte (point-max)))))
+                (abella-check-next)
+                (abella-test--wait-idle)
+                (should (= abella--tip (1- (abella--pos-to-byte (point-max))))))))
+        (when (processp abella--process)
+          (ignore-errors (delete-process abella--process)))
+        (when (processp abella--stderr-process)
+          (ignore-errors (delete-process abella--stderr-process)))
+        (when (file-exists-p wrapper)
+          (delete-file wrapper))))))
+
+(ert-deftest abella-test-filter-ignores-non-json-line ()
+  "A stray non-JSON line on stdout must not drop the in-flight request."
+  (with-temp-buffer
+    (insert "Theorem t : true.\n")
+    (abella-mode)
+    (let* ((fake-proc 'fake-proc)
+           (abella--process fake-proc)
+           (abella--line-buffer "")
+           (abella--in-flight (list :buffer (current-buffer)
+                                    :payload '((op . "check_all"))
+                                    :callback nil))
+           (abella--pending-queue nil))
+      (setq abella--busy t)
+      (abella--filter fake-proc
+                      (concat "ABELLA BUG at x.ml:1.0\n"
+                              "{\"status\":\"ok\",\"interrupted\":false,"
+                              "\"tip\":17,\"skip_boundary\":0,\"steps\":[],"
+                              "\"goal\":null,\"display\":null,\"outcome\":null,"
+                              "\"messages\":[],\"error\":null}\n"))
+      (should-not abella--busy)
+      (should-not abella--in-flight)
+      (should (= abella--tip 17)))))
+
 (provide 'abella-test)
 ;;; abella-test.el ends here

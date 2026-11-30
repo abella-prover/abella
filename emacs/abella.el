@@ -91,10 +91,12 @@ lasts until the goal text changes."
 ;;;; Helper process state (one active entry buffer at a time)
 
 (defvar abella--process nil)
+(defvar abella--stderr-process nil)
 (defvar abella--active-buffer nil)
 (defvar abella--in-flight nil)
 (defvar abella--pending-queue nil)
 (defvar abella--line-buffer "")
+(defvar abella--stderr-line-buffer "")
 (defvar abella--last-goal-width nil)
 
 ;;;; Buffer-local state
@@ -527,10 +529,17 @@ Hides the stale goal after `abella-reset'; also runs as the
   "Handle helper PROC termination EVENT."
   (when (eq proc abella--process)
     (abella--unlock-active)
+    (when (processp abella--stderr-process)
+      (ignore-errors (delete-process abella--stderr-process)))
+    (let ((rest (string-trim abella--stderr-line-buffer)))
+      (unless (string-empty-p rest)
+        (message "Abella stderr: %s" rest)))
     (setq abella--in-flight nil
           abella--pending-queue nil
           abella--process nil
-          abella--line-buffer "")
+          abella--stderr-process nil
+          abella--line-buffer ""
+          abella--stderr-line-buffer "")
     (unless (memq (process-status proc) '(run open))
       (let ((trimmed (string-trim event)))
         (unless (string= trimmed "finished")
@@ -575,6 +584,20 @@ Hides the stale goal after `abella-reset'; also runs as the
             (funcall cb resp)))))
     (abella--dispatch-next)))
 
+(defun abella--stderr-filter (proc chunk)
+  "Process filter for helper stderr PROC receiving CHUNK."
+  (when (eq proc abella--stderr-process)
+    (setq abella--stderr-line-buffer
+          (concat abella--stderr-line-buffer chunk))
+    (while (string-match "\n" abella--stderr-line-buffer)
+      (let ((line (string-trim-right
+                   (substring abella--stderr-line-buffer
+                              0 (match-beginning 0)))))
+        (setq abella--stderr-line-buffer
+              (substring abella--stderr-line-buffer (match-end 0)))
+        (unless (string-empty-p line)
+          (message "Abella stderr: %s" line))))))
+
 (defun abella--filter (proc chunk)
   "Process filter for helper PROC receiving CHUNK."
   (when (eq proc abella--process)
@@ -583,34 +606,60 @@ Hides the stale goal after `abella-reset'; also runs as the
       (let ((line (substring abella--line-buffer 0 (match-beginning 0))))
         (setq abella--line-buffer (substring abella--line-buffer (match-end 0)))
         (when (not (string-empty-p (string-trim line)))
-          (condition-case err
-              (let ((resp (json-parse-string line
-                                             :object-type 'alist
-                                             :null-object nil
-                                             :false-object nil)))
-                (abella--handle-response resp))
-            (error
-             (abella--unlock-active)
-             (setq abella--in-flight nil)
-             (message "Abella protocol parse error: %s" (error-message-string err))
-             (abella--dispatch-next))))))))
+          (let ((resp
+                 (condition-case err
+                     (json-parse-string line
+                                        :object-type 'alist
+                                        :null-object nil
+                                        :false-object nil)
+                   (json-error
+                    (message "Abella protocol parse error: %s"
+                             (error-message-string err))
+                    nil))))
+            (when resp
+              (condition-case err
+                  (abella--handle-response resp)
+                (error
+                 (abella--unlock-active)
+                 (setq abella--in-flight nil)
+                 (message "Abella response error: %s"
+                          (error-message-string err))
+                 (abella--dispatch-next))))))))))
 
 (defun abella--ensure-process ()
   "Start the `abella_emacs' helper process if not running."
   (unless (abella--process-alive-p)
+    (when (processp abella--stderr-process)
+      (ignore-errors (delete-process abella--stderr-process)))
     (setq abella--line-buffer ""
+          abella--stderr-line-buffer ""
+          abella--stderr-process nil
           abella--in-flight nil
           abella--pending-queue nil)
-    (let ((process-connection-type nil))
-      (setq abella--process
-            (make-process
-             :name "abella-emacs"
-             :buffer nil
-             :command (list abella-emacs-program)
-             :coding 'utf-8-unix
-             :noquery t
-             :filter #'abella--filter
-             :sentinel #'abella--sentinel)))))
+    (let* ((process-connection-type nil)
+           (stderr-proc (make-pipe-process
+                         :name "abella-emacs-stderr"
+                         :buffer nil
+                         :coding 'utf-8-unix
+                         :noquery t
+                         :filter #'abella--stderr-filter
+                         :sentinel #'ignore)))
+      (setq abella--stderr-process stderr-proc)
+      (condition-case err
+          (setq abella--process
+                (make-process
+                 :name "abella-emacs"
+                 :buffer nil
+                 :command (list abella-emacs-program)
+                 :coding 'utf-8-unix
+                 :noquery t
+                 :stderr stderr-proc
+                 :filter #'abella--filter
+                 :sentinel #'abella--sentinel))
+        (error
+         (ignore-errors (delete-process stderr-proc))
+         (setq abella--stderr-process nil)
+         (signal (car err) (cdr err)))))))
 
 (defun abella--dispatch-next ()
   "Send the next queued request if none is currently in flight."
@@ -807,10 +856,14 @@ Buries the `*abella-goal*' buffer."
   (interactive)
   (when (processp abella--process)
     (ignore-errors (delete-process abella--process)))
+  (when (processp abella--stderr-process)
+    (ignore-errors (delete-process abella--stderr-process)))
   (setq abella--process nil
+        abella--stderr-process nil
         abella--in-flight nil
         abella--pending-queue nil
-        abella--line-buffer "")
+        abella--line-buffer ""
+        abella--stderr-line-buffer "")
   (when (buffer-live-p abella--active-buffer)
     (with-current-buffer abella--active-buffer
       (abella--reset-buffer-state)))

@@ -7,20 +7,38 @@ Import "subst".
 
 Theorem subjred : forall M T V,
   {of M T} -> {eval M V} -> {of V T}.
-induction on 2. intros. case H2.
+IH : induction on 2. intros Hof Heval. case Heval.
 - search.
-- case H1 (keep). inst *H4 with n1 = fix R. cut *H5 with *H1.
-  apply IH to *H6 *H3. search.
-- case H1. apply IH to *H6 *H3. case H8.
-  inst *H9 with n1 = N. cut *H10 with *H7.
-  apply IH to *H11 *H4. search.
-- case H1. apply IH to *H7 *H4. search.
-- case H1. apply IH to *H6 *H3. case H9. inst *H8 with n1 = H, n2 = K.
-  cut *H12 with *H10. cut *H13 with *H11. apply IH to *H14 *H4. search.
-- case H1. apply IH to *H6 *H4. search.
-- case H1. apply IH to *H5 *H3. case H8.
-  inst *H7 with n1 = K. cut *H10 with *H9.
-  apply IH to *H11 *H4. search.
+- !R HevalFix => HofBody : case Hof (keep).
+  HofInst : inst *HofBody with n1 = fix R.
+  HofRed : cut *HofInst with *Hof.
+  apply IH to *HofRed *HevalFix. search.
+- !N !R !M1 HevalLam HevalApp =>
+  Hty HofLam HofN : case Hof.
+  HofLamVal : apply IH to *HofLam *HevalLam.
+  HofBody : case HofLamVal.
+  HofInst : inst *HofBody with n1 = N.
+  HofRed : cut *HofInst with *HofN.
+  apply IH to *HofRed *HevalApp. search.
+- HevalNil HevalN => Hty HofList HofN : case Hof.
+  apply IH to *HofN *HevalN. search.
+- !K !H !R !M1 !N HevalCons HevalRed =>
+  Hty HofList HofN HofBody : case Hof.
+  HofConsVal : apply IH to *HofList *HevalCons.
+  HofHead HofTail : case HofConsVal.
+  HofInst : inst *HofBody with n1 = H, n2 = K.
+  HofCut1 : cut *HofInst with *HofHead.
+  HofCut2 : cut *HofCut1 with *HofTail.
+  apply IH to *HofCut2 *HevalRed. search.
+- HevalZero HevalN => HofNat HofN HofBody : case Hof.
+  apply IH to *HofN *HevalN. search.
+- !K !R !M1 !N HevalSucc HevalRed =>
+  HofNat HofN HofBody : case Hof.
+  HofSuccVal : apply IH to *HofNat *HevalSucc.
+  HofK : case HofSuccVal.
+  HofInst : inst *HofBody with n1 = K.
+  HofRed : cut *HofInst with *HofK.
+  apply IH to *HofRed *HevalRed. search.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -44,36 +62,61 @@ CoDefine sim : tm -> tm -> ty -> prop by
 .
 
 Theorem sim_refl : forall T M, {ty T} -> {of M T} -> sim M M T.
-coinduction. intros. case H1.
+CH : coinduction. intros Hty Hof. case Hty.
 - unfold. search.
 - unfold.
   search.
-  intros. apply subjred to H2 H3. case H4. apply CH to _ H5. search.
+  intros !U HevalSucc.
+  HofSuccVal : apply subjred to Hof HevalSucc.
+  HofU : case HofSuccVal.
+  apply CH to _ HofU. search.
 - unfold.
   search.
-  intros. apply subjred to H2 H4. case H5.
-  apply CH to _ *H6. apply CH to _ *H7. search.
-- unfold. intros.
-  apply subjred to H2 H5. case H6. witness MR. split.
+  intros !MH !MK HevalCons.
+  HofConsVal : apply subjred to Hof HevalCons.
+  HofHead HofTail : case HofConsVal.
+  apply CH to _ *HofHead. apply CH to _ *HofTail. search.
+- unfold. intros !MR HevalLam.
+  HofLamVal : apply subjred to Hof HevalLam.
+  HofBody : case HofLamVal. witness MR. split.
   + search.
-  + intros. inst *H7 with n1 = x. cut *H9 with *H8. backchain CH.
+  + intros !x HofX.
+    HofInst : inst *HofBody with n1 = x.
+    HofRed : cut *HofInst with *HofX.
+    backchain CH.
 
 Theorem sim_trans : forall T M N K, sim M N T -> sim N K T -> sim M K T.
-coinduction. intros. case H1.
-- case H2. unfold. intros.
-  backchain H4. backchain H3.
-- case H2. unfold.
-  intros. backchain H5. backchain H3.
-  intros. apply *H4 to *H7. apply *H6 to *H8.
-  apply CH to *H9 *H11. search.
-- case H2. unfold. intros.
-  apply *H3 to *H5. apply *H4 to *H6. witness NR1. split.
+CH : coinduction. intros HsimMN HsimNK. case HsimMN.
+- HsimMNTop => HsimNKTop : case HsimNK.
+  unfold. intros HevalM.
+  backchain HsimNKTop. backchain HsimMNTop.
+- HsimMNZero HsimMNSucc =>
+  HsimNKZero HsimNKSucc : case HsimNK.
+  unfold.
+  intros HevalM. backchain HsimNKZero. backchain HsimMNZero.
+  intros !U HevalSucc.
+  HevalN HsimUV : apply *HsimMNSucc to *HevalSucc.
+  HevalK HsimVK : apply *HsimNKSucc to *HevalN.
+  apply CH to *HsimUV *HsimVK. search.
+- HsimMNLam => HsimNKLam : case HsimNK.
+  unfold. intros !MR HevalM.
+  HevalN HsimMN : apply *HsimMNLam to *HevalM.
+  !NR1 HevalK HsimNK : apply *HsimNKLam to *HevalN.
+  witness NR1. split.
   + search.
-  + intros. apply *H7 to H10. apply *H9 to *H10. backchain CH.
-- case H2. unfold.
-  intros. backchain H5. backchain H3.
-  intros. apply *H4 to *H7. apply *H6 to *H8.
-  apply CH to *H9 *H12. apply CH to *H10 *H13. search.
+  + intros !x HofX.
+    HsimMR : apply *HsimMN to HofX.
+    HsimNR : apply *HsimNK to *HofX.
+    backchain CH.
+- HsimMNNill HsimMNCons =>
+  HsimNKNill HsimNKCons : case HsimNK.
+  unfold.
+  intros HevalM. backchain HsimNKNill. backchain HsimMNNill.
+  intros !MH !MK HevalCons.
+  HevalN HsimMH HsimMK : apply *HsimMNCons to *HevalCons.
+  HevalK HsimNH HsimNK : apply *HsimNKCons to *HevalN.
+  apply CH to *HsimMH *HsimNH.
+  apply CH to *HsimMK *HsimNK. search.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -88,42 +131,51 @@ osim G M N T :=
 
 Theorem osim_refl : forall G T M, {ty T} -> ctx G ->
   {G |- of M T} -> osim G M M T.
-intros. unfold. search. search. search. intros.
-  apply subst to H4 H3. apply cp_det to H4 *H7 H5.
-    apply cp_det to H4 *H6 H5. backchain sim_refl.
+intros Hty Hctx Hof. unfold. search. search. search.
+intros !SS !SM !SN Hsub Hcp1 Hcp2.
+HsubstCp HsubstOf : apply subst to Hsub Hof.
+apply cp_det to Hsub *HsubstCp Hcp1.
+apply cp_det to Hsub *Hcp2 Hcp1. backchain sim_refl.
 
 Theorem osim_trans : forall G M N T K,
   osim G M N T -> osim G N K T -> osim G M K T.
-intros Hmn Hnk. Hmn1 : case Hmn. Hnk1 : case Hnk.
-unfold. search. search. search. intros Hs Hm Hk. rename SN to SK.
-Hn : apply subst to Hs Hnk2. rename SM1 to SN. rename Hn1 to Hnn.
-Hk : apply subst to Hs Hnk3. apply cp_det to Hs *Hk1 Hk. rename Hk2 to Hkk.
-Hsim1 : apply *Hmn4 to Hs *Hm Hn.
-Hsim2 : apply *Hnk4 to Hs *Hn *Hk.
+intros HosimMN HosimNK.
+HosimMN1 : case HosimMN. HosimNK1 : case HosimNK.
+unfold. search. search. search.
+intros !SS !SM !SK Hsub HcpM HcpK.
+!SN HcpN HofN : apply subst to Hsub HosimNK2.
+!SK1 HcpK1 HofK : apply subst to Hsub HosimNK3.
+apply cp_det to Hsub *HcpK1 HcpK.
+HsimMN : apply *HosimMN4 to Hsub *HcpM HcpN.
+HsimNK : apply *HosimNK4 to Hsub *HcpN *HcpK.
 backchain sim_trans.
 
 Theorem osim_cus : forall G SS D M N T SM SN,
   osim D M N T ->
   ofsub G SS D -> {SS |- cp M SM} -> {SS |- cp N SN} ->
   osim G SM SN T.
-intros Hos Hsb Happm Happn. Hos1 : case Hos. unfold.
-apply ofsub_ctx to Hsb. search.
-apply subst to Hsb Hos2. apply cp_det to Hsb Happm H1. search.
-apply subst to Hsb Hos3. apply cp_det to Hsb Happn H1. search.
-intros Hnsb Hcpm Hcpn.
-Hscom1 : apply compose_exists to Hnsb Hsb.
-Hum : apply compose_map to Hnsb Hsb Hscom1 Hos2 Happm Hcpm.
-Hun : apply compose_map to Hnsb Hsb Hscom1 Hos3 Happn Hcpn.
-backchain Hos4.
+intros Hosim Hsub HcpM HcpN. Hosim1 : case Hosim. unfold.
+apply ofsub_ctx to Hsub. search.
+HcpM1 HofM1 : apply subst to Hsub Hosim2.
+apply cp_det to Hsub HcpM HcpM1. search.
+HcpN1 HofN1 : apply subst to Hsub Hosim3.
+apply cp_det to Hsub HcpN HcpN1. search.
+intros HsubNew HcpSM HcpSN.
+Hcomp Hoff : apply compose_exists to HsubNew Hsub.
+HcpM2 : apply compose_map to HsubNew Hsub Hcomp Hosim2 HcpM HcpSM.
+HcpN2 : apply compose_map to HsubNew Hsub Hcomp Hosim3 HcpN HcpSN.
+backchain Hosim4.
 
 Theorem osim_weak : forall GG G M N T,
   osim G M N T ->
   ctx GG -> (forall E, member E G -> member E GG) ->
   osim GG M N T.
-intros. case H1. unfold. search.
-monotone H5 with GG. search.
-monotone H6 with GG. search.
-intros. apply ofsub_strength to H4 H2 H3 H8.
-apply cp_strength to H11 H5 H12 H9.
-apply cp_strength to H11 H6 H12 H10.
-apply H7 to H11 H13 H14. search.
+intros !GG !G !M !N !T Hosim HctxGG Hweak.
+HctxG HofM HofN Hsim : case Hosim. unfold. search.
+monotone HofM with GG. search.
+monotone HofN with GG. search.
+intros !SS !SM !SN Hsub HcpM HcpN.
+HsubMid HweakMid : apply ofsub_strength to HctxG HctxGG Hweak Hsub.
+HcpMmid : apply cp_strength to HsubMid HofM HweakMid HcpM.
+HcpNmid : apply cp_strength to HsubMid HofN HweakMid HcpN.
+apply Hsim to HsubMid HcpMmid HcpNmid. search.

@@ -64,9 +64,10 @@ common arguments are `path`, `line`, `tactic`, `query`, `name`, and
 optional `contents`, `strict`, `name_mode`, `position` (`"after"` by
 default, or `"before"`), `focus` (`true` to focus the next expected
 subgoal when unfocused), `all_subgoals` (`true` on `get_state` to
-return every pending subgoal's `vars`, `hyps`, and `goal` in display
-order), `interactions` (`true` on `check_file` to return a per-command
-proof trace), and `only`/`skip` (mutually exclusive scoping options
+return the focused subgoal plus every pending and bulleted sibling
+subgoal's `vars`, `hyps`, and `goal` in display order), `interactions`
+(`true` on `check_file` to return a per-command proof trace), and
+`only`/`skip` (mutually exclusive scoping options
 matching `abella --only=NAME` and `abella --skip=NAME|N`; `skip` is
 also supported on `get_state` and `try_tactic`). `name_mode` (`relaxed`
 by default, or `warn`/`strict`) is per call and is the equivalent of
@@ -76,6 +77,11 @@ by default, or `warn`/`strict`) is per call and is the equivalent of
 when a subagent works in a separate directory or worktree with relative
 `path`s; otherwise file paths are resolved against the server's working
 directory (or as absolute paths).
+
+When `check_file` is called with `interactions: true`, each entry in
+the `interactions` array records its `line`, `command`, `theorem`, and
+post-command `subgoals`; the entry for the command that leaves the
+proof state also carries a `status` of `completed`, `aborted`, or `skipped`.
 
 `check_file`, `get_state`, and `try_tactic` return a `warnings` array;
 each entry has `line`, `col`, `command`, and `message`. Warnings

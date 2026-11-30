@@ -98,16 +98,18 @@ let prop_skip =
   "skip", `Assoc [
     "type", `String "string" ;
     "description", `String
-      "Start checking from the named theorem or 1-based line number \
-       onwards, admitting earlier theorems (mutually exclusive with only)." ;
+      "Start checking from the named theorem or a 1-based line number \
+       (written as a string) onwards, admitting earlier theorems \
+       (mutually exclusive with only)." ;
   ]
 
 let prop_all_subgoals =
   "all_subgoals", `Assoc [
     "type", `String "boolean" ;
     "description", `String
-      "Include all pending subgoals (with their variables, hypotheses, \
-       and goals) in display order as a \"subgoals\" array." ;
+      "Include the focused subgoal (when present) plus all pending and \
+       bulleted sibling subgoals (with their variables, hypotheses, and \
+       goals) in display order as a \"subgoals\" array." ;
   ]
 
 let tool_schema ~name ~description ~properties ~required =
@@ -185,7 +187,8 @@ let tools_list_json : J.t =
           "Get the Abella proof state (hypotheses, variables, goals) at a \
            given line (inclusive by default; use position=\"before\" for \
            state before that line, focus=true for unfocused branches, and \
-           all_subgoals=true to return every pending subgoal)."
+           all_subgoals=true to return the focused, pending, and bulleted \
+           subgoals)."
         ~properties:[
           prop_session_id ;
           prop_path ;

@@ -228,14 +228,20 @@ let next_bullet () =
     | None -> None
     | Some st -> Prover.next_bullet st
 
-let next_unfocused_subgoal () =
+let next_unfocused_subgoal ?(include_subgoals = false) () =
   match next_bullet () with
   | None -> None
   | Some b ->
       speculative (fun () ->
         let out = process ~filename:"<focus>" b in
         if out.ok then
-          Option.map (fun st -> (b, st, current_display ())) (current_state ())
+          Option.map
+            (fun st ->
+              let subgoals =
+                if include_subgoals then Some (all_subgoals ()) else None
+              in
+              (b, st, current_display (), subgoals))
+            (current_state ())
         else None)
 
 type hspec_state =

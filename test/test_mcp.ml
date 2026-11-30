@@ -1220,7 +1220,8 @@ let test_check_file_interactions () =
     in
     check int "case entry has 2 subgoals" 2 (List.length case_sgs) ;
     let last_entry = List.nth entries 6 in
-    check bool "last entry completed" true (get_bool "completed" last_entry) ;
+    check string "last entry completed" "completed"
+      (get_string "status" last_entry) ;
 
     (* Repeated call with interactions: true hits incremental cache *)
     let (_, r2) =
@@ -1263,7 +1264,31 @@ let test_check_file_interactions () =
     check bool "failing interactions has entries before failure" true
       (match field "interactions" r3 with
        | Some (`List xs) -> List.length xs = 3
-       | _ -> false))
+       | _ -> false) ;
+
+    (* Aborted and skipped proofs are not reported as completed *)
+    let end_status ~id ~path payload =
+      let (_, r) =
+        rpc_call p ~id ~tool:"check_file"
+          ~args:(`Assoc [
+            "session_id", `String sid ;
+            "path", `String path ;
+            "contents", `String payload ;
+            "interactions", `Bool true ;
+          ])
+        |> unwrap_tool_result
+      in
+      match field "interactions" r with
+      | Some (`List xs) ->
+          get_string "status" (List.nth xs (List.length xs - 1))
+      | _ -> fail "expected interactions for proof end status"
+    in
+    check string "abort status" "aborted"
+      (end_status ~id:6 ~path:"inter_abort.thm"
+         "Theorem aborted_thm : true.\nabort.\n") ;
+    check string "skip status" "skipped"
+      (end_status ~id:7 ~path:"inter_skip.thm"
+         "Theorem skipped_thm : true.\nskip.\n"))
 
 (* 20. Theorem-scoped checking with only and skip *)
 let test_scoped_only_and_skip () =
@@ -1369,7 +1394,7 @@ let test_scoped_only_and_skip () =
           "path", `String "scoped.thm" ;
           "contents", `String src ;
           "name_mode", `String "strict" ;
-          "skip", `Int 7 ;
+          "skip", `String "7" ;
         ])
       |> unwrap_tool_result
     in
@@ -1441,7 +1466,71 @@ let test_scoped_only_and_skip () =
     check bool "try_tactic skip=t2 isError=false" false e_tt ;
     check bool "try_tactic skip=t2 ok=true" true (get_bool "ok" r_tt) ;
     check bool "try_tactic skip=t2 completes proof" true
-      (get_bool "completed_proof" r_tt))
+      (get_bool "completed_proof" r_tt) ;
+
+    (* A skip target after the requested line is an error, not a silent
+       no-op *)
+    let (e_gs_early, r_gs_early) =
+      rpc_call p ~id:11 ~tool:"get_state"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "line", `Int 4 ;
+          "name_mode", `String "strict" ;
+          "skip", `String "t2" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "get_state before skip target isError=false" false e_gs_early ;
+    check bool "get_state before skip target ok=false" false
+      (get_bool "ok" r_gs_early) ;
+    let err_early = Option.get (field "error" r_gs_early) in
+    check string "get_state before skip target code" "theorem_not_found"
+      (get_string "code" err_early) ;
+    check bool "get_state before skip target message" true
+      (contains_sub ~needle:"not reached by line 4"
+         (get_string "message" err_early)) ;
+
+    (* An unknown skip target is an error for try_tactic too *)
+    let (e_tt_miss, r_tt_miss) =
+      rpc_call p ~id:12 ~tool:"try_tactic"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "line", `Int 8 ;
+          "tactic", `String "search." ;
+          "name_mode", `String "strict" ;
+          "skip", `String "no_such_thm" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "try_tactic unknown skip target isError=false" false e_tt_miss ;
+    check bool "try_tactic unknown skip target ok=false" false
+      (get_bool "ok" r_tt_miss) ;
+    check string "try_tactic unknown skip target code" "theorem_not_found"
+      (get_string "code" (Option.get (field "error" r_tt_miss))) ;
+
+    (* A line-based skip target after the requested line is also an
+       error *)
+    let (e_gs_line, r_gs_line) =
+      rpc_call p ~id:13 ~tool:"get_state"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "line", `Int 4 ;
+          "name_mode", `String "strict" ;
+          "skip", `String "7" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "get_state before skip line isError=false" false e_gs_line ;
+    check bool "get_state before skip line ok=false" false
+      (get_bool "ok" r_gs_line) ;
+    check string "get_state before skip line code" "skip_line_not_reached"
+      (get_string "code" (Option.get (field "error" r_gs_line))))
 
 let () =
   run "abella_mcp" [

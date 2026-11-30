@@ -85,7 +85,9 @@ val in_proof : unit -> bool
 val current_theorem : unit -> string option
 val skip_reached : unit -> bool
 val next_bullet : unit -> string option
-val next_unfocused_subgoal : unit -> (string * Json.t * string) option
+val next_unfocused_subgoal :
+  ?include_subgoals:bool ->
+  unit -> (string * Json.t * string * Json.t list option) option
 
 val scan_commands : ?filename:string -> string -> scan_result
 val split_commands : ?filename:string -> string -> command_chunk list

@@ -174,7 +174,27 @@ let cached_warnings () =
 let cached_interactions () =
   List.filter_map (fun e -> e.interaction) cache.executed
 
-let record_interaction (c : Session.command_chunk) ~was_in_proof ~prev_thm =
+(* The driver reports how a proof ended as a system message. Distinguish
+   aborted and skipped proofs from completed ones in interaction traces. *)
+let proof_end_status (messages : J.t list) =
+  let has_text text =
+    List.exists
+      (function
+        | `Assoc fields -> begin
+            match List.assoc_opt "type" fields,
+                  List.assoc_opt "message" fields with
+            | Some (`String "system_message"), Some (`String s) -> s = text
+            | _ -> false
+          end
+        | _ -> false)
+      messages
+  in
+  if has_text "Proof ABORTED" then "aborted"
+  else if has_text "Proof completed *** USING skip ***" then "skipped"
+  else "completed"
+
+let record_interaction (c : Session.command_chunk) ~was_in_proof ~prev_thm
+    ~messages =
   let now_in_proof = Session.in_proof () in
   if not was_in_proof && not now_in_proof then None
   else
@@ -203,7 +223,7 @@ let record_interaction (c : Session.command_chunk) ~was_in_proof ~prev_thm =
         ("subgoals", `List subgoals) :: unfocused
       else
         [
-          "completed", `Bool true ;
+          "status", `String (proof_end_status messages) ;
           "subgoals", `List [] ;
         ]
     in
@@ -304,21 +324,52 @@ let sync_to ~path ~contents ~strict ~name_mode ?skip_to
           && Session.skip_reached ()
           && not (Session.in_proof ())
         in
+        let skip_target_error () =
+          match skip_to with
+          | Some (Session.Skip_theorem name)
+            when not (Session.skip_reached ()) ->
+              let flag = if stop_after_target then "only" else "skip" in
+              let msg =
+                match until_line with
+                | None ->
+                    Printf.sprintf
+                      "Theorem %S not found (%s target)" name flag
+                | Some line ->
+                    Printf.sprintf
+                      "Theorem %S not reached by line %d (%s target)"
+                      name line flag
+              in
+              Some ("theorem_not_found", msg)
+          | Some (Session.Skip_line n) -> begin
+              match until_line with
+              | None -> None
+              | Some line ->
+                  let reached =
+                    List.exists
+                      (fun (c : Session.command_chunk) ->
+                         c.Session.start.line >= n)
+                      target_cmds
+                  in
+                  if reached then None
+                  else
+                    Some
+                      ("skip_line_not_reached",
+                       Printf.sprintf
+                         "Skip line %d not reached by line %d (skip target)"
+                         n line)
+            end
+          | _ -> None
+        in
         let rec run_all pending = function
           | _ when target_finished () ->
               commit pending ;
               Ok (List.length cache.executed, reused)
           | [] ->
               commit pending ;
-              begin match until_line, skip_to with
-              | None, Some (Session.Skip_theorem name)
-                when not (Session.skip_reached ()) ->
-                  let flag = if stop_after_target then "only" else "skip" in
-                  let msg =
-                    Printf.sprintf "Theorem %S not found (%s target)" name flag
-                  in
-                  Error (`Scope_error (msg, reused))
-              | _ -> Ok (List.length cache.executed, reused)
+              begin match skip_target_error () with
+              | Some (code, msg) ->
+                  Error (`Scope_error (code, msg, reused))
+              | None -> Ok (List.length cache.executed, reused)
               end
           | (c : Session.command_chunk) :: rest ->
               let was_in_proof = Session.in_proof () in
@@ -329,6 +380,7 @@ let sync_to ~path ~contents ~strict ~name_mode ?skip_to
                 let interaction =
                   if interactions then
                     record_interaction c ~was_in_proof ~prev_thm
+                      ~messages:out.Session.messages
                   else None
                 in
                 run_all ({ chunk = c ; warnings ; interaction } :: pending) rest
@@ -397,7 +449,8 @@ let get_skip_raw args =
       | Some (`String s) -> Ok (Some (`String s))
       | Some (`Int n) -> Ok (Some (`Int n))
       | Some _ ->
-          Error "Invalid skip parameter: expected a theorem name or line number."
+          Error "Invalid skip parameter: expected a theorem name \
+                 or line number."
     end
   | _ -> Ok None
 
@@ -474,8 +527,8 @@ let sync_from_args args ?(allow_only = false) ?(interactions = false)
                   with
                   | Ok res -> Ok res
                   | Error (`Init_error msg) -> Error (`Arg_error msg)
-                  | Error (`Scope_error (msg, reused)) ->
-                      Error (`Scope_error (msg, reused))
+                  | Error (`Scope_error (code, msg, reused)) ->
+                      Error (`Scope_error (code, msg, reused))
                   | Error (`Cmd_error (c, out, reused, cmd_warnings)) ->
                       Error (`Exec_error (c, out, reused, cmd_warnings))
 
@@ -485,7 +538,7 @@ let sync_error_json ?(interactions = false) = function
         "ok", `Bool false ;
         "error", `Assoc [ "message", `String msg ] ;
       ]
-  | `Scope_error (msg, reused) ->
+  | `Scope_error (code, msg, reused) ->
       let extra =
         if interactions then ["interactions", `List (cached_interactions ())]
         else []
@@ -496,7 +549,7 @@ let sync_error_json ?(interactions = false) = function
         "reused_prefix", `Int reused ;
         "warnings", `List (List.map warning_to_json (cached_warnings ())) ;
         "error", `Assoc [
-          "code", `String "theorem_not_found" ;
+          "code", `String code ;
           "message", `String msg ;
         ] ;
       ] @ extra)
@@ -526,7 +579,7 @@ let sync_error_json ?(interactions = false) = function
 let unfocused_extra_fields () =
   match Session.next_unfocused_subgoal () with
   | None -> []
-  | Some (bullet, st, _disp) ->
+  | Some (bullet, st, _disp, _subgoals) ->
       [
         "next_bullet", `String bullet ;
         "next_subgoal", st ;
@@ -554,22 +607,6 @@ let tool_check_file args =
         "warnings", `List (List.map warning_to_json warnings) ;
       ] @ unfocused_extra_fields () @ extra)
 
-let next_unfocused_subgoal_with_all ~all_subgoals =
-  match Session.next_bullet () with
-  | None -> None
-  | Some b ->
-      Session.speculative (fun () ->
-        let out = Session.process ~filename:"<focus>" b in
-        if out.ok then
-          Option.map
-            (fun st ->
-              let subgoals =
-                if all_subgoals then Some (Session.all_subgoals ()) else None
-              in
-              (b, st, Session.current_display (), subgoals))
-            (Session.current_state ())
-        else None)
-
 let tool_get_state args =
   match get_int args "line" with
   | None ->
@@ -591,7 +628,8 @@ let tool_get_state args =
               let warnings = cached_warnings () in
               let focus_result =
                 if focus then
-                  next_unfocused_subgoal_with_all ~all_subgoals
+                  Session.next_unfocused_subgoal
+                    ~include_subgoals:all_subgoals ()
                 else None
               in
               let (state, display, extra) =

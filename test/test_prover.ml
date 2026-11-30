@@ -1928,4 +1928,57 @@ let tests =
            assert_pprint_equal "true" h.term
         ) ;
 
+      test_case "SubgoalSpec variable hint then case on nabla clause (#183)"
+        (fun () ->
+           setup_prover ()
+             ~goal:"forall X, foo X -> exists Y, X = Y" ;
+           add_defs_for ["foo"] Types.Inductive
+             (parse_defs "nabla x, foo x ; foo (r1 X) := foo X.") ;
+           assert_proof begin fun () ->
+             intros no_hints ;
+             case (remove "H1") ;
+             bullet "-" ;
+             search () ;
+             bullet "-" ;
+             subgoal_spec (user_alt ["E"] []) ;
+             Alcotest.check Alcotest.bool "E in vars" true
+               (List.mem_assoc "E" (focused ()).vars) ;
+             case (remove "H2") ;
+             bullet "+" ;
+             search () ;
+             bullet "+" ;
+             search ()
+           end
+        ) ;
+
+      test_case "Case variable hint then case on nabla clause (#183)"
+        (fun () ->
+           setup_prover ()
+             ~goal:"forall X, foo X -> exists Y, X = Y" ;
+           add_defs_for ["foo"] Types.Inductive
+             (parse_defs "nabla x, foo x ; foo (r1 X) := foo X.") ;
+           assert_proof begin fun () ->
+             intros no_hints ;
+             let hint1 =
+               Hint.[{ vars = [] ; hyps = [] } ;
+                     { vars = [User "E"] ; hyps = [] }]
+             in
+             case ~hint:hint1 (remove "H1") ;
+             bullet "-" ;
+             search () ;
+             bullet "-" ;
+             let hint2 =
+               Hint.[{ vars = [] ; hyps = [] } ;
+                     { vars = [User "F"] ; hyps = [] }]
+             in
+             case ~hint:hint2 (remove "H2") ;
+             bullet "+" ;
+             search () ;
+             bullet "+" ;
+             Alcotest.check Alcotest.bool "F in vars" true
+               (List.mem_assoc "F" (focused ()).vars) ;
+             search ()
+           end
+        ) ;
+
     ]

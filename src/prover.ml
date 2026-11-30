@@ -668,11 +668,6 @@ let rename_described sq ~hints ~base vars
             :: List.remove_assoc tag groups)
           [] renames
       in
-      let rewrite_term term =
-        List.fold_left
-          (fun term (tag, alist) -> replace_term_vars ~tag alist term)
-          term tag_groups
-      in
       let rewrite_metaterm mt =
         List.fold_left
           (fun mt (tag, alist) -> replace_metaterm_vars ~tag alist mt)
@@ -686,15 +681,14 @@ let rename_described sq ~hints ~base vars
               sq.hyps ;
           vars = List.map
               (fun (name, term) ->
-                let name =
-                  match List.find_opt
-                      (fun (_, old_name, _, _, in_sequent) ->
-                        in_sequent && old_name = name)
-                      renames with
-                  | Some (_, _, new_name, _, _) -> new_name
-                  | None -> name
-                in
-                (name, rewrite_term term))
+                (* Keep non-renamed entries as their original [Ptr] cells;
+                   bound pointers are updated via [rename_bind_state]. *)
+                match List.find_opt
+                    (fun (_, old_name, _, _, in_sequent) ->
+                      in_sequent && old_name = name)
+                    renames with
+                | Some (_, _, new_name, new_var, _) -> (new_name, new_var)
+                | None -> (name, term))
               sq.vars ;
           user_vars = List.fold_left
               (fun user_vars

@@ -51,9 +51,9 @@ command -v abella_mcp
 | `close_session` | Close a session and terminate its worker subprocess. |
 | `list_sessions` | List active sessions, their metadata, and capacity. |
 | `close_all_sessions` | Close all active sessions and terminate their worker subprocesses. |
-| `check_file` | Check a `.thm`/`.thmod` file incrementally (returning structured `warnings` in `warn` mode). |
-| `get_state` | Get hypotheses, variables, and goals at a 1-based line (supports `position: "after"\|"before"` and `focus: true`). |
-| `try_tactic` | Probe one or more tactics/bullets at a line; cached state is unchanged (supports `position`, `focus`, and structured `warnings`). |
+| `check_file` | Check a `.thm`/`.thmod` file incrementally (supports `only`/`skip` scoping, `interactions: true` traces, and structured `warnings`). |
+| `get_state` | Get hypotheses, variables, and goals at a 1-based line (supports `position: "after"\|"before"`, `focus: true`, `all_subgoals: true`, and `skip`). |
+| `try_tactic` | Probe one or more tactics/bullets at a line; cached state is unchanged (supports `position`, `focus`, `skip`, and structured `warnings`). |
 | `search_lemmas` | Substring search over in-scope lemma names and statements. |
 | `show` | Show a theorem, sealed type, or inductive definition. |
 | `reset` | Clear the incremental session cache. |
@@ -62,14 +62,19 @@ Proof tools (`check_file`, `get_state`, `try_tactic`, `search_lemmas`,
 `show`, `reset`) require `session_id` (from `open_session`). Other
 common arguments are `path`, `line`, `tactic`, `query`, `name`, and
 optional `contents`, `strict`, `name_mode`, `position` (`"after"` by
-default, or `"before"`), and `focus` (`true` to focus the next
-expected subgoal when unfocused). `name_mode` (`relaxed` by default, or
-`warn`/`strict`) is per call and is the equivalent of `abella
---warn-names` / `--strict-names`. At an unfocused subgoal, `try_tactic`
-requires either `focus: true` or the leading bullet in `tactic` (for
-example `"- case H1."`). Pass `cwd` to `open_session` when a subagent
-works in a separate directory or worktree with relative `path`s;
-otherwise file paths are resolved against the server's working
+default, or `"before"`), `focus` (`true` to focus the next expected
+subgoal when unfocused), `all_subgoals` (`true` on `get_state` to
+return every pending subgoal's `vars`, `hyps`, and `goal` in display
+order), `interactions` (`true` on `check_file` to return a per-command
+proof trace), and `only`/`skip` (mutually exclusive scoping options
+matching `abella --only=NAME` and `abella --skip=NAME|N`; `skip` is
+also supported on `get_state` and `try_tactic`). `name_mode` (`relaxed`
+by default, or `warn`/`strict`) is per call and is the equivalent of
+`abella --warn-names` / `--strict-names`. At an unfocused subgoal,
+`try_tactic` requires either `focus: true` or the leading bullet in
+`tactic` (for example `"- case H1."`). Pass `cwd` to `open_session`
+when a subagent works in a separate directory or worktree with relative
+`path`s; otherwise file paths are resolved against the server's working
 directory (or as absolute paths).
 
 `check_file`, `get_state`, and `try_tactic` return a `warnings` array;

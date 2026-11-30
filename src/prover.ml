@@ -3170,6 +3170,58 @@ let get_display ?margin st =
   end ;
   Buffer.contents buf
 
+let sequent_json (sq : sequent) : Json.t =
+  let vars =
+    List.map
+      begin fun (((v, t) as vt) : id * term) ->
+        `List
+          [ `String v ;
+            (if Tactics.is_uninstantiated vt then `Null
+             else `String (term_to_string t)) ]
+      end
+      sq.vars
+  in
+  let hyps =
+    List.map
+      begin fun (h : hyp) ->
+        `List
+          [ `String h.id ;
+            `String (metaterm_to_string h.term) ]
+      end
+      sq.hyps
+  in
+  let goal = metaterm_to_string sq.goal in
+  `Assoc
+    [ "name", `String sq.name ;
+      "vars", `List vars ;
+      "hyps", `List hyps ;
+      "goal", `String goal ]
+
+let all_subgoals_json st : Json.t list =
+  let pristine = State.snapshot () in
+  Fun.protect
+    ~finally:(fun () -> State.reload pristine)
+    (fun () ->
+      let serialize ?bullet (sq : sequent) =
+        sq.activate () ;
+        match sequent_json sq, bullet with
+        | `Assoc fields, Some b -> `Assoc (("bullet", `String b) :: fields)
+        | json, _ -> json
+      in
+      let focused =
+        match st.focused with
+        | None -> []
+        | Some sq -> [serialize sq]
+      in
+      let pending = List.map (fun sq -> serialize sq) st.pending in
+      let from_bullets =
+        List.concat_map
+          (fun (f : bullet_frame) ->
+            List.map (fun sq -> serialize ~bullet:f.bullet sq) f.siblings)
+          st.bullets
+      in
+      focused @ pending @ from_bullets)
+
 let state_json st : Json.t =
   begin
     match st.focused with

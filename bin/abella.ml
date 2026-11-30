@@ -119,6 +119,8 @@ let abella_main
         Setup.input := Src.path
       end
     | None ->
+        Setup.skip_to := None ;
+        Setup.stop_after_target := false ;
         Setup.lexbuf := Lexing.from_channel ~with_positions:false stdin
     end ;
     if !Setup.mode = `interactive then

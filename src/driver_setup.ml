@@ -31,7 +31,7 @@ type skip_target =
 let print_interactions : bool ref = ref false
 let quiet : bool ref = ref false
 let skip_to : skip_target option ref = ref None
-let skip_reached : bool ref = ref false
+let skip_reached : bool ref = State.rref false
 let stop_after_target : bool ref = ref false
 let state_at : int option ref = ref None
 

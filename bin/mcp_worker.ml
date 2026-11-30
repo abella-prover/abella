@@ -24,6 +24,7 @@ type warning_item = {
 type executed_cmd = {
   chunk : Session.command_chunk ;
   warnings : warning_item list ;
+  interaction : J.t option ;
 }
 
 type cache = {
@@ -31,6 +32,9 @@ type cache = {
   mutable path : string ;
   mutable strict : bool ;
   mutable name_mode : Session.name_mode ;
+  mutable skip_to : Session.skip_target option ;
+  mutable stop_after_target : bool ;
+  mutable has_interactions : bool ;
   mutable executed : executed_cmd list ;
 }
 
@@ -39,6 +43,9 @@ let cache : cache = {
   path = "" ;
   strict = false ;
   name_mode = `relaxed ;
+  skip_to = None ;
+  stop_after_target = false ;
+  has_interactions = false ;
   executed = [] ;
 }
 
@@ -47,6 +54,9 @@ let reset_cache () =
   cache.path <- "" ;
   cache.strict <- false ;
   cache.name_mode <- `relaxed ;
+  cache.skip_to <- None ;
+  cache.stop_after_target <- false ;
+  cache.has_interactions <- false ;
   cache.executed <- []
 
 let read_file path =
@@ -161,7 +171,46 @@ let warning_to_json (w : warning_item) : J.t =
 let cached_warnings () =
   List.concat_map (fun e -> e.warnings) cache.executed
 
-let sync_to ~path ~contents ~strict ~name_mode ?until_line
+let cached_interactions () =
+  List.filter_map (fun e -> e.interaction) cache.executed
+
+let record_interaction (c : Session.command_chunk) ~was_in_proof ~prev_thm =
+  let now_in_proof = Session.in_proof () in
+  if not was_in_proof && not now_in_proof then None
+  else
+    let thm =
+      match Session.current_theorem () with
+      | Some t -> Some t
+      | None -> prev_thm
+    in
+    let base = [
+      "line", `Int c.Session.start.line ;
+      "command", `String (String.trim c.Session.text) ;
+    ] in
+    let base =
+      match thm with
+      | Some t -> base @ ["theorem", `String t]
+      | None -> base
+    in
+    let extra =
+      if now_in_proof then
+        let subgoals = Session.all_subgoals () in
+        let unfocused =
+          match Session.next_bullet () with
+          | Some b -> ["next_bullet", `String b]
+          | None -> []
+        in
+        ("subgoals", `List subgoals) :: unfocused
+      else
+        [
+          "completed", `Bool true ;
+          "subgoals", `List [] ;
+        ]
+    in
+    Some (`Assoc (base @ extra))
+
+let sync_to ~path ~contents ~strict ~name_mode ?skip_to
+    ?(stop_after_target = false) ?(interactions = false) ?until_line
     ?(position = `after) () =
   let all_cmds = Session.split_commands ~filename:path contents in
   let target_cmds =
@@ -186,12 +235,15 @@ let sync_to ~path ~contents ~strict ~name_mode ?until_line
     || cache.path <> path
     || cache.strict <> strict
     || cache.name_mode <> name_mode
+    || cache.skip_to <> skip_to
+    || cache.stop_after_target <> stop_after_target
+    || (interactions && not cache.has_interactions)
   in
   let init_res =
     if need_reinit then begin
       reset_cache () ;
       let out =
-        Session.init ~root:path ~strict ~name_mode
+        Session.init ~root:path ~strict ~name_mode ?skip_to ~stop_after_target
           ~trust_compiled:false ~welcome:false ()
       in
       if not out.ok then
@@ -201,6 +253,9 @@ let sync_to ~path ~contents ~strict ~name_mode ?until_line
         cache.path <- path ;
         cache.strict <- strict ;
         cache.name_mode <- name_mode ;
+        cache.skip_to <- skip_to ;
+        cache.stop_after_target <- stop_after_target ;
+        cache.has_interactions <- interactions ;
         cache.executed <- [] ;
         Ok ()
       end
@@ -220,10 +275,11 @@ let sync_to ~path ~contents ~strict ~name_mode ?until_line
           end else begin
             (* Fallback to clean reinit if undo stack cannot go back *)
             let init_out =
-              Session.init ~root:path ~strict ~name_mode
-                ~trust_compiled:false ~welcome:false ()
+              Session.init ~root:path ~strict ~name_mode ?skip_to
+                ~stop_after_target ~trust_compiled:false ~welcome:false ()
             in
             cache.initialized <- init_out.ok ;
+            cache.has_interactions <- interactions ;
             cache.executed <- [] ;
             init_out.ok
           end
@@ -238,18 +294,44 @@ let sync_to ~path ~contents ~strict ~name_mode ?until_line
         in
         let reused = List.length cache.executed in
         let to_run = drop reused target_cmds in
+        if to_run <> [] && not interactions then
+          cache.has_interactions <- false ;
         let commit pending =
           cache.executed <- cache.executed @ List.rev pending
         in
+        let target_finished () =
+          stop_after_target
+          && Session.skip_reached ()
+          && not (Session.in_proof ())
+        in
         let rec run_all pending = function
+          | _ when target_finished () ->
+              commit pending ;
+              Ok (List.length cache.executed, reused)
           | [] ->
               commit pending ;
-              Ok (List.length target_cmds, reused)
+              begin match until_line, skip_to with
+              | None, Some (Session.Skip_theorem name)
+                when not (Session.skip_reached ()) ->
+                  let flag = if stop_after_target then "only" else "skip" in
+                  let msg =
+                    Printf.sprintf "Theorem %S not found (%s target)" name flag
+                  in
+                  Error (`Scope_error (msg, reused))
+              | _ -> Ok (List.length cache.executed, reused)
+              end
           | (c : Session.command_chunk) :: rest ->
+              let was_in_proof = Session.in_proof () in
+              let prev_thm = Session.current_theorem () in
               let out = Session.process ~start:c.start c.text in
               let warnings = extract_warnings c out.messages in
               if out.ok then
-                run_all ({ chunk = c ; warnings } :: pending) rest
+                let interaction =
+                  if interactions then
+                    record_interaction c ~was_in_proof ~prev_thm
+                  else None
+                in
+                run_all ({ chunk = c ; warnings ; interaction } :: pending) rest
               else begin
                 commit pending ;
                 Error (`Cmd_error (c, out, reused, warnings))
@@ -307,6 +389,58 @@ let parse_position = function
           "Invalid position %S: expected \"after\" or \"before\"."
           s)
 
+let get_skip_raw args =
+  match args with
+  | `Assoc fields -> begin
+      match List.assoc_opt "skip" fields with
+      | None | Some `Null -> Ok None
+      | Some (`String s) -> Ok (Some (`String s))
+      | Some (`Int n) -> Ok (Some (`Int n))
+      | Some _ ->
+          Error "Invalid skip parameter: expected a theorem name or line number."
+    end
+  | _ -> Ok None
+
+let get_only_raw args =
+  match args with
+  | `Assoc fields -> begin
+      match List.assoc_opt "only" fields with
+      | None | Some `Null -> Ok None
+      | Some (`String s) -> Ok (Some s)
+      | Some _ ->
+          Error "Invalid only parameter: expected a theorem name."
+    end
+  | _ -> Ok None
+
+let parse_scope ~allow_only args =
+  let only_res = if allow_only then get_only_raw args else Ok None in
+  match only_res, get_skip_raw args with
+  | Error msg, _ | _, Error msg -> Error msg
+  | Ok (Some _), Ok (Some _) ->
+      Error "Cannot specify both \"skip\" and \"only\"."
+  | Ok None, Ok (Some (`Int n)) ->
+      if n < 1 then Error "Invalid skip line: must be >= 1."
+      else Ok (Some (Session.Skip_line n), false)
+  | Ok None, Ok (Some (`String s)) ->
+      let s = String.trim s in
+      begin match int_of_string_opt s with
+      | Some n ->
+          if n < 1 then Error "Invalid skip line: must be >= 1."
+          else Ok (Some (Session.Skip_line n), false)
+      | None ->
+          if s = "" then
+            Error "Invalid skip parameter: must be a line number \
+                   or a theorem name."
+          else Ok (Some (Session.Skip_theorem s), false)
+      end
+  | Ok (Some s), Ok None ->
+      let s = String.trim s in
+      if s = "" then
+        Error "Invalid only parameter: must be a theorem name."
+      else Ok (Some (Session.Skip_theorem s), true)
+  | Ok None, Ok None ->
+      Ok (None, false)
+
 let state_json_or_null () =
   match Session.current_state () with
   | Some s -> s
@@ -319,36 +453,61 @@ let load_contents args path =
       try Ok (read_file path)
       with Sys_error msg -> Error msg
 
-let sync_from_args args ?until_line ?(position = `after) () =
+let sync_from_args args ?(allow_only = false) ?(interactions = false)
+    ?until_line ?(position = `after) () =
   match get_string args "path" with
   | None -> Error (`Arg_error "Missing required string parameter: path")
   | Some path ->
       match parse_name_mode (get_string args "name_mode") with
       | Error msg -> Error (`Arg_error msg)
       | Ok name_mode ->
-          match load_contents args path with
-          | Error msg -> Error (`Arg_error ("Cannot read file: " ^ msg))
-          | Ok contents ->
-              let strict = get_bool args "strict" ~default:false in
-              match
-                sync_to ~path ~contents ~strict ~name_mode ?until_line
-                  ~position ()
-              with
-              | Ok res -> Ok res
-              | Error (`Init_error msg) -> Error (`Arg_error msg)
-              | Error (`Cmd_error (c, out, reused, cmd_warnings)) ->
-                  Error (`Exec_error (c, out, reused, cmd_warnings))
+          match parse_scope ~allow_only args with
+          | Error msg -> Error (`Arg_error msg)
+          | Ok (skip_to, stop_after_target) ->
+              match load_contents args path with
+              | Error msg -> Error (`Arg_error ("Cannot read file: " ^ msg))
+              | Ok contents ->
+                  let strict = get_bool args "strict" ~default:false in
+                  match
+                    sync_to ~path ~contents ~strict ~name_mode ?skip_to
+                      ~stop_after_target ~interactions ?until_line ~position ()
+                  with
+                  | Ok res -> Ok res
+                  | Error (`Init_error msg) -> Error (`Arg_error msg)
+                  | Error (`Scope_error (msg, reused)) ->
+                      Error (`Scope_error (msg, reused))
+                  | Error (`Cmd_error (c, out, reused, cmd_warnings)) ->
+                      Error (`Exec_error (c, out, reused, cmd_warnings))
 
-let sync_error_json = function
+let sync_error_json ?(interactions = false) = function
   | `Arg_error msg ->
       `Assoc [
         "ok", `Bool false ;
         "error", `Assoc [ "message", `String msg ] ;
       ]
+  | `Scope_error (msg, reused) ->
+      let extra =
+        if interactions then ["interactions", `List (cached_interactions ())]
+        else []
+      in
+      `Assoc ([
+        "ok", `Bool false ;
+        "recoverable", `Bool true ;
+        "reused_prefix", `Int reused ;
+        "warnings", `List (List.map warning_to_json (cached_warnings ())) ;
+        "error", `Assoc [
+          "code", `String "theorem_not_found" ;
+          "message", `String msg ;
+        ] ;
+      ] @ extra)
   | `Exec_error (c, out, reused, cmd_warnings) ->
       let msg = extract_error_message out.Session.messages in
       let all_warnings = cached_warnings () @ cmd_warnings in
-      `Assoc [
+      let extra =
+        if interactions then ["interactions", `List (cached_interactions ())]
+        else []
+      in
+      `Assoc ([
         "ok", `Bool false ;
         "recoverable", `Bool true ;
         "reused_prefix", `Int reused ;
@@ -362,7 +521,7 @@ let sync_error_json = function
           "state", state_json_or_null () ;
           "display", `String (Session.current_display ()) ;
         ] ;
-      ]
+      ] @ extra)
 
 let unfocused_extra_fields () =
   match Session.next_unfocused_subgoal () with
@@ -376,10 +535,15 @@ let unfocused_extra_fields () =
 (* Tool implementations *)
 
 let tool_check_file args =
-  match sync_from_args args () with
-  | Error e -> sync_error_json e
+  let interactions = get_bool args "interactions" ~default:false in
+  match sync_from_args args ~allow_only:true ~interactions () with
+  | Error e -> sync_error_json ~interactions e
   | Ok (checked, reused) ->
       let warnings = cached_warnings () in
+      let extra =
+        if interactions then ["interactions", `List (cached_interactions ())]
+        else []
+      in
       `Assoc ([
         "ok", `Bool true ;
         "commands_checked", `Int checked ;
@@ -388,7 +552,23 @@ let tool_check_file args =
         "state", state_json_or_null () ;
         "display", `String (Session.current_display ()) ;
         "warnings", `List (List.map warning_to_json warnings) ;
-      ] @ unfocused_extra_fields ())
+      ] @ unfocused_extra_fields () @ extra)
+
+let next_unfocused_subgoal_with_all ~all_subgoals =
+  match Session.next_bullet () with
+  | None -> None
+  | Some b ->
+      Session.speculative (fun () ->
+        let out = Session.process ~filename:"<focus>" b in
+        if out.ok then
+          Option.map
+            (fun st ->
+              let subgoals =
+                if all_subgoals then Some (Session.all_subgoals ()) else None
+              in
+              (b, st, Session.current_display (), subgoals))
+            (Session.current_state ())
+        else None)
 
 let tool_get_state args =
   match get_int args "line" with
@@ -404,21 +584,34 @@ let tool_get_state args =
       | Error msg -> sync_error_json (`Arg_error msg)
       | Ok position ->
           let focus = get_bool args "focus" ~default:false in
+          let all_subgoals = get_bool args "all_subgoals" ~default:false in
           match sync_from_args args ~until_line:line ~position () with
           | Error e -> sync_error_json e
           | Ok (checked, reused) ->
               let warnings = cached_warnings () in
               let focus_result =
-                if focus then Session.next_unfocused_subgoal () else None
+                if focus then
+                  next_unfocused_subgoal_with_all ~all_subgoals
+                else None
               in
               let (state, display, extra) =
                 match focus_result with
-                | Some (bullet, st, disp) ->
-                    (st, disp, ["focused_bullet", `String bullet])
+                | Some (bullet, st, disp, subgoals_opt) ->
+                    let sg_field =
+                      match subgoals_opt with
+                      | Some sgs -> ["subgoals", `List sgs]
+                      | None -> []
+                    in
+                    (st, disp, ("focused_bullet", `String bullet) :: sg_field)
                 | None ->
+                    let sg_field =
+                      if all_subgoals then
+                        ["subgoals", `List (Session.all_subgoals ())]
+                      else []
+                    in
                     (state_json_or_null (),
                      Session.current_display (),
-                     unfocused_extra_fields ())
+                     unfocused_extra_fields () @ sg_field)
               in
               `Assoc ([
                 "ok", `Bool true ;

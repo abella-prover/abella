@@ -78,6 +78,38 @@ let prop_name_mode =
     "description", `String "Handling of system-generated names." ;
   ]
 
+let prop_interactions =
+  "interactions", `Assoc [
+    "type", `String "boolean" ;
+    "description", `String
+      "Return the per-command proof interaction trace (all subgoals with \
+       their variables, hypotheses, and goals after each proof step)." ;
+  ]
+
+let prop_only =
+  "only", `Assoc [
+    "type", `String "string" ;
+    "description", `String
+      "Admit earlier theorems, check only the named theorem, and stop \
+       after it (mutually exclusive with skip)." ;
+  ]
+
+let prop_skip =
+  "skip", `Assoc [
+    "type", `String "string" ;
+    "description", `String
+      "Start checking from the named theorem or 1-based line number \
+       onwards, admitting earlier theorems (mutually exclusive with only)." ;
+  ]
+
+let prop_all_subgoals =
+  "all_subgoals", `Assoc [
+    "type", `String "boolean" ;
+    "description", `String
+      "Include all pending subgoals (with their variables, hypotheses, \
+       and goals) in display order as a \"subgoals\" array." ;
+  ]
+
 let tool_schema ~name ~description ~properties ~required =
   `Assoc [
     "name", `String name ;
@@ -134,13 +166,17 @@ let tools_list_json : J.t =
         ~name:"check_file"
         ~description:
           "Incrementally check an Abella .thm/.thmod file using prefix-undo \
-           caching."
+           caching. Supports theorem-scoped checking (only/skip) and full \
+           per-command interaction traces (interactions=true)."
         ~properties:[
           prop_session_id ;
           prop_path ;
           prop_contents ;
           prop_strict ;
           prop_name_mode ;
+          prop_interactions ;
+          prop_only ;
+          prop_skip ;
         ]
         ~required:["session_id" ; "path"] ;
       tool_schema
@@ -148,16 +184,19 @@ let tools_list_json : J.t =
         ~description:
           "Get the Abella proof state (hypotheses, variables, goals) at a \
            given line (inclusive by default; use position=\"before\" for \
-           state before that line, and focus=true for unfocused branches)."
+           state before that line, focus=true for unfocused branches, and \
+           all_subgoals=true to return every pending subgoal)."
         ~properties:[
           prop_session_id ;
           prop_path ;
           prop_line ;
           prop_position ;
           prop_focus ;
+          prop_all_subgoals ;
           prop_contents ;
           prop_strict ;
           prop_name_mode ;
+          prop_skip ;
         ]
         ~required:["session_id" ; "path" ; "line"] ;
       tool_schema
@@ -187,6 +226,7 @@ let tools_list_json : J.t =
           prop_contents ;
           prop_strict ;
           prop_name_mode ;
+          prop_skip ;
         ]
         ~required:["session_id" ; "path" ; "line" ; "tactic"] ;
       tool_schema

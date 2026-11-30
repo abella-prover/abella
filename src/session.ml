@@ -22,6 +22,10 @@ open Extensions
 
 type name_mode = [`relaxed | `warn | `strict]
 
+type skip_target = Driver.Setup.skip_target =
+  | Skip_line of int
+  | Skip_theorem of string
+
 type start_pos = {
   offset : int ;
   line : int ;
@@ -66,6 +70,8 @@ let init
     ?(files = [])
     ?(strict = false)
     ?(name_mode = `relaxed)
+    ?skip_to
+    ?(stop_after_target = false)
     ?(thc_cache_limit = 64 * 1024 * 1024)
     ?(trust_compiled = true)
     ?(welcome = true)
@@ -96,9 +102,9 @@ let init
     Driver.Setup.unfinished := [] ;
     Driver.Setup.quiet := false ;
     Driver.Setup.print_interactions := false ;
-    Driver.Setup.skip_to := None ;
+    Driver.Setup.skip_to := skip_to ;
     Driver.Setup.skip_reached := false ;
-    Driver.Setup.stop_after_target := false ;
+    Driver.Setup.stop_after_target := stop_after_target ;
     Driver.Setup.state_at := None ;
     Output.collect_mode () ;
     ignore (Output.drain ()) ;
@@ -195,12 +201,21 @@ let current_theorem () =
   | Driver.Process_top -> None
   | Driver.Process_proof proc -> Some proc.thm
 
+let skip_reached () = !(Driver.Setup.skip_reached)
+
 let current_state () =
   if not (in_proof ()) then None
   else
     match !Driver.istate with
     | None -> None
     | Some st -> Some (Prover.state_json st)
+
+let all_subgoals () =
+  if not (in_proof ()) then []
+  else
+    match !Driver.istate with
+    | None -> []
+    | Some st -> Prover.all_subgoals_json st
 
 let current_display ?margin () =
   if not (in_proof ()) then "\nNo proof in progress.\n\n"

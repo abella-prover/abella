@@ -24,6 +24,10 @@ open Extensions
 
 type name_mode = [`relaxed | `warn | `strict]
 
+type skip_target = Driver.Setup.skip_target =
+  | Skip_line of int
+  | Skip_theorem of string
+
 type start_pos = {
   offset : int ;
   line : int ;
@@ -59,6 +63,8 @@ val init :
   ?files:(string * string) list ->
   ?strict:bool ->
   ?name_mode:name_mode ->
+  ?skip_to:skip_target ->
+  ?stop_after_target:bool ->
   ?thc_cache_limit:int ->
   ?trust_compiled:bool ->
   ?welcome:bool ->
@@ -73,9 +79,11 @@ val speculative : (unit -> 'a) -> 'a
 val try_command : ?filename:string -> ?start:start_pos -> string -> outcome
 
 val current_state : unit -> Json.t option
+val all_subgoals : unit -> Json.t list
 val current_display : ?margin:int -> unit -> string
 val in_proof : unit -> bool
 val current_theorem : unit -> string option
+val skip_reached : unit -> bool
 val next_bullet : unit -> string option
 val next_unfocused_subgoal : unit -> (string * Json.t * string) option
 

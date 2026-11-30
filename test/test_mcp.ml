@@ -1048,6 +1048,401 @@ let test_try_tactic_warnings () =
     | _ -> fail "expected exactly two warnings"
     end)
 
+(* 18. get_state with all_subgoals: true *)
+let test_all_subgoals () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    let src =
+      "Kind tm type.\n\
+       Type z tm.\n\
+       Type s tm -> tm.\n\
+       Define nat : tm -> prop by\n\
+         nat z;\n\
+         nat (s X) := nat X.\n\
+       Theorem nat_cases : forall X, nat X -> nat X.\n\
+       intros h.\n\
+       case h.\n\
+       - search.\n\
+       - search.\n"
+    in
+    (* Without all_subgoals: no "subgoals" field *)
+    let (e0, r0) =
+      rpc_call p ~id:2 ~tool:"get_state"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "sg.thm" ;
+          "contents", `String src ;
+          "line", `Int 9 ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "default get_state isError=false" false e0 ;
+    check bool "default get_state ok=true" true (get_bool "ok" r0) ;
+    check bool "default get_state omits subgoals" true
+      (field "subgoals" r0 = None) ;
+
+    (* With all_subgoals: true right after `case h.` (line 9) *)
+    let (e1, r1) =
+      rpc_call p ~id:3 ~tool:"get_state"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "sg.thm" ;
+          "contents", `String src ;
+          "line", `Int 9 ;
+          "all_subgoals", `Bool true ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "all_subgoals isError=false" false e1 ;
+    check bool "all_subgoals ok=true" true (get_bool "ok" r1) ;
+    let sgs =
+      match field "subgoals" r1 with
+      | Some (`List xs) -> xs
+      | _ -> fail "expected subgoals array"
+    in
+    check int "two subgoals after case h" 2 (List.length sgs) ;
+    let sg1 = List.nth sgs 0 in
+    let sg2 = List.nth sgs 1 in
+    check string "sg1 goal" "nat z" (get_string "goal" sg1) ;
+    check bool "sg2 goal mentions s" true
+      (contains_sub ~needle:"nat (s" (get_string "goal" sg2)) ;
+    check bool "sg2 has hypothesis" true
+      (match field "hyps" sg2 with Some (`List (_ :: _)) -> true | _ -> false) ;
+
+    (* Unfocused state after first bullet (line 10): all_subgoals shows bullet sibling *)
+    let (e2, r2) =
+      rpc_call p ~id:4 ~tool:"get_state"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "sg.thm" ;
+          "contents", `String src ;
+          "line", `Int 10 ;
+          "all_subgoals", `Bool true ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "unfocused all_subgoals isError=false" false e2 ;
+    check bool "unfocused all_subgoals ok=true" true (get_bool "ok" r2) ;
+    let sgs2 =
+      match field "subgoals" r2 with
+      | Some (`List xs) -> xs
+      | _ -> fail "expected subgoals array when unfocused"
+    in
+    check int "one remaining bulleted subgoal" 1 (List.length sgs2) ;
+    check string "remaining subgoal has bullet -" "-"
+      (get_string "bullet" (List.hd sgs2)) ;
+
+    (* With focus: true and all_subgoals: true on line 10 *)
+    let (e3, r3) =
+      rpc_call p ~id:5 ~tool:"get_state"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "sg.thm" ;
+          "contents", `String src ;
+          "line", `Int 10 ;
+          "focus", `Bool true ;
+          "all_subgoals", `Bool true ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "focused all_subgoals isError=false" false e3 ;
+    check bool "focused all_subgoals ok=true" true (get_bool "ok" r3) ;
+    check string "focused_bullet is -" "-" (get_string "focused_bullet" r3) ;
+    let sgs3 =
+      match field "subgoals" r3 with
+      | Some (`List xs) -> xs
+      | _ -> fail "expected subgoals array when focused"
+    in
+    check int "one focused subgoal" 1 (List.length sgs3) ;
+    check bool "focused subgoal has no bullet tag" true
+      (field "bullet" (List.hd sgs3) = None))
+
+(* 19. check_file with interactions: true *)
+let test_check_file_interactions () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    let src =
+      "Kind tm type.\n\
+       Type z tm.\n\
+       Type s tm -> tm.\n\
+       Define nat : tm -> prop by\n\
+         nat z;\n\
+         nat (s X) := nat X.\n\
+       Theorem nat_id : forall X, nat X -> nat X.\n\
+       intros h.\n\
+       case h.\n\
+       - search.\n\
+       - search.\n"
+    in
+    (* First without interactions *)
+    let (_, r0) =
+      rpc_call p ~id:2 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "inter.thm" ;
+          "contents", `String src ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "normal check ok" true (get_bool "ok" r0) ;
+    check bool "normal check omits interactions" true
+      (field "interactions" r0 = None) ;
+
+    (* Now with interactions: true (must re-run to populate interactions) *)
+    let (e1, r1) =
+      rpc_call p ~id:3 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "inter.thm" ;
+          "contents", `String src ;
+          "interactions", `Bool true ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "interactions isError=false" false e1 ;
+    check bool "interactions ok=true" true (get_bool "ok" r1) ;
+    let entries =
+      match field "interactions" r1 with
+      | Some (`List xs) -> xs
+      | _ -> fail "expected interactions array"
+    in
+    (* Theorem + intros + case + `-` + search + `-` + search = 7 entries *)
+    check int "7 proof interaction entries" 7 (List.length entries) ;
+    let case_entry = List.nth entries 2 in
+    check string "case entry command" "case h." (get_string "command" case_entry) ;
+    check string "case entry theorem" "nat_id" (get_string "theorem" case_entry) ;
+    let case_sgs =
+      match field "subgoals" case_entry with
+      | Some (`List xs) -> xs
+      | _ -> fail "expected subgoals in case entry"
+    in
+    check int "case entry has 2 subgoals" 2 (List.length case_sgs) ;
+    let last_entry = List.nth entries 6 in
+    check bool "last entry completed" true (get_bool "completed" last_entry) ;
+
+    (* Repeated call with interactions: true hits incremental cache *)
+    let (_, r2) =
+      rpc_call p ~id:4 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "inter.thm" ;
+          "contents", `String src ;
+          "interactions", `Bool true ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "cached interactions ok" true (get_bool "ok" r2) ;
+    check bool "cached interactions reused prefix" true
+      (get_int "reused_prefix" r2 > 0) ;
+    check int "cached interactions still 7 entries" 7
+      (match field "interactions" r2 with
+       | Some (`List xs) -> List.length xs
+       | _ -> -1) ;
+
+    (* Failing proof still returns interactions up to failure *)
+    let bad_src =
+      "Theorem fail_inter : true /\\ false.\n\
+       split.\n\
+       search.\n\
+       search.\n"
+    in
+    let (e3, r3) =
+      rpc_call p ~id:5 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "inter_fail.thm" ;
+          "contents", `String bad_src ;
+          "interactions", `Bool true ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "failing interactions isError=false" false e3 ;
+    check bool "failing interactions ok=false" false (get_bool "ok" r3) ;
+    check bool "failing interactions has entries before failure" true
+      (match field "interactions" r3 with
+       | Some (`List xs) -> List.length xs = 3
+       | _ -> false))
+
+(* 20. Theorem-scoped checking with only and skip *)
+let test_scoped_only_and_skip () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    let src =
+      "Kind s_i type.\n\
+       Type s_p s_i -> prop.\n\
+       Theorem t1 : forall (x y : s_i), s_p x -> s_p y -> s_p x.\n\
+       intros.\n\
+       clear H2.\n\
+       search.\n\
+       Theorem t2 : forall (x y : s_i), s_p x -> s_p y -> s_p x.\n\
+       intros h1 h2.\n\
+       clear h2.\n\
+       search.\n\
+       Theorem t3 : forall (x y : s_i), s_p x -> s_p y -> s_p x.\n\
+       intros.\n\
+       clear H2.\n\
+       search.\n"
+    in
+    (* Whole file under strict fails on t1 *)
+    let (_, r_full) =
+      rpc_call p ~id:2 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "name_mode", `String "strict" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "full strict fails on t1" false (get_bool "ok" r_full) ;
+
+    (* only=t2 under strict admits t1, checks t2, stops before t3 *)
+    let (e_only, r_only) =
+      rpc_call p ~id:3 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "name_mode", `String "strict" ;
+          "only", `String "t2" ;
+          "interactions", `Bool true ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "only=t2 isError=false" false e_only ;
+    check bool "only=t2 ok=true" true (get_bool "ok" r_only) ;
+    let inters =
+      match field "interactions" r_only with
+      | Some (`List xs) -> xs
+      | _ -> fail "expected interactions for only=t2"
+    in
+    check int "only=t2 interactions cover only t2 (4 cmds)" 4
+      (List.length inters) ;
+    List.iter
+      (fun entry ->
+        check string "interaction belongs to t2" "t2"
+          (get_string "theorem" entry))
+      inters ;
+
+    (* Second identical only=t2 call reuses cache *)
+    let (_, r_only2) =
+      rpc_call p ~id:4 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "name_mode", `String "strict" ;
+          "only", `String "t2" ;
+          "interactions", `Bool true ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "cached only=t2 ok=true" true (get_bool "ok" r_only2) ;
+    check bool "cached only=t2 reused_prefix > 0" true
+      (get_int "reused_prefix" r_only2 > 0) ;
+
+    (* skip=t2 under strict admits t1, checks t2, fails on t3 *)
+    let (e_skip, r_skip) =
+      rpc_call p ~id:5 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "name_mode", `String "strict" ;
+          "skip", `String "t2" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "skip=t2 isError=false" false e_skip ;
+    check bool "skip=t2 fails on t3" false (get_bool "ok" r_skip) ;
+    let err_skip = Option.get (field "error" r_skip) in
+    check int "skip=t2 fails on line 13 (t3)" 13 (get_int "line" err_skip) ;
+
+    (* skip=7 (line number) admits t1, checks t2, fails on t3 *)
+    let (_, r_skip_line) =
+      rpc_call p ~id:6 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "name_mode", `String "strict" ;
+          "skip", `Int 7 ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "skip=7 fails on t3" false (get_bool "ok" r_skip_line) ;
+    check int "skip=7 fails on line 13" 13
+      (get_int "line" (Option.get (field "error" r_skip_line))) ;
+
+    (* only + skip mutually exclusive *)
+    let (e_both, r_both) =
+      rpc_call p ~id:7 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "only", `String "t2" ;
+          "skip", `String "t2" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "only+skip isError=true" true e_both ;
+    check bool "only+skip ok=false" false (get_bool "ok" r_both) ;
+
+    (* Missing theorem target *)
+    let (e_miss, r_miss) =
+      rpc_call p ~id:8 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "only", `String "no_such_thm" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "missing target isError=false (recoverable)" false e_miss ;
+    check bool "missing target ok=false" false (get_bool "ok" r_miss) ;
+    check string "missing target code" "theorem_not_found"
+      (get_string "code" (Option.get (field "error" r_miss))) ;
+
+    (* get_state and try_tactic with skip=t2 under strict *)
+    let (e_gs, r_gs) =
+      rpc_call p ~id:9 ~tool:"get_state"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "line", `Int 8 ;
+          "name_mode", `String "strict" ;
+          "skip", `String "t2" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "get_state skip=t2 isError=false" false e_gs ;
+    check bool "get_state skip=t2 ok=true" true (get_bool "ok" r_gs) ;
+    check bool "get_state skip=t2 in_proof" true (get_bool "in_proof" r_gs) ;
+
+    let (e_tt, r_tt) =
+      rpc_call p ~id:10 ~tool:"try_tactic"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "scoped.thm" ;
+          "contents", `String src ;
+          "line", `Int 8 ;
+          "tactic", `String "clear h2. search." ;
+          "name_mode", `String "strict" ;
+          "skip", `String "t2" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "try_tactic skip=t2 isError=false" false e_tt ;
+    check bool "try_tactic skip=t2 ok=true" true (get_bool "ok" r_tt) ;
+    check bool "try_tactic skip=t2 completes proof" true
+      (get_bool "completed_proof" r_tt))
+
 let () =
   run "abella_mcp" [
     "multi-session", [
@@ -1073,5 +1468,9 @@ let () =
         test_show_in_progress_and_not_found ;
       test_case "try_tactic structured warnings" `Quick
         test_try_tactic_warnings ;
+      test_case "get_state all_subgoals" `Quick test_all_subgoals ;
+      test_case "check_file interactions" `Quick test_check_file_interactions ;
+      test_case "scoped checking with only and skip" `Quick
+        test_scoped_only_and_skip ;
     ] ;
   ]

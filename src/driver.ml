@@ -1474,9 +1474,7 @@ and process_top1_body_skip () =
 and process_top1_body () =
   match !Setup.skip_to with
   | None -> process_top1_body_normal ()
-  | Some _ ->
-      if !Setup.mode = `interactive then process_top1_body_normal ()
-      else process_top1_body_skip ()
+  | Some _ -> process_top1_body_skip ()
 
 (* Interactive skip step: admits theorems and ignores proof-body
    commands while keeping [Setup.mode = `interactive]. *)

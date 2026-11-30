@@ -42,3 +42,14 @@
     (progn
       (run bash examples/modules/run.sh bin/abella.exe)
       (run make -k -j -B -f test/test.mk all)))))
+
+(rule
+  (alias compat-2083)
+  (deps
+    ../bin/abella.exe
+    ../bin/abella_dep.exe
+    compat-2083.sh)
+  (action
+    (run bash %{workspace_root}/test/compat-2083.sh
+      %{exe:../bin/abella.exe} %{exe:../bin/abella_dep.exe}
+      %{workspace_root})))

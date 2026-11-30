@@ -43,7 +43,26 @@ let prop_contents =
 let prop_line =
   "line", `Assoc [
     "type", `String "integer" ;
-    "description", `String "1-based line number in the file." ;
+    "description", `String
+      "1-based line number in the file. By default (position=\"after\"), \
+       commands starting on or before this line are executed (inclusive)." ;
+  ]
+
+let prop_position =
+  "position", `Assoc [
+    "type", `String "string" ;
+    "enum", `List [`String "after" ; `String "before"] ;
+    "description", `String
+      "Whether to inspect/probe \"after\" running commands starting on \
+       line (default, inclusive) or \"before\" line (exclusive)." ;
+  ]
+
+let prop_focus =
+  "focus", `Assoc [
+    "type", `String "boolean" ;
+    "description", `String
+      "When the proof state is unfocused (waiting for a bullet), \
+       speculatively focus the next expected subgoal." ;
   ]
 
 let prop_strict =
@@ -99,6 +118,19 @@ let tools_list_json : J.t =
         ~properties:[prop_session_id]
         ~required:["session_id"] ;
       tool_schema
+        ~name:"list_sessions"
+        ~description:
+          "List active Abella prover sessions, their metadata, and capacity."
+        ~properties:[]
+        ~required:[] ;
+      tool_schema
+        ~name:"close_all_sessions"
+        ~description:
+          "Close all active Abella prover sessions and terminate their worker \
+           processes."
+        ~properties:[]
+        ~required:[] ;
+      tool_schema
         ~name:"check_file"
         ~description:
           "Incrementally check an Abella .thm/.thmod file using prefix-undo \
@@ -115,11 +147,14 @@ let tools_list_json : J.t =
         ~name:"get_state"
         ~description:
           "Get the Abella proof state (hypotheses, variables, goals) at a \
-           given line."
+           given line (inclusive by default; use position=\"before\" for \
+           state before that line, and focus=true for unfocused branches)."
         ~properties:[
           prop_session_id ;
           prop_path ;
           prop_line ;
+          prop_position ;
+          prop_focus ;
           prop_contents ;
           prop_strict ;
           prop_name_mode ;
@@ -128,16 +163,25 @@ let tools_list_json : J.t =
       tool_schema
         ~name:"try_tactic"
         ~description:
-          "Speculatively run a tactic at a given line without modifying the \
-           file or cached state."
+          "Speculatively run one or more tactics/commands at a given line \
+           (inclusive by default; use position=\"before\" to probe before \
+           that line) without modifying the file or cached state. At an \
+           unfocused subgoal, pass focus=true or include the leading bullet \
+           in tactic. Warnings from the tactic include tactic_line and \
+           tactic_col. A command from the tactic that fails is reported with \
+           failed_command and its 0-based offset in the normalized tactic as \
+           failed_command_offset."
         ~properties:[
           prop_session_id ;
           prop_path ;
           prop_line ;
+          prop_position ;
+          prop_focus ;
           ("tactic", `Assoc [
              "type", `String "string" ;
              "description", `String
-               "Abella tactic or bullet to test (trailing '.' added if \
+               "Abella tactic, bullet, or multi-command sequence (e.g. \
+                \"- apply H. search.\") to test (trailing '.' added if \
                 omitted)." ;
            ]) ;
           prop_contents ;
@@ -225,7 +269,9 @@ let error_payload ?code ?(extra = []) message =
 let wrap_tool_result json =
   let is_error =
     match json with
-    | `Assoc fields -> List.assoc_opt "ok" fields = Some (`Bool false)
+    | `Assoc fields ->
+        List.assoc_opt "ok" fields = Some (`Bool false)
+        && List.assoc_opt "recoverable" fields <> Some (`Bool true)
     | _ -> false
   in
   `Assoc [
@@ -299,6 +345,54 @@ let handle_close_session mgr proto_out args =
             "session_id", `String id ;
           ]
 
+let session_info_json ~now (s : M.session) =
+  let base =
+    [
+      "session_id", `String s.id ;
+      "idle_seconds", `Float (max 0.0 (now -. s.last_active)) ;
+      "busy", `Bool (s.in_flight <> None) ;
+      "queued_requests", `Int (Queue.length s.pending) ;
+    ]
+  in
+  let base =
+    match s.label with
+    | Some l -> base @ ["label", `String l]
+    | None -> base
+  in
+  let base =
+    match s.cwd with
+    | Some d -> base @ ["cwd", `String d]
+    | None -> base
+  in
+  `Assoc base
+
+let handle_list_sessions mgr ~now =
+  let sessions = M.list_sessions mgr ~now in
+  `Assoc [
+    "ok", `Bool true ;
+    "active_sessions", `Int (List.length sessions) ;
+    "max_sessions", `Int (M.max_sessions mgr) ;
+    "ttl_seconds", `Int (int_of_float (M.session_ttl mgr)) ;
+    "sessions", `List (List.map (session_info_json ~now) sessions) ;
+  ]
+
+let handle_close_all_sessions mgr proto_out =
+  let closed = M.close_all_sessions mgr in
+  List.iter
+    (fun (_id, orphaned) ->
+      List.iter
+        (fun (r : M.pending_req) ->
+          let err = error_payload ~code:"session_closed" "Session closed" in
+          send_json proto_out (rpc_result r.rpc_id (wrap_tool_result err)))
+        orphaned)
+    closed ;
+  let ids = List.map (fun (id, _) -> `String id) closed in
+  `Assoc [
+    "ok", `Bool true ;
+    "closed_count", `Int (List.length closed) ;
+    "closed_sessions", `List ids ;
+  ]
+
 let fail_crashed_session mgr proto_out s =
   let failed = M.handle_worker_crash mgr s in
   List.iter
@@ -336,10 +430,12 @@ let handle_worker_call mgr proto_out ~now id name args =
 
 let instructions_text session_ttl =
   Printf.sprintf
-    "Call open_session once (optionally passing cwd) to obtain a session_id, \
-     pass that session_id to all proof tools (check_file, get_state, \
-     try_tactic, search_lemmas, show, reset), and call close_session when \
-     done. Sessions idle for %.0f seconds are automatically reaped."
+    "Call open_session once (optionally passing cwd) to obtain a \
+     session_id, pass that session_id to all proof tools (check_file, \
+     get_state, try_tactic, search_lemmas, show, reset), and call \
+     close_session when done. Use list_sessions or close_all_sessions to \
+     inspect or clean up active sessions. Sessions idle for %.0f seconds are \
+     automatically reaped."
     session_ttl
 
 let handle_stdin_line mgr proto_out line =
@@ -403,6 +499,12 @@ let handle_stdin_line mgr proto_out line =
                   send_json proto_out (rpc_result id (wrap_tool_result res))
                 else if name = "close_session" then
                   let res = handle_close_session mgr proto_out args in
+                  send_json proto_out (rpc_result id (wrap_tool_result res))
+                else if name = "list_sessions" then
+                  let res = handle_list_sessions mgr ~now in
+                  send_json proto_out (rpc_result id (wrap_tool_result res))
+                else if name = "close_all_sessions" then
+                  let res = handle_close_all_sessions mgr proto_out in
                   send_json proto_out (rpc_result id (wrap_tool_result res))
                 else if is_worker_tool name then
                   handle_worker_call mgr proto_out ~now id name args

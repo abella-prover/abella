@@ -492,7 +492,60 @@ let test_cwd_isolation () =
         check bool "s2 sees t_two" false es2 ;
         check string "s2 show name" "t_two" (get_string "name" rs2)))
 
-(* 8. Clean coordinator shutdown *)
+let sample_strict_thm =
+  "Kind s_i type.\n\
+   Type s_p s_i -> prop.\n\
+   Theorem s_t : forall (x y : s_i), s_p x -> s_p y -> s_p x.\n\
+   intros.\n\
+   clear H2.\n\
+   search.\n"
+
+(* 8. Per-call name_mode *)
+let test_name_mode_per_call () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    let check_with id name_mode =
+      let fields =
+        [
+          "session_id", `String sid ;
+          "path", `String "name_mode.thm" ;
+          "contents", `String sample_strict_thm ;
+        ]
+        @ (match name_mode with
+           | Some m -> ["name_mode", `String m]
+           | None -> [])
+      in
+      rpc_call p ~id ~tool:"check_file" ~args:(`Assoc fields)
+      |> unwrap_tool_result
+    in
+    let (e1, r1) = check_with 2 None in
+    check bool "default name_mode isError=false" false e1 ;
+    check bool "default name_mode ok=true" true (get_bool "ok" r1) ;
+
+    let (e2, r2) = check_with 3 (Some "strict") in
+    check bool "strict name_mode isError=false" false e2 ;
+    check bool "strict name_mode ok=false" false (get_bool "ok" r2) ;
+    check bool "strict name_mode is recoverable" true
+      (get_bool "recoverable" r2) ;
+    let msg = get_string "message" (Option.get (field "error" r2)) in
+    check bool "strict error mentions system-generated" true
+      (contains_sub ~needle:"system-generated" msg) ;
+
+    let (e3, _) = check_with 4 (Some "relaxed") in
+    check bool "relaxed override wins" false e3 ;
+
+    let (e4, r4) = check_with 5 (Some "bogus") in
+    check bool "invalid name_mode isError=true" true e4 ;
+    check bool "invalid name_mode not recoverable" false
+      (match field "recoverable" r4 with
+       | Some (`Bool true) -> true
+       | _ -> false) ;
+    let msg4 = get_string "message" (Option.get (field "error" r4)) in
+    check bool "invalid name_mode message" true
+      (contains_sub ~needle:"Invalid name_mode" msg4))
+
+(* 9. Clean coordinator shutdown *)
 let test_clean_shutdown () =
   let p = spawn_coordinator () in
   let (e1, _) = open_session p ~id:1 () in
@@ -510,6 +563,491 @@ let test_clean_shutdown () =
   let st = wait () in
   check bool "coordinator exited cleanly" true (st = Unix.WEXITED 0)
 
+(* 10. Warnings with locations and prefix cache reuse *)
+let test_warnings_and_locations () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    let check_once id =
+      rpc_call p ~id ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "warn_test.thm" ;
+          "contents", `String sample_strict_thm ;
+          "name_mode", `String "warn" ;
+        ])
+      |> unwrap_tool_result
+    in
+    let (e1, r1) = check_once 2 in
+    check bool "warn check isError=false" false e1 ;
+    check bool "warn check ok=true" true (get_bool "ok" r1) ;
+    let warnings1 =
+      match field "warnings" r1 with
+      | Some (`List ws) -> ws
+      | _ -> fail "expected warnings list"
+    in
+    check bool "has warnings" true (List.length warnings1 > 0) ;
+    let first_w = List.hd warnings1 in
+    check int "warning line" 5 (get_int "line" first_w) ;
+    check bool "warning col > 0" true (get_int "col" first_w > 0) ;
+    check string "warning command" "clear H2." (get_string "command" first_w) ;
+    check bool "warning message mentions system-generated" true
+      (contains_sub ~needle:"system-generated" (get_string "message" first_w)) ;
+
+    (* Re-check with reused prefix > 0 must preserve warnings *)
+    let (e2, r2) = check_once 3 in
+    check bool "re-check isError=false" false e2 ;
+    check bool "re-check ok=true" true (get_bool "ok" r2) ;
+    check bool "reused_prefix > 0" true (get_int "reused_prefix" r2 > 0) ;
+    let warnings2 =
+      match field "warnings" r2 with
+      | Some (`List ws) -> ws
+      | _ -> fail "expected warnings list on re-check"
+    in
+    check int "warnings preserved across prefix reuse"
+      (List.length warnings1) (List.length warnings2))
+
+(* 11. position: before vs after *)
+let sample_pos_thm =
+  "Theorem pos_t : true /\\ true.\n\
+   split.\n\
+   - search.\n\
+   - search.\n"
+
+let test_position_before_after () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    let (_, r_after) =
+      rpc_call p ~id:2 ~tool:"get_state"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "pos.thm" ;
+          "contents", `String sample_pos_thm ;
+          "line", `Int 2 ;
+        ])
+      |> unwrap_tool_result
+    in
+    let st_after = Option.get (field "state" r_after) in
+    check string "after split goal is true" "true" (get_string "goal" st_after) ;
+    check int "after split more=1" 1 (get_int "more" st_after) ;
+
+    let (_, r_before) =
+      rpc_call p ~id:3 ~tool:"get_state"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "pos.thm" ;
+          "contents", `String sample_pos_thm ;
+          "line", `Int 2 ;
+          "position", `String "before" ;
+        ])
+      |> unwrap_tool_result
+    in
+    let st_before = Option.get (field "state" r_before) in
+    check string "before split goal is true /\\ true" "true /\\ true"
+      (get_string "goal" st_before) ;
+    check int "before split more=0" 0 (get_int "more" st_before) ;
+
+    let (et, rt) =
+      rpc_call p ~id:4 ~tool:"try_tactic"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "pos.thm" ;
+          "contents", `String sample_pos_thm ;
+          "line", `Int 2 ;
+          "position", `String "before" ;
+          "tactic", `String "search" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "try_tactic before line 2 isError=false" false et ;
+    check bool "try_tactic before line 2 ok=true" true (get_bool "ok" rt) ;
+    check bool "try_tactic completed proof" true
+      (get_bool "completed_proof" rt))
+
+(* 12. Unfocused bullet lines and focus: true *)
+let sample_branch_thm =
+  "Theorem branch2 : true /\\ (true -> true).\n\
+   split.\n\
+   - search.\n\
+   - intros. search.\n"
+
+let test_unfocused_and_focus () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    (* Line 3 is `- search.` which finishes subgoal 1 and leaves proof unfocused *)
+    let (e1, r1) =
+      rpc_call p ~id:2 ~tool:"get_state"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "branch.thm" ;
+          "contents", `String sample_branch_thm ;
+          "line", `Int 3 ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "unfocused get_state isError=false" false e1 ;
+    check bool "unfocused get_state ok=true" true (get_bool "ok" r1) ;
+    check string "next_bullet is -" "-" (get_string "next_bullet" r1) ;
+    let next_sg = Option.get (field "next_subgoal" r1) in
+    check string "next_subgoal goal" "true -> true" (get_string "goal" next_sg) ;
+
+    (* Line 4 with position: before and focus: true focuses the second branch *)
+    let (e2, r2) =
+      rpc_call p ~id:3 ~tool:"get_state"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "branch.thm" ;
+          "contents", `String sample_branch_thm ;
+          "line", `Int 4 ;
+          "position", `String "before" ;
+          "focus", `Bool true ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "focused get_state ok" false e2 ;
+    check string "focused_bullet is -" "-" (get_string "focused_bullet" r2) ;
+    let st2 = Option.get (field "state" r2) in
+    check string "focused state goal" "true -> true" (get_string "goal" st2) ;
+
+    (* try_tactic with focus: true runs inside the branch *)
+    let (e3, r3) =
+      rpc_call p ~id:4 ~tool:"try_tactic"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "branch.thm" ;
+          "contents", `String sample_branch_thm ;
+          "line", `Int 4 ;
+          "position", `String "before" ;
+          "focus", `Bool true ;
+          "tactic", `String "intros H1. search." ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "try_tactic focus isError=false" false e3 ;
+    check bool "try_tactic focus ok=true" true (get_bool "ok" r3) ;
+    check bool "try_tactic focus completed_proof" true
+      (get_bool "completed_proof" r3))
+
+(* 13. Cache switching without reset & name_mode: null *)
+let test_cache_switching () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    (* name_mode: null is treated as omitted, so it defaults to relaxed *)
+    let (e_null, r_null) =
+      rpc_call p ~id:2 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "sw.thm" ;
+          "contents", `String sample_strict_thm ;
+          "name_mode", `Null ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "null name_mode isError=false" false e_null ;
+    check bool "null name_mode defaults relaxed" true (get_bool "ok" r_null) ;
+
+    (* Switch to warn without reset *)
+    let (_, r_warn) =
+      rpc_call p ~id:3 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "sw.thm" ;
+          "contents", `String sample_strict_thm ;
+          "name_mode", `String "warn" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "warn succeeds without reset" true (get_bool "ok" r_warn) ;
+    check bool "warn has warnings" true
+      (match field "warnings" r_warn with Some (`List (_ :: _)) -> true | _ -> false) ;
+
+    (* Switch back to strict without reset *)
+    let (_, r_strict) =
+      rpc_call p ~id:4 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "sw.thm" ;
+          "contents", `String sample_strict_thm ;
+          "name_mode", `String "strict" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "strict fails without reset" false (get_bool "ok" r_strict) ;
+
+    (* Switch to relaxed without reset *)
+    let (_, r_rel) =
+      rpc_call p ~id:5 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "sw.thm" ;
+          "contents", `String sample_strict_thm ;
+          "name_mode", `String "relaxed" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "relaxed succeeds without reset" true (get_bool "ok" r_rel) ;
+
+    (* Switch to a different file without reset *)
+    let (_, r_other) =
+      rpc_call p ~id:6 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "other.thm" ;
+          "contents", `String sample_thm_a ;
+          "name_mode", `String "relaxed" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "other file succeeds without reset" true (get_bool "ok" r_other))
+
+(* 14. list_sessions and close_all_sessions *)
+let test_list_and_close_all_sessions () =
+  with_coordinator (fun p ->
+    let (_, o1) = open_session p ~id:1 ~label:"alpha" () in
+    let (_, o2) = open_session p ~id:2 ~label:"beta" () in
+    let s1 = get_string "session_id" o1 in
+    let s2 = get_string "session_id" o2 in
+    let (el, rl) =
+      rpc_call p ~id:3 ~tool:"list_sessions" ~args:(`Assoc [])
+      |> unwrap_tool_result
+    in
+    check bool "list_sessions isError=false" false el ;
+    check bool "list_sessions ok=true" true (get_bool "ok" rl) ;
+    check int "active_sessions=2" 2 (get_int "active_sessions" rl) ;
+    let sessions =
+      match field "sessions" rl with
+      | Some (`List ss) -> ss
+      | _ -> fail "expected sessions list"
+    in
+    check int "two sessions listed" 2 (List.length sessions) ;
+    let ids = List.map (get_string "session_id") sessions in
+    check bool "contains s1" true (List.mem s1 ids) ;
+    check bool "contains s2" true (List.mem s2 ids) ;
+
+    let (eca, rca) =
+      rpc_call p ~id:4 ~tool:"close_all_sessions" ~args:(`Assoc [])
+      |> unwrap_tool_result
+    in
+    check bool "close_all_sessions isError=false" false eca ;
+    check bool "close_all_sessions ok=true" true (get_bool "ok" rca) ;
+    check int "closed_count=2" 2 (get_int "closed_count" rca) ;
+
+    let (er, rr) =
+      rpc_call p ~id:5 ~tool:"reset" ~args:(`Assoc ["session_id", `String s1])
+      |> unwrap_tool_result
+    in
+    check bool "s1 gone after close_all" true er ;
+    check string "session_not_found after close_all" "session_not_found"
+      (get_string "code" (Option.get (field "error" rr))))
+
+(* 15. Multi-command try_tactic and <tactic> parse location *)
+let test_multi_command_try_tactic () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    let probe id tactic =
+      rpc_call p ~id ~tool:"try_tactic"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "multi_probe.thm" ;
+          "contents", `String sample_pos_thm ;
+          "line", `Int 1 ;
+          "tactic", `String tactic ;
+        ])
+      |> unwrap_tool_result
+    in
+    (* split. bogus. *)
+    let (e1, r1) = probe 2 "split. bogus." in
+    check bool "bogus isError=false" false e1 ;
+    check bool "bogus ok=false" false (get_bool "ok" r1) ;
+    check string "bogus failed_command" "bogus."
+      (get_string "failed_command" r1) ;
+    check int "bogus failed_command_offset=7" 7
+      (get_int "failed_command_offset" r1) ;
+    let err1 = get_string "error" r1 in
+    check bool "error uses <tactic>" true (contains_sub ~needle:"<tactic>" err1) ;
+    check bool "error uses command-relative char 6" true
+      (contains_sub ~needle:"character 6" err1) ;
+    check bool "error does not use multi_probe.thm" false
+      (contains_sub ~needle:"multi_probe.thm" err1) ;
+    check bool "bogus failure includes state" true
+      (match field "state" r1 with Some (`Assoc _) -> true | _ -> false) ;
+    check bool "bogus failure includes display" true
+      (String.length (get_string "display" r1) > 0) ;
+    check bool "bogus failure is recoverable" true
+      (get_bool "recoverable" r1) ;
+
+    (* split. case H99. *)
+    let (e2, r2) = probe 3 "split. case H99." in
+    check bool "case H99 isError=false" false e2 ;
+    check bool "case H99 ok=false" false (get_bool "ok" r2) ;
+    check int "case H99 commands_run=1" 1 (get_int "commands_run" r2) ;
+    check string "case H99 failed_command" "case H99."
+      (get_string "failed_command" r2) ;
+    check bool "case H99 failure includes state" true
+      (match field "state" r2 with Some (`Assoc _) -> true | _ -> false) ;
+
+    (* split. search. *)
+    let (e3, r3) = probe 4 "split. search." in
+    check bool "split. search. isError=false" false e3 ;
+    check bool "split. search. ok=true" true (get_bool "ok" r3) ;
+    check int "split. search. commands_run=2" 2 (get_int "commands_run" r3) ;
+    check bool "split. search. not completed" false
+      (get_bool "completed_proof" r3) ;
+
+    (* split. search. search. *)
+    let (e4, r4) = probe 5 "split. search. search." in
+    check bool "split. search. search. isError=false" false e4 ;
+    check bool "split. search. search. ok=true" true (get_bool "ok" r4) ;
+    check int "split. search. search. commands_run=3" 3
+      (get_int "commands_run" r4) ;
+    check bool "split. search. search. completed" true
+      (get_bool "completed_proof" r4) ;
+
+    (* Empty tactic still returns the full failure shape *)
+    let (e5, r5) = probe 6 "   " in
+    check bool "empty tactic isError=false" false e5 ;
+    check bool "empty tactic recoverable" true (get_bool "recoverable" r5) ;
+    check bool "empty tactic has state" true
+      (match field "state" r5 with Some _ -> true | _ -> false) ;
+    check bool "empty tactic has display" true
+      (String.length (get_string "display" r5) > 0) ;
+    check bool "empty tactic has warnings" true
+      (match field "warnings" r5 with Some (`List _) -> true | _ -> false) ;
+
+    (* Scan errors use the same failure shape *)
+    let (e6, r6) = probe 7 "split. /*" in
+    check bool "scan error isError=false" false e6 ;
+    check bool "scan error recoverable" true (get_bool "recoverable" r6) ;
+    check bool "scan error has state" true
+      (match field "state" r6 with Some _ -> true | _ -> false) ;
+    check bool "scan error message" true
+      (contains_sub ~needle:"Unclosed comment" (get_string "error" r6)))
+
+(* 16. show in-progress vs not_found *)
+let test_show_in_progress_and_not_found () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    (* Line 2 is mid-proof of pos_t *)
+    let (e1, r1) =
+      rpc_call p ~id:2 ~tool:"show"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "show_prog.thm" ;
+          "contents", `String sample_pos_thm ;
+          "line", `Int 2 ;
+          "name", `String "pos_t" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "show in-progress isError=false" false e1 ;
+    check bool "show in-progress ok=false" false (get_bool "ok" r1) ;
+    check bool "show in-progress is recoverable" true
+      (get_bool "recoverable" r1) ;
+    check bool "in_progress=true" true (get_bool "in_progress" r1) ;
+    let err1 = Option.get (field "error" r1) in
+    check string "theorem_in_progress code" "theorem_in_progress"
+      (get_string "code" err1) ;
+    check bool "message mentions still in progress" true
+      (contains_sub ~needle:"still in progress" (get_string "message" err1)) ;
+
+    (* Unknown theorem *)
+    let (e2, r2) =
+      rpc_call p ~id:3 ~tool:"show"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "show_prog.thm" ;
+          "contents", `String sample_pos_thm ;
+          "line", `Int 4 ;
+          "name", `String "no_such_thm" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "show not_found isError=false" false e2 ;
+    check bool "show not_found ok=false" false (get_bool "ok" r2) ;
+    check bool "show not_found is recoverable" true
+      (get_bool "recoverable" r2) ;
+    let err2 = Option.get (field "error" r2) in
+    check string "not_found code" "not_found" (get_string "code" err2))
+
+(* 17. try_tactic structured warnings *)
+let test_try_tactic_warnings () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    let (e, r) =
+      rpc_call p ~id:2 ~tool:"try_tactic"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "warn_probe.thm" ;
+          "contents", `String sample_strict_thm ;
+          "line", `Int 5 ;
+          "position", `String "before" ;
+          "tactic", `String "clear H2. search." ;
+          "name_mode", `String "warn" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "try_tactic warn isError=false" false e ;
+    check bool "try_tactic warn ok=true" true (get_bool "ok" r) ;
+    let warnings =
+      match field "warnings" r with
+      | Some (`List ws) -> ws
+      | _ -> fail "expected structured warnings in try_tactic"
+    in
+    check bool "try_tactic has warnings" true (List.length warnings > 0) ;
+    let w0 = List.hd warnings in
+    check int "warning line=5" 5 (get_int "line" w0) ;
+    check int "warning tactic_line=1" 1 (get_int "tactic_line" w0) ;
+    check int "warning tactic_col=1" 1 (get_int "tactic_col" w0) ;
+    check string "warning command" "clear H2." (get_string "command" w0) ;
+    check bool "warning mentions system-generated" true
+      (contains_sub ~needle:"system-generated" (get_string "message" w0)) ;
+
+    let two_names =
+      "Kind s_i type.\n\
+       Type s_p s_i -> prop.\n\
+       Theorem s_u : forall (x y z : s_i), \
+       s_p x -> s_p y -> s_p z -> s_p x.\n\
+       intros.\n\
+       search.\n"
+    in
+    let (e2, r2) =
+      rpc_call p ~id:3 ~tool:"try_tactic"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "warn_probe2.thm" ;
+          "contents", `String two_names ;
+          "line", `Int 4 ;
+          "tactic", `String "clear H2.\nclear H3." ;
+          "name_mode", `String "warn" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "multi-line warnings isError=false" false e2 ;
+    check bool "multi-line warnings ok=true" true (get_bool "ok" r2) ;
+    let warnings2 =
+      match field "warnings" r2 with
+      | Some (`List ws) -> ws
+      | _ -> fail "expected warnings for a multi-line tactic"
+    in
+    begin match warnings2 with
+    | [w1 ; w2] ->
+        check int "first warning line=4" 4 (get_int "line" w1) ;
+        check int "first warning tactic_line=1" 1
+          (get_int "tactic_line" w1) ;
+        check int "second warning line=5" 5 (get_int "line" w2) ;
+        check int "second warning tactic_line=2" 2
+          (get_int "tactic_line" w2) ;
+        check string "second warning command" "clear H3."
+          (get_string "command" w2)
+    | _ -> fail "expected exactly two warnings"
+    end)
+
 let () =
   run "abella_mcp" [
     "multi-session", [
@@ -522,6 +1060,18 @@ let () =
       test_case "worker crash containment" `Quick
         test_worker_crash_containment ;
       test_case "per-session cwd isolation" `Quick test_cwd_isolation ;
+      test_case "per-call name_mode" `Quick test_name_mode_per_call ;
       test_case "clean coordinator shutdown" `Quick test_clean_shutdown ;
+      test_case "warnings and locations" `Quick test_warnings_and_locations ;
+      test_case "position before vs after" `Quick test_position_before_after ;
+      test_case "unfocused and focus" `Quick test_unfocused_and_focus ;
+      test_case "cache switching without reset" `Quick test_cache_switching ;
+      test_case "list and close_all sessions" `Quick
+        test_list_and_close_all_sessions ;
+      test_case "multi-command try_tactic" `Quick test_multi_command_try_tactic ;
+      test_case "show in-progress and not_found" `Quick
+        test_show_in_progress_and_not_found ;
+      test_case "try_tactic structured warnings" `Quick
+        test_try_tactic_warnings ;
     ] ;
   ]

@@ -15,7 +15,7 @@ abella_mcp [--max-sessions INT] [--session-ttl SECONDS]
 Multiple agents or subagents sharing one `abella_mcp` server each
 negotiate a `session_id` via `open_session`. Each session runs in an
 isolated `abella_mcp --worker` subprocess with its own incremental
-proof cache, up to `--max-sessions` concurrent sessions (default `10`).
+proof cache, up to `--max-sessions` concurrent sessions (default `32`).
 Idle sessions are automatically reaped after `--session-ttl` seconds
 (default `600`, i.e. 10 minutes).
 
@@ -49,9 +49,11 @@ command -v abella_mcp
 | ---- | ------- |
 | `open_session` | Negotiate a new isolated session (`session_id`), optionally with `cwd` and `label`. |
 | `close_session` | Close a session and terminate its worker subprocess. |
-| `check_file` | Check a `.thm`/`.thmod` file incrementally. |
-| `get_state` | Get hypotheses, variables, and goals at a 1-based line. |
-| `try_tactic` | Probe one tactic at a line; cached state is unchanged. |
+| `list_sessions` | List active sessions, their metadata, and capacity. |
+| `close_all_sessions` | Close all active sessions and terminate their worker subprocesses. |
+| `check_file` | Check a `.thm`/`.thmod` file incrementally (returning structured `warnings` in `warn` mode). |
+| `get_state` | Get hypotheses, variables, and goals at a 1-based line (supports `position: "after"\|"before"` and `focus: true`). |
+| `try_tactic` | Probe one or more tactics/bullets at a line; cached state is unchanged (supports `position`, `focus`, and structured `warnings`). |
 | `search_lemmas` | Substring search over in-scope lemma names and statements. |
 | `show` | Show a theorem, sealed type, or inductive definition. |
 | `reset` | Clear the incremental session cache. |
@@ -59,10 +61,32 @@ command -v abella_mcp
 Proof tools (`check_file`, `get_state`, `try_tactic`, `search_lemmas`,
 `show`, `reset`) require `session_id` (from `open_session`). Other
 common arguments are `path`, `line`, `tactic`, `query`, `name`, and
-optional `contents`, `strict`, and `name_mode`. Pass `cwd` to
-`open_session` when a subagent works in a separate directory or worktree
-with relative `path`s; otherwise file paths are resolved against the
-server's working directory (or as absolute paths).
+optional `contents`, `strict`, `name_mode`, `position` (`"after"` by
+default, or `"before"`), and `focus` (`true` to focus the next
+expected subgoal when unfocused). `name_mode` (`relaxed` by default, or
+`warn`/`strict`) is per call and is the equivalent of `abella
+--warn-names` / `--strict-names`. At an unfocused subgoal, `try_tactic`
+requires either `focus: true` or the leading bullet in `tactic` (for
+example `"- case H1."`). Pass `cwd` to `open_session` when a subagent
+works in a separate directory or worktree with relative `path`s;
+otherwise file paths are resolved against the server's working
+directory (or as absolute paths).
+
+`check_file`, `get_state`, and `try_tactic` return a `warnings` array;
+each entry has `line`, `col`, `command`, and `message`. Warnings
+produced by `try_tactic` are located in the probed tactic rather than
+in the file, so their `col` is tactic-relative and they also include
+`tactic_line` and `tactic_col`; their `line` is the conceptual file
+line `probe line + tactic_line - 1`. When a command in a `try_tactic`
+sequence fails, the result includes `failed_command` and
+`failed_command_offset`, the 0-based byte offset of that command in
+the normalized `tactic` string.
+
+Failures caused by the checked file or a probed tactic, and `show`
+lookups of an unknown or in-progress name, are recoverable: the
+payload has `"ok": false` and `"recoverable": true`, and the MCP
+result reports `isError: false`. Argument, session, and worker
+failures are tool errors (`isError: true`).
 
 ## Codex
 

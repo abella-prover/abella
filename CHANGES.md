@@ -112,11 +112,32 @@ Changes in 2.1.0-dev from 2.0.8
   artifacts, though recursive imports still compile normally.
 * Added the `abella_mcp` multi-session stdio MCP (Model Context
   Protocol) server with `open_session` (supporting optional `cwd` and
-  `label`), `close_session`, `check_file`, `get_state`, `try_tactic`,
+  `label`), `close_session`, `list_sessions`,
+  `close_all_sessions`, `check_file`, `get_state`, `try_tactic`,
   `search_lemmas`, `show`, and `reset` tools. Each session runs in an
   isolated `abella_mcp --worker` subprocess with its own prefix-undo
-  cache, bounded concurrency (`--max-sessions`, default 10), and
+  cache, bounded concurrency (`--max-sessions`, default 32), and
   automatic idle reaping (`--session-ttl`, default 600s).
+* The `abella_mcp` proof tools provide structured diagnostics.
+  `check_file`, `get_state`, and `try_tactic` return the `warnings`
+  emitted by the executed commands, each with its `line`, `col`,
+  `command`, and `message`; warnings from `try_tactic` also report
+  their `tactic_line` and `tactic_col` within the probed tactic.
+  `get_state` and `try_tactic` accept
+  `position` (`"after"` by default, or `"before"`) to inspect the
+  state before or after a line, and `focus` to enter the next
+  unfocused subgoal; at an unfocused subgoal these tools also report
+  the expected `next_bullet` and the pending `next_subgoal`.
+  `try_tactic` runs multi-command tactic sequences and reports
+  `commands_run` and the failing `failed_command`, while `show`
+  distinguishes a theorem that is still in progress
+  (`theorem_in_progress`) from an unknown name (`not_found`).
+* Proof and tactic failures from `abella_mcp` are now reported as
+  recoverable results rather than tool errors: the payload has
+  `"ok": false` and `"recoverable": true` with the failing `line`,
+  command, message, and proof state, while the tool result sets
+  `isError` to false. Session, argument, and worker failures still
+  set `isError` to true.
 
 ### Changes
 
@@ -135,6 +156,9 @@ Changes in 2.1.0-dev from 2.0.8
 * `abella_doc` now accepts `--verbosity` and forwards it to the Abella
   runs, so diagnostic messages can appear in the generated HTML.
   `--verbose` now sets verbosity to at least 2.
+* The `abella_mcp` `show` tool reports an unknown name (`not_found`)
+  or a theorem that is still being proved (`theorem_in_progress`) as a
+  recoverable result with `isError` false, instead of as a tool error.
 
 ### Bugfixes
 

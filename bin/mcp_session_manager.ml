@@ -427,3 +427,26 @@ let shutdown_all t =
   Hashtbl.clear t.sessions ;
   List.iter close_fds all ;
   List.iter (fun s -> ignore (terminate_worker_pid s.pid)) all
+
+let list_sessions t ~now =
+  ignore (reap_stale t ~now) ;
+  let all =
+    Hashtbl.fold (fun _ s acc -> s :: acc) t.sessions []
+  in
+  List.sort (fun a b -> String.compare a.id b.id) all
+
+let close_all_sessions t =
+  let all =
+    Hashtbl.fold (fun _ s acc -> s :: acc) t.sessions []
+  in
+  Hashtbl.clear t.sessions ;
+  let results =
+    List.map
+      (fun s ->
+        let orphaned = collect_orphaned s in
+        close_fds s ;
+        (s.id, orphaned))
+      all
+  in
+  List.iter (fun s -> ignore (terminate_worker_pid s.pid)) all ;
+  List.sort (fun (a, _) (b, _) -> String.compare a b) results

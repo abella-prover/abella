@@ -66,14 +66,18 @@ val init :
   unit ->
   outcome
 
-val process : ?start:start_pos -> string -> outcome
-val process_skip : ?start:start_pos -> string -> outcome
+val process : ?filename:string -> ?start:start_pos -> string -> outcome
+val process_skip : ?filename:string -> ?start:start_pos -> string -> outcome
 val back : int -> outcome
-val try_command : ?start:start_pos -> string -> outcome
+val speculative : (unit -> 'a) -> 'a
+val try_command : ?filename:string -> ?start:start_pos -> string -> outcome
 
 val current_state : unit -> Json.t option
 val current_display : ?margin:int -> unit -> string
 val in_proof : unit -> bool
+val current_theorem : unit -> string option
+val next_bullet : unit -> string option
+val next_unfocused_subgoal : unit -> (string * Json.t * string) option
 
 val scan_commands : ?filename:string -> string -> scan_result
 val split_commands : ?filename:string -> string -> command_chunk list

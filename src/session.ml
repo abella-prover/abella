@@ -108,18 +108,23 @@ let init
     { ok = false ;
       messages = [system_message ~severity:"error" (Printexc.to_string e)] }
 
-let process_with fn ?start command =
+let process_with fn ?filename ?start command =
   try
+    let pos_fname =
+      match filename with
+      | Some f -> f
+      | None -> !Driver.Setup.input
+    in
     let lb = Lexing.from_string command in
     begin match start with
     | None ->
         lb.Lexing.lex_curr_p <- {
           lb.Lexing.lex_curr_p with
-          Lexing.pos_fname = !Driver.Setup.input ;
+          Lexing.pos_fname ;
         }
     | Some { offset ; line ; bol } ->
         lb.Lexing.lex_curr_p <- {
-          Lexing.pos_fname = !Driver.Setup.input ;
+          Lexing.pos_fname ;
           pos_lnum = line ;
           pos_bol = bol ;
           pos_cnum = offset ;
@@ -149,8 +154,11 @@ let process_with fn ?start command =
     { ok = false ;
       messages = messages @ [system_message ~severity:"error" (sorry e)] }
 
-let process ?start command = process_with Driver.process1 ?start command
-let process_skip ?start command = process_with Driver.process1_skip ?start command
+let process ?filename ?start command =
+  process_with Driver.process1 ?filename ?start command
+
+let process_skip ?filename ?start command =
+  process_with Driver.process1_skip ?filename ?start command
 
 let back count =
   if count <= 0 then { ok = true ; messages = [] }
@@ -163,7 +171,7 @@ let back count =
       { ok = false ;
         messages = messages @ [system_message ~severity:"error" (sorry e)] }
 
-let try_command ?start command =
+let speculative f =
   let snap = State.snapshot () in
   let undo = State.Undo.is_enabled () in
   Fun.protect
@@ -172,12 +180,20 @@ let try_command ?start command =
       State.Undo.set_enabled undo)
     (fun () ->
       State.Undo.set_enabled false ;
-      process ?start command)
+      f ())
+
+let try_command ?filename ?start command =
+  speculative (fun () -> process ?filename ?start command)
 
 let in_proof () =
   match !Driver.processing_state with
   | Driver.Process_top -> false
   | Driver.Process_proof _ -> true
+
+let current_theorem () =
+  match !Driver.processing_state with
+  | Driver.Process_top -> None
+  | Driver.Process_proof proc -> Some proc.thm
 
 let current_state () =
   if not (in_proof ()) then None
@@ -189,6 +205,23 @@ let current_state () =
 let current_display ?margin () =
   if not (in_proof ()) then "\nNo proof in progress.\n\n"
   else Driver.get_display ?margin ()
+
+let next_bullet () =
+  if not (in_proof ()) then None
+  else
+    match !Driver.istate with
+    | None -> None
+    | Some st -> Prover.next_bullet st
+
+let next_unfocused_subgoal () =
+  match next_bullet () with
+  | None -> None
+  | Some b ->
+      speculative (fun () ->
+        let out = process ~filename:"<focus>" b in
+        if out.ok then
+          Option.map (fun st -> (b, st, current_display ())) (current_state ())
+        else None)
 
 type hspec_state =
   | HInit

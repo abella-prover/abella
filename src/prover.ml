@@ -3110,6 +3110,11 @@ let remaining st =
     (fun acc f -> acc + List.length f.siblings)
     0 st.bullets
 
+let next_bullet st =
+  match st.focused, st.bullets with
+  | None, { bullet ; siblings = _ :: _ } :: _ -> Some bullet
+  | _ -> None
+
 let format_unfocused st =
   match st.bullets with
   | [] ->

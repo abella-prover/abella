@@ -12,12 +12,26 @@ module J = Yojson.Safe
 
 (* Incremental session cache *)
 
+type warning_item = {
+  line : int ;
+  col : int ;
+  command : string ;
+  message : string ;
+  tactic_line : int option ;
+  tactic_col : int option ;
+}
+
+type executed_cmd = {
+  chunk : Session.command_chunk ;
+  warnings : warning_item list ;
+}
+
 type cache = {
   mutable initialized : bool ;
   mutable path : string ;
   mutable strict : bool ;
   mutable name_mode : Session.name_mode ;
-  mutable executed : Session.command_chunk list ;
+  mutable executed : executed_cmd list ;
 }
 
 let cache : cache = {
@@ -48,14 +62,14 @@ let is_undo_or_reset (c : Session.command_chunk) =
   s = "#back" || s = "#reset" || s = "undo."
 
 let common_prefix_len
-    (a : Session.command_chunk list)
+    (a : executed_cmd list)
     (b : Session.command_chunk list) =
   let rec loop n xs ys =
     match xs, ys with
     | x :: xs', y :: ys'
-      when x.Session.text = y.Session.text
-           && x.Session.start = y.Session.start
-           && not (is_undo_or_reset x) ->
+      when x.chunk.Session.text = y.Session.text
+           && x.chunk.Session.start = y.Session.start
+           && not (is_undo_or_reset x.chunk) ->
         loop (n + 1) xs' ys'
     | _ -> n
   in
@@ -101,16 +115,68 @@ let extract_messages_text (msgs : Json.t list) =
       | _ -> None)
     msgs
 
-let sync_to ~path ~contents ~strict ~name_mode ?until_line () =
+let extract_warnings ?probe_line (c : Session.command_chunk)
+    (msgs : Json.t list) =
+  let chunk_line = c.Session.start.line in
+  let chunk_col = c.Session.start.offset - c.Session.start.bol + 1 in
+  let (line, tactic_line, tactic_col) =
+    match probe_line with
+    | None -> (chunk_line, None, None)
+    | Some base -> (base + chunk_line - 1, Some chunk_line, Some chunk_col)
+  in
+  let command = String.trim c.Session.text in
+  List.filter_map
+    (function
+      | `Assoc fields -> begin
+          match List.assoc_opt "type" fields,
+                List.assoc_opt "message" fields with
+          | Some (`String "system_message"), Some (`String m) ->
+              let trimmed = String.trim m in
+              if String.starts_with ~prefix:"Warning:" trimmed then
+                Some {
+                  line ; col = chunk_col ; command ; message = trimmed ;
+                  tactic_line ; tactic_col ;
+                }
+              else None
+          | _ -> None
+        end
+      | _ -> None)
+    msgs
+
+let warning_to_json (w : warning_item) : J.t =
+  let base = [
+    "line", `Int w.line ;
+    "col", `Int w.col ;
+    "command", `String w.command ;
+    "message", `String w.message ;
+  ] in
+  let tactic_origin =
+    match w.tactic_line, w.tactic_col with
+    | Some tactic_line, Some tactic_col ->
+        ["tactic_line", `Int tactic_line ; "tactic_col", `Int tactic_col]
+    | _ -> []
+  in
+  `Assoc (base @ tactic_origin)
+
+let cached_warnings () =
+  List.concat_map (fun e -> e.warnings) cache.executed
+
+let sync_to ~path ~contents ~strict ~name_mode ?until_line
+    ?(position = `after) () =
   let all_cmds = Session.split_commands ~filename:path contents in
   let target_cmds =
     match until_line with
     | None -> all_cmds
     | Some line ->
+        let stop (c : Session.command_chunk) =
+          match position with
+          | `after -> c.start.line > line
+          | `before -> c.start.line >= line
+        in
         let rec prefix acc = function
           | [] -> List.rev acc
           | (c : Session.command_chunk) :: rest ->
-              if c.start.line > line then List.rev acc
+              if stop c then List.rev acc
               else prefix (c :: acc) rest
         in
         prefix [] all_cmds
@@ -123,6 +189,7 @@ let sync_to ~path ~contents ~strict ~name_mode ?until_line () =
   in
   let init_res =
     if need_reinit then begin
+      reset_cache () ;
       let out =
         Session.init ~root:path ~strict ~name_mode
           ~trust_compiled:false ~welcome:false ()
@@ -156,6 +223,7 @@ let sync_to ~path ~contents ~strict ~name_mode ?until_line () =
               Session.init ~root:path ~strict ~name_mode
                 ~trust_compiled:false ~welcome:false ()
             in
+            cache.initialized <- init_out.ok ;
             cache.executed <- [] ;
             init_out.ok
           end
@@ -179,10 +247,12 @@ let sync_to ~path ~contents ~strict ~name_mode ?until_line () =
               Ok (List.length target_cmds, reused)
           | (c : Session.command_chunk) :: rest ->
               let out = Session.process ~start:c.start c.text in
-              if out.ok then run_all (c :: pending) rest
+              let warnings = extract_warnings c out.messages in
+              if out.ok then
+                run_all ({ chunk = c ; warnings } :: pending) rest
               else begin
                 commit pending ;
-                Error (`Cmd_error (c, out, reused))
+                Error (`Cmd_error (c, out, reused, warnings))
               end
         in
         run_all [] to_run
@@ -217,10 +287,25 @@ let get_bool args key ~default =
     end
   | _ -> default
 
-let name_mode_of_opt = function
-  | Some "warn" -> `warn
-  | Some "strict" -> `strict
-  | _ -> `relaxed
+let parse_name_mode = function
+  | None | Some "relaxed" -> Ok `relaxed
+  | Some "warn" -> Ok `warn
+  | Some "strict" -> Ok `strict
+  | Some s ->
+      Error (
+        Printf.sprintf
+          "Invalid name_mode %S: expected \"relaxed\", \"warn\", \
+           or \"strict\"."
+          s)
+
+let parse_position = function
+  | None | Some "after" -> Ok `after
+  | Some "before" -> Ok `before
+  | Some s ->
+      Error (
+        Printf.sprintf
+          "Invalid position %S: expected \"after\" or \"before\"."
+          s)
 
 let state_json_or_null () =
   match Session.current_state () with
@@ -234,20 +319,25 @@ let load_contents args path =
       try Ok (read_file path)
       with Sys_error msg -> Error msg
 
-let sync_from_args args ?until_line () =
+let sync_from_args args ?until_line ?(position = `after) () =
   match get_string args "path" with
   | None -> Error (`Arg_error "Missing required string parameter: path")
   | Some path ->
-      match load_contents args path with
-      | Error msg -> Error (`Arg_error ("Cannot read file: " ^ msg))
-      | Ok contents ->
-          let strict = get_bool args "strict" ~default:false in
-          let name_mode = name_mode_of_opt (get_string args "name_mode") in
-          match sync_to ~path ~contents ~strict ~name_mode ?until_line () with
-          | Ok res -> Ok res
-          | Error (`Init_error msg) -> Error (`Arg_error msg)
-          | Error (`Cmd_error (c, out, reused)) ->
-              Error (`Exec_error (c, out, reused))
+      match parse_name_mode (get_string args "name_mode") with
+      | Error msg -> Error (`Arg_error msg)
+      | Ok name_mode ->
+          match load_contents args path with
+          | Error msg -> Error (`Arg_error ("Cannot read file: " ^ msg))
+          | Ok contents ->
+              let strict = get_bool args "strict" ~default:false in
+              match
+                sync_to ~path ~contents ~strict ~name_mode ?until_line
+                  ~position ()
+              with
+              | Ok res -> Ok res
+              | Error (`Init_error msg) -> Error (`Arg_error msg)
+              | Error (`Cmd_error (c, out, reused, cmd_warnings)) ->
+                  Error (`Exec_error (c, out, reused, cmd_warnings))
 
 let sync_error_json = function
   | `Arg_error msg ->
@@ -255,11 +345,14 @@ let sync_error_json = function
         "ok", `Bool false ;
         "error", `Assoc [ "message", `String msg ] ;
       ]
-  | `Exec_error (c, out, reused) ->
+  | `Exec_error (c, out, reused, cmd_warnings) ->
       let msg = extract_error_message out.Session.messages in
+      let all_warnings = cached_warnings () @ cmd_warnings in
       `Assoc [
         "ok", `Bool false ;
+        "recoverable", `Bool true ;
         "reused_prefix", `Int reused ;
+        "warnings", `List (List.map warning_to_json all_warnings) ;
         "error", `Assoc [
           "line", `Int c.Session.start.line ;
           "col", `Int (c.Session.start.offset - c.Session.start.bol + 1) ;
@@ -271,20 +364,31 @@ let sync_error_json = function
         ] ;
       ]
 
+let unfocused_extra_fields () =
+  match Session.next_unfocused_subgoal () with
+  | None -> []
+  | Some (bullet, st, _disp) ->
+      [
+        "next_bullet", `String bullet ;
+        "next_subgoal", st ;
+      ]
+
 (* Tool implementations *)
 
 let tool_check_file args =
   match sync_from_args args () with
   | Error e -> sync_error_json e
   | Ok (checked, reused) ->
-      `Assoc [
+      let warnings = cached_warnings () in
+      `Assoc ([
         "ok", `Bool true ;
         "commands_checked", `Int checked ;
         "reused_prefix", `Int reused ;
         "in_proof", `Bool (Session.in_proof ()) ;
         "state", state_json_or_null () ;
         "display", `String (Session.current_display ()) ;
-      ]
+        "warnings", `List (List.map warning_to_json warnings) ;
+      ] @ unfocused_extra_fields ())
 
 let tool_get_state args =
   match get_int args "line" with
@@ -296,18 +400,36 @@ let tool_get_state args =
         ] ;
       ]
   | Some line ->
-      match sync_from_args args ~until_line:line () with
-      | Error e -> sync_error_json e
-      | Ok (checked, reused) ->
-          `Assoc [
-            "ok", `Bool true ;
-            "line", `Int line ;
-            "commands_checked", `Int checked ;
-            "reused_prefix", `Int reused ;
-            "in_proof", `Bool (Session.in_proof ()) ;
-            "state", state_json_or_null () ;
-            "display", `String (Session.current_display ()) ;
-          ]
+      match parse_position (get_string args "position") with
+      | Error msg -> sync_error_json (`Arg_error msg)
+      | Ok position ->
+          let focus = get_bool args "focus" ~default:false in
+          match sync_from_args args ~until_line:line ~position () with
+          | Error e -> sync_error_json e
+          | Ok (checked, reused) ->
+              let warnings = cached_warnings () in
+              let focus_result =
+                if focus then Session.next_unfocused_subgoal () else None
+              in
+              let (state, display, extra) =
+                match focus_result with
+                | Some (bullet, st, disp) ->
+                    (st, disp, ["focused_bullet", `String bullet])
+                | None ->
+                    (state_json_or_null (),
+                     Session.current_display (),
+                     unfocused_extra_fields ())
+              in
+              `Assoc ([
+                "ok", `Bool true ;
+                "line", `Int line ;
+                "commands_checked", `Int checked ;
+                "reused_prefix", `Int reused ;
+                "in_proof", `Bool (Session.in_proof ()) ;
+                "state", state ;
+                "display", `String display ;
+                "warnings", `List (List.map warning_to_json warnings) ;
+              ] @ extra)
 
 let normalize_tactic_text s =
   let s = String.trim s in
@@ -316,8 +438,52 @@ let normalize_tactic_text s =
     let is_bullet =
       String.for_all (fun c -> c = '-' || c = '+' || c = '*') s
     in
-    if is_bullet || s.[String.length s - 1] = '.' then s
+    if is_bullet
+       || s.[String.length s - 1] = '.'
+       || String.ends_with ~suffix:"=>" s
+    then s
     else s ^ "."
+
+let tactic_response
+    ~tactic ~reused ~ok
+    ?(commands_run = 0)
+    ?failed_command
+    ?failed_command_offset
+    ?(completed_proof = false)
+    ?error
+    ?(warnings = [])
+    ?(messages = [])
+    () =
+  let fields = [
+    "ok", `Bool ok ;
+    "tactic", `String tactic ;
+    "commands_run", `Int commands_run ;
+    "reused_prefix", `Int reused ;
+  ] in
+  let fields =
+    match failed_command with
+    | Some command -> fields @ ["failed_command", `String command]
+    | None -> fields
+  in
+  let fields =
+    match failed_command_offset with
+    | Some offset -> fields @ ["failed_command_offset", `Int offset]
+    | None -> fields
+  in
+  let fields =
+    match error with
+    | Some message ->
+        fields @ ["recoverable", `Bool true ; "error", `String message]
+    | None -> fields @ ["completed_proof", `Bool completed_proof]
+  in
+  let fields = fields @ [
+    "in_proof", `Bool (Session.in_proof ()) ;
+    "state", state_json_or_null () ;
+    "display", `String (Session.current_display ()) ;
+    "warnings", `List (List.map warning_to_json warnings) ;
+    "messages", `List (List.map (fun s -> `String s) messages) ;
+  ] in
+  `Assoc (fields @ unfocused_extra_fields ())
 
 let tool_try_tactic args =
   match get_int args "line", get_string args "tactic" with
@@ -336,51 +502,85 @@ let tool_try_tactic args =
         ] ;
       ]
   | Some line, Some raw_tactic ->
-      match sync_from_args args ~until_line:line () with
-      | Error e -> sync_error_json e
-      | Ok (_checked, reused) ->
-          let tactic = normalize_tactic_text raw_tactic in
-          let out = Session.try_command tactic in
-          let msgs_text = extract_messages_text out.messages in
-          let completed =
-            List.exists
-              (fun m -> String.starts_with ~prefix:"Proof completed" m)
-              msgs_text
-          in
-          let result_state =
-            let end_states =
-              List.filter_map
-                (function
-                  | `Assoc fields -> begin
-                      match List.assoc_opt "type" fields,
-                            List.assoc_opt "end_state" fields with
-                      | Some (`String "proof_command"), Some st -> Some st
-                      | _ -> None
-                    end
-                  | _ -> None)
-                out.messages
-            in
-            match List.rev end_states with
-            | st :: _ -> st
-            | [] -> `Null
-          in
-          if out.ok then
-            `Assoc [
-              "ok", `Bool true ;
-              "tactic", `String tactic ;
-              "reused_prefix", `Int reused ;
-              "completed_proof", `Bool completed ;
-              "state", result_state ;
-              "messages", `List (List.map (fun s -> `String s) msgs_text) ;
-            ]
-          else
-            `Assoc [
-              "ok", `Bool false ;
-              "tactic", `String tactic ;
-              "reused_prefix", `Int reused ;
-              "error", `String (extract_error_message out.messages) ;
-              "messages", `List (List.map (fun s -> `String s) msgs_text) ;
-            ]
+      match parse_position (get_string args "position") with
+      | Error msg -> sync_error_json (`Arg_error msg)
+      | Ok position ->
+          let focus = get_bool args "focus" ~default:false in
+          match sync_from_args args ~until_line:line ~position () with
+          | Error e -> sync_error_json e
+          | Ok (_checked, reused) ->
+              let tactic = normalize_tactic_text raw_tactic in
+              let scan = Session.scan_commands ~filename:"<tactic>" tactic in
+              if tactic = "" || scan.commands = [] then
+                tactic_response ~ok:false ~tactic ~reused
+                  ~error:"Empty tactic" ()
+              else
+                match scan.error with
+                | Some err ->
+                    tactic_response ~ok:false ~tactic ~reused
+                      ~error:err.message ()
+                | None ->
+                    Session.speculative (fun () ->
+                      let focus_err =
+                        if focus then
+                          match Session.next_bullet () with
+                          | Some b ->
+                              let out = Session.process ~filename:"<focus>" b in
+                              if out.ok then None
+                              else Some (b, out)
+                          | None -> None
+                        else None
+                      in
+                      match focus_err with
+                      | Some (b, out) ->
+                          tactic_response ~ok:false ~tactic ~reused
+                            ~failed_command:b
+                            ~error:(extract_error_message out.messages)
+                            ~messages:(extract_messages_text out.messages)
+                            ()
+                      | None ->
+                          let rec run_chunks count acc_msgs acc_warns = function
+                            | [] ->
+                                let messages = List.rev acc_msgs in
+                                let warnings = List.rev acc_warns in
+                                let completed =
+                                  List.exists
+                                    (fun m ->
+                                      String.starts_with
+                                        ~prefix:"Proof completed" m)
+                                    messages
+                                in
+                                tactic_response ~ok:true ~tactic ~reused
+                                  ~commands_run:count
+                                  ~completed_proof:completed
+                                  ~warnings ~messages ()
+                            | (c : Session.command_chunk) :: rest ->
+                                let out =
+                                  Session.process ~filename:"<tactic>"
+                                    (String.trim c.text)
+                                in
+                                let msgs = extract_messages_text out.messages in
+                                let warns =
+                                  extract_warnings ~probe_line:line c
+                                    out.messages
+                                in
+                                let acc_msgs = List.rev_append msgs acc_msgs in
+                                let acc_warns =
+                                  List.rev_append warns acc_warns
+                                in
+                                if out.ok then
+                                  run_chunks (count + 1) acc_msgs acc_warns rest
+                                else
+                                  tactic_response ~ok:false ~tactic ~reused
+                                    ~commands_run:count
+                                    ~failed_command:(String.trim c.text)
+                                    ~failed_command_offset:c.start.offset
+                                    ~warnings:(List.rev acc_warns)
+                                    ~messages:(List.rev acc_msgs)
+                                    ~error:(extract_error_message out.messages)
+                                    ()
+                          in
+                          run_chunks 0 [] [] scan.commands)
 
 let contains_ci ~needle haystack =
   let n = String.lowercase_ascii needle in
@@ -484,15 +684,35 @@ let tool_show args =
                   "definition", `String (format_def def) ;
                 ]
             | None ->
-                let msg =
-                  Printf.sprintf
-                    "Unknown theorem, sealed type, or definition: %s"
-                    name
-                in
-                `Assoc [
-                  "ok", `Bool false ;
-                  "error", `Assoc [ "message", `String msg ] ;
-                ]
+                if Session.current_theorem () = Some name then
+                  let msg =
+                    Printf.sprintf "Theorem %s is still in progress" name
+                  in
+                  `Assoc [
+                    "ok", `Bool false ;
+                    "recoverable", `Bool true ;
+                    "name", `String name ;
+                    "in_progress", `Bool true ;
+                    "error", `Assoc [
+                      "code", `String "theorem_in_progress" ;
+                      "message", `String msg ;
+                    ] ;
+                  ]
+                else
+                  let msg =
+                    Printf.sprintf
+                      "Unknown theorem, sealed type, or definition: %s"
+                      name
+                  in
+                  `Assoc [
+                    "ok", `Bool false ;
+                    "recoverable", `Bool true ;
+                    "name", `String name ;
+                    "error", `Assoc [
+                      "code", `String "not_found" ;
+                      "message", `String msg ;
+                    ] ;
+                  ]
             end
 
 let tool_reset _args =

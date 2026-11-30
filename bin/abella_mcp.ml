@@ -23,7 +23,7 @@ let () =
   let open Cmdliner in
   let max_sessions_arg =
     let doc = "Maximum number of concurrent sessions." in
-    Arg.(value & opt int 10 & info ["max-sessions"] ~docv:"INT" ~doc)
+    Arg.(value & opt int 32 & info ["max-sessions"] ~docv:"INT" ~doc)
   in
   let session_ttl_arg =
     let doc = "Idle timeout in seconds before reaping a stale session." in

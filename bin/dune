@@ -53,13 +53,19 @@
  (modules abella_keywords)
  (libraries abella_lib cmdliner))
 
+(library
+ (name abella_mcp_lib)
+ (wrapped false)
+ (modules mcp_worker mcp_session_manager mcp_server)
+ (libraries abella_lib unix yojson))
+
 (executable
  (name abella_mcp)
  (public_name abella_mcp)
  (package abella)
  (modes byte exe)
  (modules abella_mcp)
- (libraries abella_lib unix yojson cmdliner))
+ (libraries abella_lib abella_mcp_lib unix yojson cmdliner))
 
 (library
  (name abella_emacs_lib)

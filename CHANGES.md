@@ -110,10 +110,13 @@ Changes in 2.1.0-dev from 2.0.8
   that theorem; and `--state-at` prints the proof state at a given
   line and exits. Skipped or partial runs never write `.thc`/`.thmodc`
   artifacts, though recursive imports still compile normally.
-* Added the `abella_mcp` stdio MCP (Model Context Protocol) server
-  with `check_file`, `get_state`, `try_tactic`, `search_lemmas`,
-  `show`, and `reset` tools for incremental checking with
-  prefix-undo caching and speculative tactic probing.
+* Added the `abella_mcp` multi-session stdio MCP (Model Context
+  Protocol) server with `open_session` (supporting optional `cwd` and
+  `label`), `close_session`, `check_file`, `get_state`, `try_tactic`,
+  `search_lemmas`, `show`, and `reset` tools. Each session runs in an
+  isolated `abella_mcp --worker` subprocess with its own prefix-undo
+  cache, bounded concurrency (`--max-sessions`, default 10), and
+  automatic idle reaping (`--session-ttl`, default 600s).
 
 ### Changes
 

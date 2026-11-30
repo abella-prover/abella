@@ -6,11 +6,18 @@ Abella. It lets agentic coding harnesses incrementally check
 speculatively, and look up lemmas without driving the `abella`
 batch CLI by hand.
 
-It runs over stdio and takes no arguments:
+It runs over stdio and takes no required arguments:
 
 ```sh
-abella_mcp
+abella_mcp [--max-sessions INT] [--session-ttl SECONDS]
 ```
+
+Multiple agents or subagents sharing one `abella_mcp` server each
+negotiate a `session_id` via `open_session`. Each session runs in an
+isolated `abella_mcp --worker` subprocess with its own incremental
+proof cache, up to `--max-sessions` concurrent sessions (default `10`).
+Idle sessions are automatically reaped after `--session-ttl` seconds
+(default `600`, i.e. 10 minutes).
 
 ## Prerequisites
 
@@ -40,6 +47,8 @@ command -v abella_mcp
 
 | Tool | Purpose |
 | ---- | ------- |
+| `open_session` | Negotiate a new isolated session (`session_id`), optionally with `cwd` and `label`. |
+| `close_session` | Close a session and terminate its worker subprocess. |
 | `check_file` | Check a `.thm`/`.thmod` file incrementally. |
 | `get_state` | Get hypotheses, variables, and goals at a 1-based line. |
 | `try_tactic` | Probe one tactic at a line; cached state is unchanged. |
@@ -47,11 +56,13 @@ command -v abella_mcp
 | `show` | Show a theorem, sealed type, or inductive definition. |
 | `reset` | Clear the incremental session cache. |
 
-Common arguments are `path` (required), `line`, `tactic`,
-`query`, `name`, and optional `contents`, `strict`, and
-`name_mode`. File paths are resolved by the server process, so
-use workspace-relative paths from a fixed working directory or
-absolute paths.
+Proof tools (`check_file`, `get_state`, `try_tactic`, `search_lemmas`,
+`show`, `reset`) require `session_id` (from `open_session`). Other
+common arguments are `path`, `line`, `tactic`, `query`, `name`, and
+optional `contents`, `strict`, and `name_mode`. Pass `cwd` to
+`open_session` when a subagent works in a separate directory or worktree
+with relative `path`s; otherwise file paths are resolved against the
+server's working directory (or as absolute paths).
 
 ## Codex
 

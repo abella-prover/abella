@@ -13,6 +13,14 @@
   (action (run %{test} --compact)))
 
 (test
+  (name test_mcp)
+  (modes exe)
+  (modules test_mcp)
+  (deps ../bin/abella_mcp.exe)
+  (libraries abella_lib abella_mcp_lib alcotest unix yojson)
+  (action (run %{test} --compact)))
+
+(test
   (name test_doc_manifest)
   (modes exe)
   (modules test_doc_manifest)

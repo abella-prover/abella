@@ -6,8 +6,8 @@ Specification "ccs".
 
 Theorem mu_id_step_absurd : forall A Q,
   {step (mu x\ x) A Q} -> false.
-induction on 1. intros. case H1.
-apply IH to H2.
+IHstep : induction on 1. intros Hstep. HstepCase : case Hstep.
+apply *IHstep to *HstepCase.
 
 CoDefine sim : proc -> proc -> prop by
   sim P Q :=
@@ -15,10 +15,10 @@ CoDefine sim : proc -> proc -> prop by
 
 Theorem sim_mu_par_ext : forall Q Q1,
   {step Q a (par Q Q1)} -> sim (mu x\ out a x) Q.
-coinduction. intros. unfold. intros.
-case H2. case H3.
-assert {step (par Q Q1) a (par (par Q Q1) Q1)}.
-apply CH to H4. search.
+CH : coinduction. intros !Q !Q1. unfold.
+intros !A !P1 HstepMu. HstepOut : case HstepMu. case HstepOut.
+Hassert : assert {step (par Q Q1) a (par (par Q Q1) Q1)}.
+apply *CH to *Hassert. search.
 
 Theorem sim_mu_par :
   sim (mu x\ out a x) (mu x\ par (out a x) (out a x)).
@@ -27,17 +27,17 @@ search.
 
 Theorem sim_refl : forall P,
   sim P P.
-coinduction. intros.
-unfold. intros.
-apply CH with P = P1. search.
+CH : coinduction. intros.
+unfold. intros !A !P1 Hstep.
+apply *CH with P = P1. search.
 
 Theorem sim_trans : forall P Q R,
   sim P Q -> sim Q R -> sim P R.
-coinduction. intros.
-unfold. intros.
-case H1. apply H4 to H3.
-case H2. apply H7 to H5.
-apply CH to H6 H9. search.
+CH : coinduction. intros !P !Q !R HsimPQ HsimQR.
+unfold. intros !A !P1 HstepP.
+HsimPQUnf : case HsimPQ. HstepQ HsimP1Q2 : apply HsimPQUnf to HstepP.
+HsimQRUnf : case HsimQR. HstepR HsimQ2Q1 : apply HsimQRUnf to HstepQ.
+apply *CH to *HsimP1Q2 *HsimQ2Q1. search.
 
 CoDefine bisim : proc -> proc -> prop by
   bisim P Q :=
@@ -46,21 +46,30 @@ CoDefine bisim : proc -> proc -> prop by
 
 Theorem bisim_refl : forall P,
   bisim P P.
-coinduction. intros.
+CH : coinduction. intros.
 unfold.
-- intros. apply CH with P = P1. search.
-- intros. apply CH with P = Q1. search.
+- intros !A !P1 Hstep. apply *CH with P = P1. search.
+- intros !A !Q1 Hstep. apply *CH with P = Q1. search.
 
 Theorem bisim_sym : forall P Q,
   bisim P Q -> bisim Q P.
-coinduction. intros. case H1. unfold.
-- intros. apply H3 to H4. apply CH to H6. search.
-- intros. apply H2 to H4. apply CH to H6. search.
+CH : coinduction. intros HbisimPQ.
+HbisimPToQ HbisimQToP : case HbisimPQ. unfold.
+- intros !A !P1 HstepQ. _ HbisimP2P1 : apply *HbisimQToP to *HstepQ.
+  apply *CH to *HbisimP2P1. search.
+- intros !A !Q1 HstepP. _ HbisimQ1Q2 : apply *HbisimPToQ to *HstepP.
+  apply *CH to *HbisimQ1Q2. search.
 
 Theorem bisim_trans : forall P Q R,
   bisim P Q -> bisim Q R -> bisim P R.
-coinduction. intros. case H1. case H2. unfold.
-- intros. apply H3 to H7. apply H5 to H8.
-  apply CH to H9 H11. search.
-- intros. apply H6 to H7. apply H4 to H8.
-  apply CH to H11 H9. search.
+CH : coinduction. intros !P !Q !R HbisimPQ HbisimQR.
+HbisimPToQ HbisimQToP : case HbisimPQ.
+HbisimQToR HbisimRToQ : case HbisimQR. unfold.
+- intros !A !P1 HstepP.
+  HstepQ HbisimP1Q2 : apply *HbisimPToQ to *HstepP.
+  _ HbisimQ2R1 : apply *HbisimQToR to *HstepQ.
+  apply *CH to *HbisimP1Q2 *HbisimQ2R1. search.
+- intros !A !Q1 HstepR.
+  HstepQ HbisimP2Q1 : apply *HbisimRToQ to *HstepR.
+  _ HbisimP1P2 : apply *HbisimQToP to *HstepQ.
+  apply *CH to *HbisimP1P2 *HbisimP2Q1. search.

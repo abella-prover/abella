@@ -665,18 +665,25 @@ let rec eval_tac ~resolve sq cmd
                   | [] -> true
                   | _ -> prog
                 in
+                let all =
+                  match List.concat (List.rev acc) with
+                  | [] -> []
+                  | first :: rest -> Prover.activate_sequent first :: rest
+                in
                 Result.ok
-                  { next = Branched (List.concat (List.rev acc))
+                  { next = Branched all
                   ; progressed = (p1 || p2) }
             | g :: rest -> begin
-                match
-                  eval_tac ~resolve
-                    (Prover.activate_sequent g) t2
-                with
+                let g =
+                  Prover.activate_sequent g |> Prover.normalize_sequent
+                in
+                match eval_tac ~resolve g t2 with
                 | Result.Error _ as e -> e
                 | Result.Ok o ->
-                    loop (outcome_list o :: acc) (prog || o.progressed)
-                      rest
+                    let subs =
+                      List.map Prover.deactivate_sequent (outcome_list o)
+                    in
+                    loop (subs :: acc) (prog || o.progressed) rest
               end
           in
           loop [] false gs
@@ -725,17 +732,18 @@ and repeat_tac ~resolve ?(progressed = false) sq limit t
             Result.ok { next = o.next ; progressed }
           else
             let progressed = true in
-            match outcome_list o with
-            | [] -> Result.ok { next = Branched [] ; progressed }
-            | [g] ->
-                repeat_tac ~resolve ~progressed
-                  (Prover.activate_sequent g) next_limit t
-            | gs ->
-                begin match
-                  repeat_list ~resolve
-                    (List.map Prover.activate_sequent gs)
-                    next_limit t
-                with
+            match o.next with
+            | Updated g ->
+                repeat_tac ~resolve ~progressed g next_limit t
+            | Branched [] ->
+                Result.ok { next = Branched [] ; progressed }
+            | Branched [g] ->
+                let g =
+                  Prover.activate_sequent g |> Prover.normalize_sequent
+                in
+                repeat_tac ~resolve ~progressed g next_limit t
+            | Branched gs ->
+                begin match repeat_list ~resolve gs next_limit t with
                 | Result.Error _ as e -> e
                 | Result.Ok { next ; progressed = p } ->
                     Result.ok
@@ -746,28 +754,42 @@ and repeat_tac ~resolve ?(progressed = false) sq limit t
 
 and repeat_list ~resolve gs limit t
     : (outcome, string) result =
-  let rec loop acc prog = function
-    | [] ->
-        Result.ok
-          { next = Branched (List.concat (List.rev acc))
-          ; progressed = prog }
-    | g :: rest -> begin
-        match repeat_tac ~resolve g limit t with
-        | Result.Error _ as e -> e
-        | Result.Ok o ->
-            loop (outcome_list o :: acc) (prog || o.progressed) rest
-      end
-  in
-  loop [] false gs
+  match limit with
+  | Some n when n <= 0 ->
+      Result.ok { next = Branched gs ; progressed = false }
+  | _ ->
+      let rec loop acc prog = function
+        | [] ->
+            let all =
+              match List.concat (List.rev acc) with
+              | [] -> []
+              | first :: rest -> Prover.activate_sequent first :: rest
+            in
+            Result.ok { next = Branched all ; progressed = prog }
+        | g :: rest -> begin
+            let g =
+              Prover.activate_sequent g |> Prover.normalize_sequent
+            in
+            match repeat_tac ~resolve g limit t with
+            | Result.Error _ as e -> e
+            | Result.Ok o ->
+                let subs =
+                  List.map Prover.deactivate_sequent (outcome_list o)
+                in
+                loop (subs :: acc) (prog || o.progressed) rest
+          end
+      in
+      loop [] false gs
 
 (* Install tactic results in the owned cursor *)
 
 (* Mirror [Prover.next_subgoal]'s trailing [normalize_sequent]:
    the newly focused subgoal is normalized under its own
    bind state (this can rename shadowed binders); pending
-   siblings stay raw until they are focused. In-place
-   tactics and tactical iteration do not normalize, just
-   like the original. *)
+   siblings stay raw until they are focused. [Then] and
+   [Repeat] normalize branched subgoals between stages;
+   in-place [Updated] tactics do not renormalize, just like
+   the original. *)
 let normalize_focused st =
   match st.Prover.focused with
   | None -> st

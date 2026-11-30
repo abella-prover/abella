@@ -407,6 +407,18 @@ let activate_sequent sq =
     { sq with active = true ; activate = noop }
   end
 
+let deactivate_sequent sq =
+  if not sq.active then sq
+  else
+    let bs = Term.get_bind_state () in
+    let schem = !Term.schematic_instantiations in
+    { sq with
+      active = false ;
+      activate =
+        (fun () ->
+          Term.set_bind_state bs ;
+          Term.schematic_instantiations := schem) }
+
 (* Several subgoals are numbered from [next_subgoal_id];
    a single subgoal keeps its name. *)
 let name_subgoals base subs =

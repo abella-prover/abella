@@ -244,6 +244,12 @@ Changes in 2.1.0-dev from 2.0.8
 * Renaming during substitution now only considers substitutions for
   variables that actually occur free in the traversed formula, leaving
   inactive binders alone. (#180)
+* `tac1 ; tac2` and `repeat` now normalize the subgoals they branch over
+  before running the next tactic, so `search` and friends see
+  object-level `pi` hypotheses. (#181)
+* Tactical branches now keep their own bind states, so activating a
+  sibling subgoal no longer clobbers the focused subgoal's variable
+  instantiations. (#182)
 
 
 Changes in 2.0.8 from 2.0.7

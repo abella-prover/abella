@@ -1095,6 +1095,72 @@ let test_repeat_tactical () =
     assert_proof_done ()
   end
 
+let test_issue181_then_normalizes_subgoals () =
+  with_session begin fun () ->
+    Source.add_virtual "repro181.sig"
+      "sig repro181.\nkind i type.\ntype p o.\ntype q i -> o.\n" ;
+    Source.add_virtual "repro181.mod"
+      "module repro181.\np :- pi x\\ q x.\n" ;
+    assert_ok (fst (process_command "Specification \"repro181\".")) ;
+    assert_ok
+      (fst (process_command "Theorem t181 : {p} -> {pi x\\ q x}.")) ;
+    assert_ok (fst (process_command "intros.")) ;
+    assert_ok (fst (process_command "case H1 ; search.")) ;
+    assert_proof_done () ;
+
+    assert_ok
+      (fst (process_command "Theorem t181_rep : {p} -> {pi x\\ q x}.")) ;
+    assert_ok (fst (process_command "intros.")) ;
+    assert_ok (fst (process_command "repeat (case H1 || search).")) ;
+    assert_proof_done ()
+  end
+
+let test_issue182_tactical_preserves_bind_states () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Kind tm type.")) ;
+    assert_ok (fst (process_command "Type a, b tm.")) ;
+    assert_ok
+      (fst (process_command
+              "Define p : tm -> prop by p a ; p b.")) ;
+
+    assert_ok
+      (fst (process_command "Theorem t182_then : forall X, p X -> X = b.")) ;
+    assert_ok (fst (process_command "intros.")) ;
+    assert_ok (fst (process_command "case H1 ; try (case H1).")) ;
+    Alcotest.check Alcotest.int "two subgoals remain"
+      2 (1 + pending_count ()) ;
+    Alcotest.check Alcotest.string "first subgoal keeps X = a"
+      "a = b"
+      (Metaterm.metaterm_to_string (focused_sequent ()).Prover.goal) ;
+    assert_command_error "search." ;
+    assert_ok (fst (process_command "abort.")) ;
+
+    assert_ok
+      (fst (process_command "Theorem t182_rep : forall X, p X -> X = b.")) ;
+    assert_ok (fst (process_command "intros.")) ;
+    assert_ok (fst (process_command "repeat (case H1).")) ;
+    Alcotest.check Alcotest.int "repeat keeps two subgoals"
+      2 (1 + pending_count ()) ;
+    Alcotest.check Alcotest.string "repeat first subgoal keeps X = a"
+      "a = b"
+      (Metaterm.metaterm_to_string (focused_sequent ()).Prover.goal) ;
+    assert_command_error "search." ;
+    assert_ok (fst (process_command "abort.")) ;
+
+    assert_ok
+      (fst (process_command
+              "Theorem t182_rep1 : forall X, p X -> X = b.")) ;
+    assert_ok (fst (process_command "intros.")) ;
+    assert_ok (fst (process_command "repeat 1 (case H1).")) ;
+    Alcotest.check Alcotest.int "repeat 1 keeps two subgoals"
+      2 (1 + pending_count ()) ;
+    Alcotest.check Alcotest.string "repeat 1 first subgoal keeps X = a"
+      "a = b"
+      (Metaterm.metaterm_to_string (focused_sequent ()).Prover.goal) ;
+    assert_command_error "search." ;
+    assert_ok (fst (process_command "abort."))
+  end
+
 let tests = suite "thm" [
     test_case "read thm defaults" test_read_thm_defaults ;
     test_case "artifact layout" test_thm_artifact_layout ;
@@ -1133,4 +1199,8 @@ let tests = suite "thm" [
     test_case "try tactical" test_try_tactical ;
     test_case "semicolon tactical" test_semicolon_tactical ;
     test_case "repeat tactical" test_repeat_tactical ;
+    test_case "issue181 then normalizes subgoals"
+      test_issue181_then_normalizes_subgoals ;
+    test_case "issue182 tactical preserves bind states"
+      test_issue182_tactical_preserves_bind_states ;
   ]

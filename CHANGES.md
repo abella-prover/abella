@@ -206,6 +206,17 @@ Changes in 2.1.0-dev from 2.0.8
   pending bullet siblings, which could falsely complete a proof.
   ***SOUNDNESS BUG***
   (#174)
+* `apply` no longer renames `forall` binders merely because their names
+  coincide with a sequent variable, when that variable does not occur free
+  in the binder's scope. This restores natural `with t = t` names under
+  `--strict-names`. (#177)
+* `intros !var` no longer corrupts a `forall` hypothesis when a binder's
+  name collides with the new Eigen variable. (#178)
+* Normalization no longer renames a binder because the same name occurs free
+  in an unrelated sibling branch. (#179)
+* Renaming during substitution now only considers substitutions for
+  variables that actually occur free in the traversed formula, leaving
+  inactive binders alone. (#180)
 
 
 Changes in 2.0.8 from 2.0.7

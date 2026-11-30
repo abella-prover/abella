@@ -300,7 +300,7 @@ let split_theorem (tys, thm) =
         ~support:nabla_consts iforalls
     in
     let iforalls = List.map (fun x -> (term_to_name x, tc [] x)) iforall_vars in
-    let ibody = replace_metaterm_vars alist ibody in
+    let ibody = replace_metaterm_vars ~tag:Constant alist ibody in
     let thm = forall (foralls @ iforalls)
         (nabla (nablas @ inablas)
            (multiarrow arrows ibody)) in
@@ -999,7 +999,7 @@ let intros sq (alt : Hint.alt) : (sequent, intros_error) result =
             sq vars
         in
         aux sq intro_vars hyp_index
-          (replace_metaterm_vars alist body)
+          (replace_metaterm_vars ~tag:Constant alist body)
     | Binding (Nabla, bindings, body) ->
         let ids, tys = List.split bindings in
         let nominals = fresh_nominals tys body in
@@ -1008,7 +1008,8 @@ let intros sq (alt : Hint.alt) : (sequent, intros_error) result =
           @ List.map (fun t -> (term_to_var t, false)) nominals
         in
         aux sq intro_vars hyp_index
-          (replace_metaterm_vars (List.combine ids nominals) body)
+          (replace_metaterm_vars ~tag:Constant
+             (List.combine ids nominals) body)
     | Arrow (left, right) ->
         let hint = name_hint_at alt.hyps hyp_index in
         let sq =
@@ -1183,7 +1184,7 @@ let exists_tac sq ew : (sequent, exists_error) result =
           | Result.Ok t ->
               warn_term_vars sq t ;
               let goal =
-                replace_metaterm_vars [(id, t)]
+                replace_metaterm_vars ~tag:Constant [(id, t)]
                   (Metaterm.exists tids body)
               in
               Result.ok
@@ -1243,7 +1244,7 @@ let remove_var sq cm h : (sequent, clear_error) result =
       begin match cm with
       | Clear_extro ->
           let goal =
-            replace_metaterm_vars
+            replace_metaterm_vars ~tag:Eigen
               [h, var Constant v.Term.name v.ts v.ty]
               sq.goal
           in
@@ -1334,7 +1335,7 @@ let rename_var sq vfr xto : (sequent, rename_error) result =
       let ty = tc [] tm in
       let vto = var Eigen xto 0 ty in
       let repl = [vfr, vto] in
-      let rewrite mt = replace_metaterm_vars repl mt in
+      let rewrite mt = replace_metaterm_vars ~tag:Eigen repl mt in
       Result.ok
         { sq with
           hyps = List.map
@@ -1807,8 +1808,6 @@ let apply sq ?depth ?hint ?(term_witness = ignore) h args ws
                     (fun () ->
                       let result, obligations =
                         Tactics.apply_with ~sr:!sr stmt args ws
-                          ~used:(List.filter is_uninstantiated
-                                   sq.vars)
                       in
                       let remaining, witnessed =
                         partition_obligations sq ?depth
@@ -2410,9 +2409,7 @@ let saturate sq ?hint ?depth lemmas
               let schem = !Term.schematic_instantiations in
               leaf_with_origin sq bs schem
             else
-              let foci =
-                List.map (normalize ~used:sq.vars) focus_lemmas
-              in
+              let foci = List.map normalize focus_lemmas in
               try_foci sq foci depth ts
           and try_foci sq foci depth ts =
             match foci with
@@ -2514,7 +2511,7 @@ let saturate sq ?hint ?depth lemmas
                         ~support:global_support ~tag:Logic ~ts vs
                     in
                     let form =
-                      replace_metaterm_vars alist form
+                      replace_metaterm_vars ~tag:Constant alist form
                     in
                     multifocus sq ~ts:ts dead (form :: live)
                 | (False | Eq _ | Binding (Exists, _, _)
@@ -2538,7 +2535,9 @@ let saturate sq ?hint ?depth lemmas
                   fresh_nameless_alist ~sr:!sr
                     ~support:global_support ~tag:Logic ~ts vs
                 in
-                let form = replace_metaterm_vars alist form in
+                let form =
+                  replace_metaterm_vars ~tag:Constant alist form
+                in
                 purepos sq ~ts ~succ form
             | Eq (t1, t2) ->
                 unwind_state begin fun () ->
@@ -2595,7 +2594,7 @@ let saturate sq ?hint ?depth lemmas
                       List.rev_map term_to_pair vars @ nvs
                     in
                     let form =
-                      replace_metaterm_vars alist form
+                      replace_metaterm_vars ~tag:Constant alist form
                     in
                     release sq ~ts ~nvs ~nhs (form :: forms)
                 | Eq (t1, t2) -> begin
@@ -2613,6 +2612,7 @@ let saturate sq ?hint ?depth lemmas
                     | None -> []
                   end
                 | _ ->
+                    let form = normalize form in
                     let nhs =
                       if List.mem form nhs then nhs
                       else form :: nhs

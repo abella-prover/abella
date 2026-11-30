@@ -148,7 +148,7 @@ case H1.
 - search.
 - H3 =>
   H4 : apply IH to H3.
-  apply H4 with t1 = t.
+  apply H4 with t = t.
   search.
 
 % The instantiation lemma
@@ -161,28 +161,28 @@ IH IH1 : induction on 1 1. split.
   + Hmem Hbch =>
     HbchI : apply IH1 to Hbch.
     HmemI : apply member_inst to Hmem.
-    apply HbchI with t1 = t.
-    apply HmemI with t1 = t.
+    apply HbchI with t = t.
+    apply HmemI with t = t.
     search.
   + Hprog HbchP =>
     HbchI2 : apply IH1 to HbchP.
     apply prog_has_no_nablas to Hprog.
-    apply HbchI2 with t1 = t.
+    apply HbchI2 with t = t.
     search.
   + Hseq1 Hseq2 =>
     HseqI1 : apply IH to Hseq1.
     HseqI2 : apply IH to Hseq2.
-    apply HseqI1 with t1 = t.
-    apply HseqI2 with t1 = t.
+    apply HseqI1 with t = t.
+    apply HseqI2 with t = t.
     search.
   + search.
   + HseqImp =>
     HseqImpI : apply IH to HseqImp.
-    apply HseqImpI with t1 = t.
+    apply HseqImpI with t = t.
     search.
   + HseqAll =>
     HseqAllI : apply IH to HseqAll.
-    apply HseqAllI with t1 = t.
+    apply HseqAllI with t = t.
     search.
 - intros !_ !_ !_ !_ !t Hbch.
   case Hbch.
@@ -191,21 +191,21 @@ IH IH1 : induction on 1 1. split.
     case Hdisj.
     * Hdisj1 =>
       HbchI1 : apply IH1 to Hdisj1.
-      apply HbchI1 with t1 = t.
+      apply HbchI1 with t = t.
       search.
     * Hdisj2 =>
       HbchI2b : apply IH1 to Hdisj2.
-      apply HbchI2b with t1 = t.
+      apply HbchI2b with t = t.
       search.
   + HseqB HbchB =>
     HseqBI : apply IH to HseqB.
     HbchBI : apply IH1 to HbchB.
-    apply HseqBI with t1 = t.
-    apply HbchBI with t1 = t.
+    apply HseqBI with t = t.
+    apply HbchBI with t = t.
     search.
   + HbchAll =>
     HbchAllI2 : apply IH1 to HbchAll.
-    apply HbchAllI2 with t2 = t.
+    apply HbchAllI2 with t = t.
     search.
 
 Split $inst as inst_seq, inst_bch.
@@ -264,7 +264,7 @@ split.
          case HseqK.
          HseqKNabla =>
          HseqKInst : apply inst_seq to HseqKNabla.
-         HseqKInstT : apply HseqKInst with t1 = t.
+         HseqKInstT : apply HseqKInst with t = t.
          HinstApp : apply HisFmAll with x = t.
          apply IHcutPrin to HinstApp HseqKInstT HbchKAll. search.
     * apply IHbch to HisFm HseqK Hrem HbchL. search.
@@ -326,6 +326,6 @@ split.
     HseqLNabla =>
     HinstApp : apply HisFmAll with x = t.
     HseqLInst : apply inst_seq to HseqLNabla.
-    HseqLInstT : apply HseqLInst with t1 = t.
+    HseqLInstT : apply HseqLInst with t = t.
     apply IHcutPrin to HinstApp HseqLInstT HbchEx2. search.
 Split $cut as cut, cut_commutative, cut_principal.

@@ -156,6 +156,38 @@ let tests =
              assert_pprint_equal
                "forall E2, E2 = E1 -> (exists E3, E3 = E2)" t');
 
+      test_case "Replace with Constant tag leaves Eigen variables alone"
+        (fun () ->
+           let t = Eq (uvar Eigen "A" 0, uconst "B") in
+           let t' =
+             replace_metaterm_vars ~tag:Term.Constant
+               [("A", uconst "C")] t
+           in
+             assert_pprint_equal "A = B" t') ;
+
+      test_case "Replace with Eigen tag renames capturing Constant binder"
+        (fun () ->
+           let body =
+             Pred (uconst "p" ^^ [uconst "t"; uvar Eigen "X" 0],
+                   Irrelevant)
+           in
+           let t = forall [("t", emptyty)] body in
+           let t' =
+             replace_metaterm_vars ~tag:Term.Eigen
+               [("X", uconst "t")] t
+           in
+             assert_pprint_equal "forall t1, p t1 t" t') ;
+
+      test_case "Replace with Eigen tag keeps binder when variable is absent"
+        (fun () ->
+           let t = forall [("t", emptyty)]
+             (Pred (uconst "q" ^^ [uconst "t"], Irrelevant)) in
+           let t' =
+             replace_metaterm_vars ~tag:Term.Eigen
+               [("X", uconst "t")] t
+           in
+             assert_pprint_equal "forall t, q t" t') ;
+
       test_case "Print non-empty context"
         (fun () ->
            let context = Context.add (uconst "L") Context.empty in
@@ -236,8 +268,30 @@ let tests =
                            Arrow(Eq(var_a, uvar Eigen "A1" 0),
                                  Binding(Forall, [("A1", emptyty)], eq)))
            in
-             assert_pprint_equal "forall A2, A = A1 -> (forall A3, A3 = A3)"
+             assert_pprint_equal "forall A2, A = A1 -> (forall A1, A1 = A1)"
                (normalize t) );
+
+      test_case "Normalize keeps sibling binder when var is not free"
+        (fun () ->
+           let eigen_t = uvar Eigen "t" 0 in
+           let left =
+             Pred (uconst "p" ^^ [eigen_t], Irrelevant)
+           in
+           let right =
+             forall [("t", emptyty)]
+               (Pred (uconst "q" ^^ [uconst "t"], Irrelevant))
+           in
+           let t = arrow left right in
+             assert_pprint_equal "p t -> (forall t, q t)" (normalize t)) ;
+
+      test_case "Normalize renames binder when var is free in scope"
+        (fun () ->
+           let eigen_t = uvar Eigen "t" 0 in
+           let t =
+             forall [("t", emptyty)]
+               (Pred (uconst "p" ^^ [eigen_t; uconst "t"], Irrelevant))
+           in
+             assert_pprint_equal "forall t1, p t t1" (normalize t)) ;
 
       test_case "Normalize should rename nominals of different types"
         (fun () ->
@@ -417,6 +471,24 @@ let tests =
                (try_meta_right_unify t1 t2) ;
              Alcotest.check Alcotest.bool "type binding leaked" true
                (eq_ty (observe_ty tv1) tv1)) ;
+
+      test_case "Meta right unify distinguishes Eigen vars from binders"
+        (fun () ->
+           let eigen_a = uvar Eigen "A" 0 in
+           let left =
+             arrow (Eq (eigen_a, eigen_a))
+               (forall [("A", emptyty)]
+                  (Pred (uconst "p" ^^ [eigen_a; uconst "A"],
+                         Irrelevant)))
+           in
+           let logic_a = uvar Logic "?1" 0 in
+           let right =
+             arrow (Eq (logic_a, logic_a))
+               (forall [("A", emptyty)]
+                  (Pred (uconst "p" ^^ [logic_a; uconst "A"],
+                         Irrelevant)))
+           in
+           meta_right_unify left right) ;
 
       test_case "Fresh raised alist with subordination"
         (fun () ->

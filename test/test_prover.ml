@@ -1348,6 +1348,63 @@ let tests =
                 search ())
         ) ;
 
+      test_case "Apply keeps with-binder name when sequent var is not free"
+        (fun () ->
+           setup_prover ()
+             ~goal:"forall (t:i), foo t -> bar t"
+             ~lemmas:[
+               ("myih",
+                "forall (X:i), foo X -> forall (t:i), bar t")] ;
+
+           assert_proof
+             (fun () ->
+                start_proof () ;
+                intros no_hints ;
+                apply (keep "myih") (List.map keep ["H1"]) [] ;
+                assert_pprint_equal "forall t, bar t" (get_hyp "H2") ;
+                apply (keep "H2") [] [("t", parse_uterm "t")] ;
+                search ())
+        ) ;
+
+      test_case "Apply with clause keeps with-binder name"
+        (fun () ->
+           setup_prover ()
+             ~goal:"forall (t:i), foo t -> bar t"
+             ~lemmas:[
+               ("myih",
+                "forall (X:i), foo X -> forall (t:i), bar t")] ;
+
+           assert_proof
+             (fun () ->
+                start_proof () ;
+                intros no_hints ;
+                apply (keep "myih") (List.map keep ["H1"])
+                  [("X", parse_uterm "t")] ;
+                assert_pprint_equal "forall t, bar t" (get_hyp "H2") ;
+                apply (keep "H2") [] [("t", parse_uterm "t")] ;
+                search ())
+        ) ;
+
+      test_case "Intros keeps binder when Eigen var is not free in scope"
+        (fun () ->
+           setup_prover ()
+             ~goal:"forall (X:i), foo X -> \
+                    (forall (t:i), bar t) -> bar X" ;
+
+           intros (user_alt ["t"] []) ;
+           assert_pprint_equal "forall t, bar t" (get_hyp "H2")
+        ) ;
+
+      test_case "Intros renames binder when Eigen var occurs in scope"
+        (fun () ->
+           setup_prover ()
+             ~goal:"forall (X:i), foo X -> \
+                    (forall (t:i), foo X) -> bar X" ;
+
+           intros (user_alt ["t"] []) ;
+           assert_pprint_equal "forall t1, foo t" (get_hyp "H2")
+        ) ;
+
       test_case "Case analysis should preserve the lambda prefix"
         (fun () ->
            process_top_command "Kind expr155 type." ;

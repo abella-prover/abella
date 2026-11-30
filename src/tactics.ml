@@ -52,8 +52,8 @@ let freshen_def ~used ~sr ?(support=[]) head body =
   let tids = capital_tids [head] in
   let (alist, vars) = fresh_raised_alist ~sr ~tag:Eigen ~used ~support tids in
   (List.map term_to_pair vars,
-   replace_term_vars alist head,
-   replace_metaterm_vars alist body)
+   replace_term_vars ~tag:Constant alist head,
+   replace_metaterm_vars ~tag:Constant alist body)
 
 let term_vars_alist tag terms =
   List.map term_to_pair (find_var_refs tag terms)
@@ -81,13 +81,13 @@ let freshen_nameless_clause ~sr ?(support=[]) ~ts clause =
 let freshen_nameless_def ~sr ?(support=[]) ~ts head body =
   let tids = capital_tids [head] in
   let fresh_names = fresh_nameless_alist ~sr ~support ~tag:Logic ~ts tids in
-  let fresh_head = replace_term_vars fresh_names head in
-  let fresh_body = replace_metaterm_vars fresh_names body in
+  let fresh_head = replace_term_vars ~tag:Constant fresh_names head in
+  let fresh_body = replace_metaterm_vars ~tag:Constant fresh_names body in
   (fresh_head, fresh_body)
 
 let freshen_nameless_bindings ~sr ~support ~ts bindings term =
   let alist = fresh_nameless_alist ~sr ~support ~tag:Logic ~ts bindings in
-  replace_metaterm_vars alist term
+  replace_metaterm_vars ~tag:Constant alist term
 
 let existentially_close ~used quant_vars body =
   let bindings : (id * term) list ref = ref [] in
@@ -107,7 +107,7 @@ let existentially_close ~used quant_vars body =
   match List.rev !bindings with
   | [] -> body
   | bindings ->
-      let body = replace_metaterm_vars bindings body in
+      let body = replace_metaterm_vars ~tag:Logic bindings body in
       let bindings =
         List.map (fun (_, xv) -> (term_to_name xv, tc [] xv))
           bindings in
@@ -171,7 +171,7 @@ let object_cut_from obj1 obj2 term =
         List.for_all2 eq_ty ntys (List.map (tc []) permuted)) |>
     List.filter_map begin fun permuted ->
       let tobj =
-        replace_metaterm_vars
+        replace_metaterm_vars ~tag:Nominal
           (combine_checked "matching cut formula to goal"
              nids permuted)
           (Obj(tobj, Irrelevant)) in
@@ -272,7 +272,7 @@ let rec recursive_metaterm_case ~used ~sr term =
   | Binding(Metaterm.Exists, tids, body) ->
       let support = metaterm_support term in
       let (alist, vars) = fresh_raised_alist ~sr ~tag:Eigen ~used ~support tids in
-      let fresh_body = replace_metaterm_vars alist body in
+      let fresh_body = replace_metaterm_vars ~tag:Constant alist body in
       let new_vars = List.map term_to_pair vars in
       let nested =
         recursive_metaterm_case ~used:(new_vars @ used) ~sr fresh_body
@@ -286,7 +286,7 @@ let rec recursive_metaterm_case ~used ~sr term =
       end
   | Binding(Nabla, ids, body) ->
       let alist = make_nabla_alist ids body in
-      let fresh_body = replace_metaterm_vars alist body in
+      let fresh_body = replace_metaterm_vars ~tag:Constant alist body in
       recursive_metaterm_case ~used ~sr fresh_body
   | _ -> Some {stateless_new_vars = [] ; stateless_new_hyps = [term]}
 
@@ -1184,7 +1184,7 @@ let search ~depth:n ~hyps ~clauses ~def_unfold ~sr ~retype
                  ~support:global_support ~tag:Logic ~ts tids, WMagic)
           | _ -> bad_witness ()
         in
-        let body = replace_metaterm_vars alist body in
+        let body = replace_metaterm_vars ~tag:Constant alist body in
         let alist_ut = List.map (fun (x, t) -> (x, Typing.forget_term t)) alist in
         metaterm_aux n hyps body ts ~sc:(fun w -> sc (WExists(alist_ut, w))) ~witness:w
     | Binding(Nabla, tids, body) ->
@@ -1197,7 +1197,7 @@ let search ~depth:n ~hyps ~clauses ~def_unfold ~sr ~retype
           | WMagic -> (make_nabla_alist tids body, WMagic)
           | _ -> bad_witness ()
         in
-        let body = replace_metaterm_vars alist body in
+        let body = replace_metaterm_vars ~tag:Constant alist body in
         metaterm_aux n hyps body ts
           ~sc:(fun w -> sc (WIntros(alist_to_ids alist, w)))
           ~witness:w
@@ -1215,7 +1215,7 @@ let search ~depth:n ~hyps ~clauses ~def_unfold ~sr ~retype
               (fresh_nameless_alist ~sr ~support ~tag:Eigen ~ts tids, WMagic)
           | _ -> bad_witness ()
         in
-        let body = replace_metaterm_vars alist body in
+        let body = replace_metaterm_vars ~tag:Constant alist body in
         let ids = alist_to_ids alist in
         metaterm_aux n hyps body ts
           ~witness:w
@@ -1323,15 +1323,16 @@ let apply_arrow term args =
   (* [HACK] reconcile does not produce failure trails *)
   Context.reconcile !context_pairs ;
   let result = normalize result in
+  let obligations = List.map normalize !obligations in
   let args' = List.fold_left (fun l a ->
                   match a with
                   | None -> l
                   | Some a -> a :: l) [] args in
-  let tms = result :: term :: (!obligations) @ args' in
+  let tms = result :: term :: obligations @ args' in
   if metaterms_contain_tyvar tms then
     failwith "Types of variables are not fully determined"
   else
-    (result, !obligations)
+    (result, obligations)
 
 let try_with_state_all ~fail f =
   let state = get_scoped_bind_state () in
@@ -1386,7 +1387,7 @@ let apply ?(used_nominals=[]) ~sr term args =
                     nabla_ids nominals
                 in
                 let permuted_body =
-                  replace_metaterm_vars alist raised_body in
+                  replace_metaterm_vars ~tag:Constant alist raised_body in
                 Some (apply_arrow permuted_body args)
                 )
           end |>
@@ -1434,7 +1435,10 @@ let rec instantiate_withs term withs =
       let binders', withs' = take_from_binders binders withs in
       let binders_as_withs = List.map (fun (x, t) -> (x, const x t)) binders' in
       let body, used_nominals =
-        instantiate_withs (replace_metaterm_vars (withs' @ binders_as_withs) body) withs
+        instantiate_withs
+          (replace_metaterm_vars ~tag:Constant
+             (withs' @ binders_as_withs) body)
+          withs
       in
       (normalize (forall binders' body), used_nominals)
   | Binding(Nabla, binders, body) ->
@@ -1450,17 +1454,20 @@ let rec instantiate_withs term withs =
           xfr (term_to_string xto) (term_to_string xto)
       with Not_found -> () end ;
       let body, used_nominals =
-        instantiate_withs (replace_metaterm_vars (withs' @ binders_as_withs) body) withs
+        instantiate_withs
+          (replace_metaterm_vars ~tag:Constant
+             (withs' @ binders_as_withs) body)
+          withs
       in
       (normalize (nabla binders' body), nominals @ used_nominals)
   | _ -> (term, [])
 
-let apply_with ~sr ~used term args withs =
+let apply_with ~sr term args withs =
   if args = [] && withs = [] then
     (term, [])
   else
   let term, used_nominals = instantiate_withs term withs in
-  apply ~sr (normalize ~used term) args ~used_nominals
+  apply ~sr (normalize term) args ~used_nominals
 
 (* Backchain *)
 
@@ -1487,6 +1494,7 @@ let backchain_arrow term goal =
       | Unify.UnifyFailure fl -> raise (Unify.UnifyFailure (Unify.FailTrail (1, fl)))
     end
   end ;
+  let obligations = List.map normalize obligations in
   let tms = term :: goal :: obligations in
   if metaterms_contain_tyvar tms then
     failwith "Types of variables are not fully determined"
@@ -1521,7 +1529,7 @@ let backchain ~sr ?(used_nominals=[]) term goal =
                 nabla_ids nominals
             in
             let permuted_body =
-              replace_metaterm_vars alist raised_body in
+              replace_metaterm_vars ~tag:Constant alist raised_body in
             Some (backchain_arrow permuted_body goal))
       end |>
       (function
@@ -1551,5 +1559,5 @@ let permute_nominals perm term =
              (v.name, nominal_var (term_to_name dest) v.ty))
           perm perm'
       in
-      replace_metaterm_vars alist term
+      replace_metaterm_vars ~tag:Nominal alist term
   | _ -> [%bug] "permute_nominals: empty permutation"

@@ -50,7 +50,7 @@ unfold. coinduction. intros. unfold.
     * search.
     * case H12.
       apply concat_ctx2 to H17 H7 H18 H16.
-      witness P5. witness Q4. split.
+      witness P4. witness Q4. split.
       -- search.
       -- backchain CH.
   + apply H6 to H2. witness P3. split.
@@ -71,7 +71,7 @@ unfold. coinduction. intros. unfold.
     * search.
     * case H12.
       apply concat_ctx2 to H17 H16 H18 H7.
-      witness P4. witness Q5. split.
+      witness P4. witness Q4. split.
       -- search.
       -- backchain CH.
   + apply H6 to H1. witness Q3. split.

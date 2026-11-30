@@ -342,14 +342,14 @@ let apply_tests =
         (fun () ->
            let h = freshen "forall E, foo E" in
            let a = const "a" ity in
-           let (t, _) = apply_with ~sr ~used:[] h [] [("E", a)] in
+           let (t, _) = apply_with ~sr h [] [("E", a)] in
              assert_pprint_equal "foo a" t);
 
       test_case "Apply with no arguments should contain logic variables"
         (fun () ->
            let h = freshen "forall A B, rel1 A B" in
            let a = const "a" ity in
-           let (t, _) = apply_with ~sr ~used:[] h [] [("A", a)] in
+           let (t, _) = apply_with ~sr h [] [("A", a)] in
            let logic_vars = metaterm_vars_alist Logic t in
              Alcotest.check Alcotest.bool
                "Should contain logic variable(s)" true
@@ -358,7 +358,7 @@ let apply_tests =
       test_case "Apply with no arguments or withs"
         (fun () ->
            let h = freshen "forall A B, rel1 A B -> rel2 A B" in
-           let (t, obs) = apply_with ~sr ~used:[] h [] [] in
+           let (t, obs) = apply_with ~sr h [] [] in
              Alcotest.check Alcotest.bool "Should have no obligations" true (obs = []) ;
              assert_metaterm_equal h t);
 
@@ -366,7 +366,7 @@ let apply_tests =
         (fun () ->
            let h = freshen "forall (X:i) Y, X = Y -> true" in
            let _, obligations =
-             apply_with ~sr ~used:[] h [None] [("X", nominal_var "n1" ity)]
+             apply_with ~sr h [None] [("X", nominal_var "n1" ity)]
            in
              match obligations with
                | [Eq(_, t2)] ->

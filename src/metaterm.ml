@@ -513,6 +513,27 @@ let replace_term_vars ?tag alist t =
   in
     aux t
 
+let replace_term_tagged_vars alist t =
+  let rec aux t =
+    match observe (hnorm t) with
+    | Var v -> begin
+        match
+          List.find_opt
+            (fun (id, (etag, _)) ->
+              id = v.name && (etag = None || etag = Some v.tag))
+            alist
+        with
+        | Some (_, (_, repl)) -> repl
+        | None -> t
+      end
+    | DB _ -> t
+    | Lam (i, t) -> lambda i (aux t)
+    | App (t, ts) -> app (aux t) (List.map aux ts)
+    | Susp _ -> [%bug] "replace_term_vars: unexpected suspension"
+    | Ptr _ -> [%bug] "replace_term_vars: unexpected pointer"
+  in
+  aux t
+
 let find_free_constants t =
   let terms_aux ts = find_var_refs Constant ts in
   let rec aux t =
@@ -566,48 +587,120 @@ let get_metaterm_used_nominals t =
     |> List.map term_to_pair
 
 let replace_metaterm_vars ?tag alist t =
-  let term_aux alist = replace_term_vars ?tag alist in
-  (* Compute (possibly) free variables at the top-level *)
-  let top_free_vars = List.unique ~cmp:eq_idterm (get_metaterm_used t
-                                   @ get_metaterm_used_nominals t
-                                   @ find_free_constants t)
-  in
-  (* Get the (possiblely) free variables that are not substituted for *)
-  let top_free_unchanged_vars =
-    List.remove_assocs (List.map fst alist) top_free_vars in
-  let rec aux fuvars alist t =
-    match t with
+  if alist = [] then t
+  else
+    let tagged_alist = List.map (fun (x, tm) -> (x, (tag, tm))) alist in
+    let rec aux_binding fuvars alist t =
+      if alist = [] then t
+      else
+        match t with
+        | True | False -> t
+        | Eq (a, b) ->
+            Eq (replace_term_tagged_vars alist a,
+                replace_term_tagged_vars alist b)
+        | Obj (obj, r) ->
+            Obj (map_obj (replace_term_tagged_vars alist) obj, r)
+        | Arrow (a, b) ->
+            Arrow (aux_binding fuvars alist a, aux_binding fuvars alist b)
+        | Or (a, b) ->
+            Or (aux_binding fuvars alist a, aux_binding fuvars alist b)
+        | And (a, b) ->
+            And (aux_binding fuvars alist a, aux_binding fuvars alist b)
+        | Pred (p, r) ->
+            Pred (replace_term_tagged_vars alist p, r)
+        | Binding (binder, bindings, body) as bform ->
+            let alist =
+              List.filter
+                (fun (x, (etag, _)) ->
+                  not (List.mem_assoc x bindings
+                       && (etag = None || etag = Some Constant)))
+                alist
+            in
+            if alist = [] then bform
+            else
+              let new_fvars =
+                get_used (List.map (fun (_, (_, r)) -> r) alist)
+              in
+              let binding_vars =
+                List.map
+                  (fun (id, ty) -> (id, var Constant id 0 ty))
+                  bindings
+              in
+              let (fuvars, alist, rev_bindings) =
+                List.fold_left
+                  (fun (fuvars, alist, rev_bnds) (id, ty) ->
+                    let fuvars = List.remove_assocs [id] fuvars in
+                    if List.mem_assoc id new_fvars then
+                      let all_fvars =
+                        fuvars @ new_fvars @ binding_vars
+                      in
+                      let (bv, _) =
+                        fresh_wrt ~ts:0 Constant id ty all_fvars
+                      in
+                      let bv_pair = term_to_pair bv in
+                      ( bv_pair :: fuvars,
+                        (id, (Some Constant, bv)) :: alist,
+                        (fst bv_pair, ty) :: rev_bnds )
+                    else
+                      let v_pair = (id, var Constant id 0 ty) in
+                      ( v_pair :: fuvars,
+                        alist,
+                        (id, ty) :: rev_bnds ))
+                  (fuvars, alist, [])
+                  bindings
+              in
+              Binding
+                ( binder,
+                  List.rev rev_bindings,
+                  aux_binding fuvars alist body )
+    in
+    let rec aux_top t =
+      match t with
       | True | False -> t
-      | Eq(a, b) -> Eq(term_aux alist a, term_aux alist b)
-      | Obj(obj, r) -> Obj(map_obj (term_aux alist) obj, r)
-      | Arrow(a, b) -> Arrow(aux fuvars alist a, aux fuvars alist b)
-      | Binding(binder, bindings, body) ->
-         let (fuvars, alist, rev_bindings) =
-           List.fold_left
-             begin fun (fuvars, alist, rev_bnds) (id,ty) ->
-             (* Remove the binding variable from the lists for free variables *)
-             let alist = List.remove_assocs [id] alist in
-             let fuvars = List.remove_assocs [id] fuvars in
-             (* Check if the binding variable captures some free variable introduced by substitution *)
-             let new_fvars = get_used (List.map snd alist) in
-             if List.mem_assoc id new_fvars then begin
-                 (* If so, rename the current binding to avoid capturing free variables *)
-                 let all_fvars = fuvars @ new_fvars in
-                 let (bv, _) = fresh_wrt ~ts:0 Constant id ty all_fvars in
-                 (fuvars, (id, bv)::alist, (term_to_name bv, ty)::rev_bnds)
-               end
-             else
-               (* If not, keep the binding unchanged *)
-               ((term_to_pair (var Constant id 0 ty))::fuvars, alist, (id,ty)::rev_bnds)
-             end (fuvars, alist, []) bindings
-         in
-         Binding(binder, (List.rev rev_bindings),
-                 (aux fuvars alist body))
-      | Or(a, b) -> Or(aux fuvars alist a, aux fuvars alist b)
-      | And(a, b) -> And(aux fuvars alist a, aux fuvars alist b)
-      | Pred(p, r) -> Pred(term_aux alist p, r)
-  in
-    aux top_free_unchanged_vars alist t
+      | Eq (a, b) ->
+          Eq (replace_term_vars ?tag alist a,
+              replace_term_vars ?tag alist b)
+      | Obj (obj, r) ->
+          Obj (map_obj (replace_term_vars ?tag alist) obj, r)
+      | Arrow (a, b) -> Arrow (aux_top a, aux_top b)
+      | Or (a, b) -> Or (aux_top a, aux_top b)
+      | And (a, b) -> And (aux_top a, aux_top b)
+      | Pred (p, r) -> Pred (replace_term_vars ?tag alist p, r)
+      | Binding _ as bform ->
+          let free_eigens = get_metaterm_used bform in
+          let free_nominals = get_metaterm_used_nominals bform in
+          let free_consts = find_free_constants bform in
+          let free_logics =
+            bform |> collect_terms |> find_var_refs Logic
+            |> List.map term_to_pair
+          in
+          let is_free x =
+            match tag with
+            | Some Eigen -> List.mem_assoc x free_eigens
+            | Some Nominal -> List.mem_assoc x free_nominals
+            | Some Constant -> List.mem_assoc x free_consts
+            | Some Logic -> List.mem_assoc x free_logics
+            | None ->
+                List.mem_assoc x free_eigens
+                || List.mem_assoc x free_nominals
+                || List.mem_assoc x free_consts
+                || List.mem_assoc x free_logics
+          in
+          let active =
+            List.filter (fun (x, _) -> is_free x) tagged_alist
+          in
+          if active = [] then bform
+          else
+            let top_free_vars =
+              List.unique ~cmp:eq_idterm
+                (free_eigens @ free_nominals @ free_consts)
+            in
+            let fuvars =
+              List.remove_assocs (List.map fst active) top_free_vars
+            in
+            aux_binding fuvars active bform
+    in
+    aux_top t
 
 let fresh_nominals_by_list tys used_names =
   let p = prefix Nominal in
@@ -659,36 +752,52 @@ let normalize_obj ~parity:_ ~bindstack obj =
 
 let normalize_binders ?(used = []) form =
   let aux_term rens t = replace_term_vars ~tag:Constant rens t in
-  let rec aux rens used form = match form with
+  let rec aux rens enclosing form = match form with
     | True | False -> form
     | Eq (a, b)    -> Eq (aux_term rens a, aux_term rens b)
     | Obj (obj, r) -> Obj (map_obj (aux_term rens) obj, r)
-    | Arrow (a, b) -> Arrow (aux rens used a, aux rens used b)
-    | Or (a, b)    -> Or (aux rens used a, aux rens used b)
-    | And (a, b)   -> And (aux rens used a, aux rens used b)
+    | Arrow (a, b) -> Arrow (aux rens enclosing a, aux rens enclosing b)
+    | Or (a, b)    -> Or (aux rens enclosing a, aux rens enclosing b)
+    | And (a, b)   -> And (aux rens enclosing a, aux rens enclosing b)
     | Pred (p, r)  -> Pred (aux_term rens p, r)
-    | Binding (binder, bvars, body) ->
-        let (rens, used, rev_bvars) = List.fold_left begin
-            fun (rens, used, bvars) (v, ty) ->
-              if List.mem_assoc v used then begin
-                let (fv, used) = fresh_wrt ~ts:0 Constant v ty used in
-                let rens = (v, fv) :: rens in
-                let bvars = (term_to_name fv, ty) :: bvars in
-                (rens, used, bvars)
-              end else begin
-                let used = term_to_pair (var Constant v 0 ty) :: used in
+    | Binding (binder, bvars, body) as bform ->
+        let free_consts =
+          find_free_constants bform
+          |> List.map (fun ((c, _) as pair) ->
+              match List.assoc_opt c rens with
+              | Some fv -> term_to_pair fv
+              | None -> pair)
+        in
+        let local_used =
+          get_metaterm_used body
+          @ get_metaterm_used_nominals body
+          @ free_consts
+          @ enclosing
+        in
+        let (rens, enclosing, _, rev_bvars) =
+          List.fold_left
+            (fun (rens, enclosing, local_used, bvars) (v, ty) ->
+              if List.mem_assoc v local_used then
+                let (fv, local_used) =
+                  fresh_wrt ~ts:0 Constant v ty local_used
+                in
+                let fv_pair = term_to_pair fv in
+                let rens = (v, fv) :: List.remove_assocs [v] rens in
+                let enclosing = fv_pair :: enclosing in
+                let bvars = (fst fv_pair, ty) :: bvars in
+                (rens, enclosing, local_used, bvars)
+              else
+                let v_pair = term_to_pair (var Constant v 0 ty) in
+                let rens = List.remove_assocs [v] rens in
+                let enclosing = v_pair :: enclosing in
+                let local_used = v_pair :: local_used in
                 let bvars = (v, ty) :: bvars in
-                (rens, used, bvars)
-              end
-          end (rens, used, []) bvars
+                (rens, enclosing, local_used, bvars))
+            (rens, enclosing, local_used, []) bvars
         in
         let bvars = List.rev rev_bvars in
-        binding binder bvars (aux rens used body)
+        binding binder bvars (aux rens enclosing body)
   in
-  let used = get_metaterm_used form
-             @ get_metaterm_used_nominals form
-             @ find_free_constants form
-             @ used in
   aux [] used form
 
 let replace_term_typed_nominals alist t =
@@ -809,8 +918,8 @@ let rec meta_right_unify t1 t2 =
         let alist1 = List.combine (List.map fst tids1) new_bindings1 in
         let alist2 = List.combine (List.map fst tids2) new_bindings2 in
         meta_right_unify
-          (replace_metaterm_vars alist1 t1)
-          (replace_metaterm_vars alist2 t2)
+          (replace_metaterm_vars ~tag:Constant alist1 t1)
+          (replace_metaterm_vars ~tag:Constant alist2 t2)
     | _, _ -> raise (UnifyFailure Generic)
 
 and tids_unifyable tids1 tids2 =
@@ -856,7 +965,9 @@ let all_meta_right_permute_unify ~sc t1 t2 =
             (unwind_state
                (fun perm_support_t1 ->
                   let alist = List.combine support_t2_names perm_support_t1 in
-                    if try_meta_right_unify t1 (replace_metaterm_vars alist t2) then sc ()))
+                    if try_meta_right_unify t1
+                         (replace_metaterm_vars ~tag:Nominal alist t2)
+                    then sc ()))
 
 (* Check for derivability between objects under permutations. Need
    goal.right to unify with hyp.right and also hyp.context subcontext

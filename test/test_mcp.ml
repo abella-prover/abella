@@ -1532,6 +1532,135 @@ let test_scoped_only_and_skip () =
     check string "get_state before skip line code" "skip_line_not_reached"
       (get_string "code" (Option.get (field "error" r_gs_line))))
 
+(* 21. timeout parameter *)
+let slow_timeout_thm =
+  "Define q : prop by q := q; q := q; q := q; q := q; q := q; q := q.\n\
+   Theorem t : q.\n\
+   search 10.\n"
+
+let slow_timeout_prefix =
+  "Define q : prop by q := q; q := q; q := q; q := q; q := q; q := q.\n\
+   Theorem t : q.\n"
+
+let test_timeout () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    let check_file id extra =
+      rpc_call p ~id ~tool:"check_file"
+        ~args:(`Assoc ([
+          "session_id", `String sid ;
+          "path", `String "slow.thm" ;
+          "contents", `String slow_timeout_thm ;
+        ] @ extra))
+      |> unwrap_tool_result
+    in
+    let (e0, b0) = check_file 2 ["timeout", `Int 0] in
+    check bool "timeout 0 isError=true" true e0 ;
+    check bool "timeout 0 ok=false" false (get_bool "ok" b0) ;
+    let (en, _) = check_file 3 ["timeout", `Int (-5)] in
+    check bool "negative timeout isError=true" true en ;
+    let (es, _) = check_file 4 ["timeout", `String "soon"] in
+    check bool "string timeout isError=true" true es ;
+    let (et, bt) = check_file 5 ["timeout", `Float 1.0] in
+    check bool "timeout isError=false (recoverable)" false et ;
+    check bool "timeout ok=false" false (get_bool "ok" bt) ;
+    check bool "timeout recoverable" true (get_bool "recoverable" bt) ;
+    check string "timeout code" "timeout"
+      (get_string "code" (Option.get (field "error" bt))) ;
+    let (eu, ru) =
+      rpc_call p ~id:6 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "fast.thm" ;
+          "contents", `String sample_thm_a ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "usable after timeout" false eu ;
+    check bool "fast check ok" true (get_bool "ok" ru) ;
+    let (ep, rp) =
+      rpc_call p ~id:7 ~tool:"try_tactic"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "slow.thm" ;
+          "contents", `String slow_timeout_prefix ;
+          "line", `Int 2 ;
+          "tactic", `String "search 8." ;
+          "timeout", `Float 1.0 ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "probe timeout isError=false" false ep ;
+    check bool "probe timeout ok=false" false (get_bool "ok" rp) ;
+    check string "probe timeout code" "timeout"
+      (get_string "code" (Option.get (field "error" rp))) ;
+    let list_req =
+      `Assoc [
+        "jsonrpc", `String "2.0" ;
+        "id", `Int 8 ;
+        "method", `String "tools/list" ;
+        "params", `Assoc [] ;
+      ]
+    in
+    send_rpc p list_req ;
+    let list_resp = read_rpc p in
+    let tools =
+      match list_resp with
+      | `Assoc fs -> begin
+          match List.assoc_opt "result" fs with
+          | Some (`Assoc rfs) -> begin
+              match List.assoc_opt "tools" rfs with
+              | Some (`List ts) -> ts
+              | _ -> fail "tools/list has no tools"
+            end
+          | _ -> fail "tools/list has no result"
+        end
+      | _ -> fail "bad tools/list response"
+    in
+    let find_tool name =
+      match
+        List.find_opt
+          (fun t -> field "name" t = Some (`String name))
+          tools
+      with
+      | Some t -> t
+      | None -> fail ("missing tool " ^ name)
+    in
+    let has_timeout name =
+      match find_tool name with
+      | `Assoc fs -> begin
+          match List.assoc_opt "inputSchema" fs with
+          | Some (`Assoc sfs) -> begin
+              match List.assoc_opt "properties" sfs with
+              | Some (`Assoc ps) -> List.mem_assoc "timeout" ps
+              | _ -> fail ("no properties for " ^ name)
+            end
+          | _ -> fail ("no inputSchema for " ^ name)
+        end
+      | _ -> fail ("bad schema for " ^ name)
+    in
+    List.iter
+      (fun name ->
+        check bool (name ^ " schema has timeout") true (has_timeout name))
+      ["check_file" ; "get_state" ; "try_tactic" ; "search_lemmas" ; "show"])
+
+(* 22. with_proof_timeout unit behavior *)
+let test_proof_timeout_unit () =
+  let quick = Mcp_worker.with_proof_timeout 5.0 (fun () -> 42) in
+  check bool "quick work completes without firing" true
+    (match quick with Mcp_worker.Completed (42, false) -> true | _ -> false) ;
+  let res =
+    Mcp_worker.with_proof_timeout 0.2 (fun () ->
+      let acc = ref 0 in
+      for i = 1 to 10000000000 do
+        acc := Sys.opaque_identity (!acc + (i land 7))
+      done ;
+      !acc)
+  in
+  check bool "busy loop is interrupted as Timed_out" true
+    (match res with Mcp_worker.Timed_out -> true | _ -> false)
+
 let () =
   run "abella_mcp" [
     "multi-session", [
@@ -1561,5 +1690,7 @@ let () =
       test_case "check_file interactions" `Quick test_check_file_interactions ;
       test_case "scoped checking with only and skip" `Quick
         test_scoped_only_and_skip ;
+      test_case "timeout parameter" `Quick test_timeout ;
+      test_case "with_proof_timeout unit" `Quick test_proof_timeout_unit ;
     ] ;
   ]

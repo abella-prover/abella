@@ -421,6 +421,105 @@ let get_bool args key ~default =
     end
   | _ -> default
 
+let default_timeout_s = 60.0
+
+let get_timeout args =
+  match args with
+  | `Assoc fields -> begin
+      match List.assoc_opt "timeout" fields with
+      | None | Some `Null -> Ok default_timeout_s
+      | Some (`Int n) ->
+          if n > 0 then Ok (float_of_int n)
+          else Error "Invalid timeout parameter: expected a positive \
+                      number of seconds."
+      | Some (`Float f) ->
+          if f = f && f > 0. && f < infinity then Ok f
+          else Error "Invalid timeout parameter: expected a positive \
+                      number of seconds."
+      | Some _ ->
+          Error "Invalid timeout parameter: expected a positive number \
+                 of seconds."
+    end
+  | _ -> Ok default_timeout_s
+
+let interrupted_text = "Interrupted (use Ctrl-D to quit)"
+
+let is_interrupted_text s =
+  let needle = interrupted_text in
+  let nl = String.length needle and hl = String.length s in
+  let rec spin i =
+    i + nl <= hl && (String.sub s i nl = needle || spin (i + 1))
+  in
+  nl = 0 || spin 0
+
+let is_interrupted_messages (msgs : J.t list) =
+  List.exists
+    (function
+      | `Assoc fields -> begin
+          match List.assoc_opt "type" fields,
+                List.assoc_opt "severity" fields,
+                List.assoc_opt "message" fields with
+          | Some (`String "system_message"),
+            Some (`String "error"),
+            Some (`String msg) -> is_interrupted_text msg
+          | _ -> false
+        end
+      | _ -> false)
+    msgs
+
+let is_interrupted_outcome (out : Session.outcome) =
+  is_interrupted_messages out.Session.messages
+
+(* Run [f] with a real-time alarm that raises [Driver.Setup.UserInterrupt]
+   (the same exception as Ctrl-C) to abort a looping tactic. The driver
+   catches it per command, undoes that command, and reports an
+   "Interrupted" message, so the incremental prefix cache stays valid. *)
+type 'a timeout_outcome =
+  | Completed of 'a * bool
+  | Timed_out
+
+let timeout_fired = ref false
+
+let with_proof_timeout timeout_s f =
+  timeout_fired := false ;
+  let old_handler =
+    Sys.signal Sys.sigalrm
+      (Sys.Signal_handle
+         (fun _ -> timeout_fired := true ; raise Driver.Setup.UserInterrupt))
+  in
+  let old_timer =
+    Unix.setitimer Unix.ITIMER_REAL
+      { Unix.it_interval = 0.0 ; it_value = timeout_s }
+  in
+  let restore () =
+    (try
+       ignore
+         (Unix.setitimer Unix.ITIMER_REAL
+            { Unix.it_interval = 0.0 ; it_value = 0.0 })
+     with _ -> ()) ;
+    (try Sys.set_signal Sys.sigalrm old_handler with _ -> ()) ;
+    ignore old_timer
+  in
+  try
+    let r = f () in
+    let was_fired = !timeout_fired in
+    restore () ;
+    Completed (r, was_fired)
+  with
+  | Driver.Setup.UserInterrupt when !timeout_fired ->
+      restore () ;
+      Timed_out
+  | e ->
+      restore () ;
+      raise e
+
+let timeout_message timeout_s =
+  Printf.sprintf
+    "Timed out after %.1f seconds. Retry with a larger timeout or a \
+     smaller scope (for example, an earlier line or a single theorem \
+     with only/skip)."
+    timeout_s
+
 let parse_name_mode = function
   | None | Some "relaxed" -> Ok `relaxed
   | Some "warn" -> Ok `warn
@@ -506,6 +605,51 @@ let load_contents args path =
       try Ok (read_file path)
       with Sys_error msg -> Error msg
 
+let generic_timeout_json ~timeout_s =
+  `Assoc [
+    "ok", `Bool false ;
+    "recoverable", `Bool true ;
+    "reused_prefix", `Int (List.length cache.executed) ;
+    "warnings", `List (List.map warning_to_json (cached_warnings ())) ;
+    "error", `Assoc [
+      "code", `String "timeout" ;
+      "message", `String (timeout_message timeout_s) ;
+    ] ;
+  ]
+
+let try_tactic_timeout_json ~timeout_s ~tactic =
+  `Assoc [
+    "ok", `Bool false ;
+    "recoverable", `Bool true ;
+    "tactic", `String tactic ;
+    "reused_prefix", `Int (List.length cache.executed) ;
+    "warnings", `List (List.map warning_to_json (cached_warnings ())) ;
+    "error", `Assoc [
+      "code", `String "timeout" ;
+      "message", `String (timeout_message timeout_s) ;
+    ] ;
+  ]
+
+let timeout_exec_json ~timeout_s (c : Session.command_chunk)
+    reused cmd_warnings =
+  let all_warnings = cached_warnings () @ cmd_warnings in
+  `Assoc [
+    "ok", `Bool false ;
+    "recoverable", `Bool true ;
+    "reused_prefix", `Int reused ;
+    "warnings", `List (List.map warning_to_json all_warnings) ;
+    "error", `Assoc [
+      "code", `String "timeout" ;
+      "message", `String (timeout_message timeout_s) ;
+      "line", `Int c.Session.start.line ;
+      "col", `Int (c.Session.start.offset - c.Session.start.bol + 1) ;
+      "command", `String (String.trim c.Session.text) ;
+      "in_proof", `Bool (Session.in_proof ()) ;
+      "state", state_json_or_null () ;
+      "display", `String (Session.current_display ()) ;
+    ] ;
+  ]
+
 let sync_from_args args ?(allow_only = false) ?(interactions = false)
     ?until_line ?(position = `after) () =
   match get_string args "path" with
@@ -588,24 +732,41 @@ let unfocused_extra_fields () =
 (* Tool implementations *)
 
 let tool_check_file args =
-  let interactions = get_bool args "interactions" ~default:false in
-  match sync_from_args args ~allow_only:true ~interactions () with
-  | Error e -> sync_error_json ~interactions e
-  | Ok (checked, reused) ->
-      let warnings = cached_warnings () in
-      let extra =
-        if interactions then ["interactions", `List (cached_interactions ())]
-        else []
+  match get_timeout args with
+  | Error msg -> sync_error_json (`Arg_error msg)
+  | Ok timeout_s ->
+      let interactions = get_bool args "interactions" ~default:false in
+      let sync_call () =
+        sync_from_args args ~allow_only:true ~interactions ()
       in
-      `Assoc ([
-        "ok", `Bool true ;
-        "commands_checked", `Int checked ;
-        "reused_prefix", `Int reused ;
-        "in_proof", `Bool (Session.in_proof ()) ;
-        "state", state_json_or_null () ;
-        "display", `String (Session.current_display ()) ;
-        "warnings", `List (List.map warning_to_json warnings) ;
-      ] @ unfocused_extra_fields () @ extra)
+      match with_proof_timeout timeout_s sync_call with
+      | Timed_out -> generic_timeout_json ~timeout_s
+      | Completed (sync_res, fired) -> begin
+          match sync_res with
+          | Error (`Exec_error (c, out, reused, cmd_warnings))
+            when fired && is_interrupted_outcome out ->
+              timeout_exec_json ~timeout_s c reused cmd_warnings
+          | Error (`Arg_error msg)
+            when fired && is_interrupted_text msg ->
+              generic_timeout_json ~timeout_s
+          | Error e -> sync_error_json ~interactions e
+          | Ok (checked, reused) ->
+              let warnings = cached_warnings () in
+              let extra =
+                if interactions then
+                  ["interactions", `List (cached_interactions ())]
+                else []
+              in
+              `Assoc ([
+                "ok", `Bool true ;
+                "commands_checked", `Int checked ;
+                "reused_prefix", `Int reused ;
+                "in_proof", `Bool (Session.in_proof ()) ;
+                "state", state_json_or_null () ;
+                "display", `String (Session.current_display ()) ;
+                "warnings", `List (List.map warning_to_json warnings) ;
+              ] @ unfocused_extra_fields () @ extra)
+        end
 
 let tool_get_state args =
   match get_int args "line" with
@@ -620,47 +781,64 @@ let tool_get_state args =
       match parse_position (get_string args "position") with
       | Error msg -> sync_error_json (`Arg_error msg)
       | Ok position ->
-          let focus = get_bool args "focus" ~default:false in
-          let all_subgoals = get_bool args "all_subgoals" ~default:false in
-          match sync_from_args args ~until_line:line ~position () with
-          | Error e -> sync_error_json e
-          | Ok (checked, reused) ->
-              let warnings = cached_warnings () in
-              let focus_result =
-                if focus then
-                  Session.next_unfocused_subgoal
-                    ~include_subgoals:all_subgoals ()
-                else None
+          match get_timeout args with
+          | Error msg -> sync_error_json (`Arg_error msg)
+          | Ok timeout_s ->
+              let focus = get_bool args "focus" ~default:false in
+              let all_subgoals = get_bool args "all_subgoals" ~default:false in
+              let sync_call () =
+                sync_from_args args ~until_line:line ~position ()
               in
-              let (state, display, extra) =
-                match focus_result with
-                | Some (bullet, st, disp, subgoals_opt) ->
-                    let sg_field =
-                      match subgoals_opt with
-                      | Some sgs -> ["subgoals", `List sgs]
-                      | None -> []
-                    in
-                    (st, disp, ("focused_bullet", `String bullet) :: sg_field)
-                | None ->
-                    let sg_field =
-                      if all_subgoals then
-                        ["subgoals", `List (Session.all_subgoals ())]
-                      else []
-                    in
-                    (state_json_or_null (),
-                     Session.current_display (),
-                     unfocused_extra_fields () @ sg_field)
-              in
-              `Assoc ([
-                "ok", `Bool true ;
-                "line", `Int line ;
-                "commands_checked", `Int checked ;
-                "reused_prefix", `Int reused ;
-                "in_proof", `Bool (Session.in_proof ()) ;
-                "state", state ;
-                "display", `String display ;
-                "warnings", `List (List.map warning_to_json warnings) ;
-              ] @ extra)
+              match with_proof_timeout timeout_s sync_call with
+              | Timed_out -> generic_timeout_json ~timeout_s
+              | Completed (sync_res, fired) -> begin
+                  match sync_res with
+                  | Error (`Exec_error (c, out, reused, cmd_warnings))
+                    when fired && is_interrupted_outcome out ->
+                      timeout_exec_json ~timeout_s c reused cmd_warnings
+                  | Error (`Arg_error msg)
+                    when fired && is_interrupted_text msg ->
+                      generic_timeout_json ~timeout_s
+                  | Error e -> sync_error_json e
+                  | Ok (checked, reused) ->
+                      let warnings = cached_warnings () in
+                      let focus_result =
+                        if focus then
+                          Session.next_unfocused_subgoal
+                            ~include_subgoals:all_subgoals ()
+                        else None
+                      in
+                      let (state, display, extra) =
+                        match focus_result with
+                        | Some (bullet, st, disp, subgoals_opt) ->
+                            let sg_field =
+                              match subgoals_opt with
+                              | Some sgs -> ["subgoals", `List sgs]
+                              | None -> []
+                            in
+                            (st, disp,
+                             ("focused_bullet", `String bullet) :: sg_field)
+                        | None ->
+                            let sg_field =
+                              if all_subgoals then
+                                ["subgoals", `List (Session.all_subgoals ())]
+                              else []
+                            in
+                            (state_json_or_null (),
+                             Session.current_display (),
+                             unfocused_extra_fields () @ sg_field)
+                      in
+                      `Assoc ([
+                        "ok", `Bool true ;
+                        "line", `Int line ;
+                        "commands_checked", `Int checked ;
+                        "reused_prefix", `Int reused ;
+                        "in_proof", `Bool (Session.in_proof ()) ;
+                        "state", state ;
+                        "display", `String display ;
+                        "warnings", `List (List.map warning_to_json warnings) ;
+                      ] @ extra)
+                end
 
 let normalize_tactic_text s =
   let s = String.trim s in
@@ -736,82 +914,138 @@ let tool_try_tactic args =
       match parse_position (get_string args "position") with
       | Error msg -> sync_error_json (`Arg_error msg)
       | Ok position ->
-          let focus = get_bool args "focus" ~default:false in
-          match sync_from_args args ~until_line:line ~position () with
-          | Error e -> sync_error_json e
-          | Ok (_checked, reused) ->
-              let tactic = normalize_tactic_text raw_tactic in
-              let scan = Session.scan_commands ~filename:"<tactic>" tactic in
-              if tactic = "" || scan.commands = [] then
-                tactic_response ~ok:false ~tactic ~reused
-                  ~error:"Empty tactic" ()
-              else
-                match scan.error with
-                | Some err ->
-                    tactic_response ~ok:false ~tactic ~reused
-                      ~error:err.message ()
-                | None ->
-                    Session.speculative (fun () ->
-                      let focus_err =
-                        if focus then
-                          match Session.next_bullet () with
-                          | Some b ->
-                              let out = Session.process ~filename:"<focus>" b in
-                              if out.ok then None
-                              else Some (b, out)
-                          | None -> None
-                        else None
-                      in
-                      match focus_err with
-                      | Some (b, out) ->
+          match get_timeout args with
+          | Error msg -> sync_error_json (`Arg_error msg)
+          | Ok timeout_s ->
+              let focus = get_bool args "focus" ~default:false in
+              let run () =
+                match sync_from_args args ~until_line:line ~position () with
+                | Error (`Exec_error (c, out, reused, cmd_warnings))
+                  when !timeout_fired && is_interrupted_outcome out ->
+                    timeout_exec_json ~timeout_s c reused cmd_warnings
+                | Error (`Arg_error msg)
+                  when !timeout_fired && is_interrupted_text msg ->
+                    generic_timeout_json ~timeout_s
+                | Error e -> sync_error_json e
+                | Ok (_checked, reused) ->
+                    let tactic = normalize_tactic_text raw_tactic in
+                    let scan =
+                      Session.scan_commands ~filename:"<tactic>" tactic
+                    in
+                    if tactic = "" || scan.commands = [] then
+                      tactic_response ~ok:false ~tactic ~reused
+                        ~error:"Empty tactic" ()
+                    else
+                      match scan.error with
+                      | Some err ->
                           tactic_response ~ok:false ~tactic ~reused
-                            ~failed_command:b
-                            ~error:(extract_error_message out.messages)
-                            ~messages:(extract_messages_text out.messages)
-                            ()
+                            ~error:err.message ()
                       | None ->
-                          let rec run_chunks count acc_msgs acc_warns = function
-                            | [] ->
-                                let messages = List.rev acc_msgs in
-                                let warnings = List.rev acc_warns in
-                                let completed =
-                                  List.exists
-                                    (fun m ->
-                                      String.starts_with
-                                        ~prefix:"Proof completed" m)
-                                    messages
-                                in
-                                tactic_response ~ok:true ~tactic ~reused
-                                  ~commands_run:count
-                                  ~completed_proof:completed
-                                  ~warnings ~messages ()
-                            | (c : Session.command_chunk) :: rest ->
-                                let out =
-                                  Session.process ~filename:"<tactic>"
-                                    (String.trim c.text)
-                                in
-                                let msgs = extract_messages_text out.messages in
-                                let warns =
-                                  extract_warnings ~probe_line:line c
-                                    out.messages
-                                in
-                                let acc_msgs = List.rev_append msgs acc_msgs in
-                                let acc_warns =
-                                  List.rev_append warns acc_warns
-                                in
-                                if out.ok then
-                                  run_chunks (count + 1) acc_msgs acc_warns rest
-                                else
-                                  tactic_response ~ok:false ~tactic ~reused
-                                    ~commands_run:count
-                                    ~failed_command:(String.trim c.text)
-                                    ~failed_command_offset:c.start.offset
-                                    ~warnings:(List.rev acc_warns)
-                                    ~messages:(List.rev acc_msgs)
-                                    ~error:(extract_error_message out.messages)
-                                    ()
+                          let probe () =
+                            Session.speculative (fun () ->
+                              let focus_err =
+                                if focus then
+                                  match Session.next_bullet () with
+                                  | Some b ->
+                                      let out =
+                                        Session.process ~filename:"<focus>" b
+                                      in
+                                      if out.ok then None
+                                      else Some (b, out)
+                                  | None -> None
+                                else None
+                              in
+                              match focus_err with
+                              | Some (_b, out)
+                                when !timeout_fired
+                                     && is_interrupted_outcome out ->
+                                  `Timeout
+                              | Some (b, out) ->
+                                  `Response
+                                    (tactic_response ~ok:false ~tactic ~reused
+                                       ~failed_command:b
+                                       ~error:(extract_error_message
+                                                 out.messages)
+                                       ~messages:(extract_messages_text
+                                                    out.messages)
+                                       ())
+                              | None ->
+                                  let rec run_chunks count acc_msgs acc_warns =
+                                    function
+                                    | [] ->
+                                        let messages = List.rev acc_msgs in
+                                        let warnings = List.rev acc_warns in
+                                        let completed =
+                                          List.exists
+                                            (fun m ->
+                                              String.starts_with
+                                                ~prefix:"Proof completed" m)
+                                            messages
+                                        in
+                                        `Response
+                                          (tactic_response ~ok:true ~tactic
+                                             ~reused ~commands_run:count
+                                             ~completed_proof:completed
+                                             ~warnings ~messages ())
+                                    | (c : Session.command_chunk) :: rest ->
+                                        let out =
+                                          Session.process
+                                            ~filename:"<tactic>"
+                                            (String.trim c.text)
+                                        in
+                                        if !timeout_fired
+                                           && is_interrupted_outcome out then
+                                          `Timeout
+                                        else begin
+                                          let msgs =
+                                            extract_messages_text out.messages
+                                          in
+                                          let warns =
+                                            extract_warnings ~probe_line:line c
+                                              out.messages
+                                          in
+                                          let acc_msgs =
+                                            List.rev_append msgs acc_msgs
+                                          in
+                                          let acc_warns =
+                                            List.rev_append warns acc_warns
+                                          in
+                                          if out.ok then
+                                            run_chunks (count + 1) acc_msgs
+                                              acc_warns rest
+                                          else
+                                            `Response
+                                              (tactic_response ~ok:false
+                                                 ~tactic ~reused
+                                                 ~commands_run:count
+                                                 ~failed_command:
+                                                   (String.trim c.text)
+                                                 ~failed_command_offset:
+                                                   c.start.offset
+                                                 ~warnings:(List.rev acc_warns)
+                                                 ~messages:(List.rev acc_msgs)
+                                                 ~error:(extract_error_message
+                                                           out.messages)
+                                                 ())
+                                        end
+                                  in
+                                  run_chunks 0 [] [] scan.commands)
                           in
-                          run_chunks 0 [] [] scan.commands)
+                          match probe () with
+                          | `Timeout ->
+                              try_tactic_timeout_json ~timeout_s ~tactic
+                          | `Response json -> json
+              in
+              match with_proof_timeout timeout_s run with
+              | Timed_out ->
+                  let tactic = normalize_tactic_text raw_tactic in
+                  try_tactic_timeout_json ~timeout_s ~tactic
+              | Completed (json, fired) ->
+                  if fired
+                     && is_interrupted_text (J.to_string json) then
+                    let tactic = normalize_tactic_text raw_tactic in
+                    try_tactic_timeout_json ~timeout_s ~tactic
+                  else json
 
 let contains_ci ~needle haystack =
   let n = String.lowercase_ascii needle in
@@ -825,12 +1059,25 @@ let contains_ci ~needle haystack =
     spin 0
 
 let tool_search_lemmas args =
-  let query = Option.value (get_string args "query") ~default:"" in
-  let limit = Option.value (get_int args "limit") ~default:20 in
-  let until_line = get_int args "line" in
-  match sync_from_args args ?until_line () with
-  | Error e -> sync_error_json e
-  | Ok _ ->
+  match get_timeout args with
+  | Error msg -> sync_error_json (`Arg_error msg)
+  | Ok timeout_s ->
+      let query = Option.value (get_string args "query") ~default:"" in
+      let limit = Option.value (get_int args "limit") ~default:20 in
+      let until_line = get_int args "line" in
+      let sync_call () = sync_from_args args ?until_line () in
+      match with_proof_timeout timeout_s sync_call with
+      | Timed_out -> generic_timeout_json ~timeout_s
+      | Completed (sync_res, fired) -> begin
+          match sync_res with
+          | Error (`Exec_error (c, out, reused, cmd_warnings))
+            when fired && is_interrupted_outcome out ->
+              timeout_exec_json ~timeout_s c reused cmd_warnings
+          | Error (`Arg_error msg)
+            when fired && is_interrupted_text msg ->
+              generic_timeout_json ~timeout_s
+          | Error e -> sync_error_json e
+          | Ok _ ->
       let matches = ref [] in
       Hashtbl.iter
         (fun name (tys, thm) ->
@@ -856,6 +1103,7 @@ let tool_search_lemmas args =
               "statement", `String stmt ;
             ]) limited) ;
       ]
+        end
 
 let format_def (def : Types.def) =
   let kw = match def.flavor with
@@ -891,59 +1139,74 @@ let tool_show args =
         ] ;
       ]
   | Some name ->
-      let until_line = get_int args "line" in
-      match sync_from_args args ?until_line () with
-      | Error e -> sync_error_json e
-      | Ok _ ->
-          try
-            let text =
-              Format.asprintf "%t" (Prover.show name) |> String.trim
-            in
-            `Assoc [
-              "ok", `Bool true ;
-              "name", `String name ;
-              "kind", `String "theorem_or_sealed" ;
-              "definition", `String text ;
-            ]
-          with _ ->
-            begin match Hashtbl.find_opt Prover.defs_table name with
-            | Some def ->
-                `Assoc [
-                  "ok", `Bool true ;
-                  "name", `String name ;
-                  "kind", `String "definition" ;
-                  "definition", `String (format_def def) ;
-                ]
-            | None ->
-                if Session.current_theorem () = Some name then
-                  let msg =
-                    Printf.sprintf "Theorem %s is still in progress" name
-                  in
-                  `Assoc [
-                    "ok", `Bool false ;
-                    "recoverable", `Bool true ;
-                    "name", `String name ;
-                    "in_progress", `Bool true ;
-                    "error", `Assoc [
-                      "code", `String "theorem_in_progress" ;
-                      "message", `String msg ;
-                    ] ;
-                  ]
-                else
-                  let msg =
-                    Printf.sprintf
-                      "Unknown theorem, sealed type, or definition: %s"
-                      name
-                  in
-                  `Assoc [
-                    "ok", `Bool false ;
-                    "recoverable", `Bool true ;
-                    "name", `String name ;
-                    "error", `Assoc [
-                      "code", `String "not_found" ;
-                      "message", `String msg ;
-                    ] ;
-                  ]
+      match get_timeout args with
+      | Error msg -> sync_error_json (`Arg_error msg)
+      | Ok timeout_s ->
+          let until_line = get_int args "line" in
+          let sync_call () = sync_from_args args ?until_line () in
+          match with_proof_timeout timeout_s sync_call with
+          | Timed_out -> generic_timeout_json ~timeout_s
+          | Completed (sync_res, fired) -> begin
+              match sync_res with
+              | Error (`Exec_error (c, out, reused, cmd_warnings))
+                when fired && is_interrupted_outcome out ->
+                  timeout_exec_json ~timeout_s c reused cmd_warnings
+              | Error (`Arg_error msg)
+                when fired && is_interrupted_text msg ->
+                  generic_timeout_json ~timeout_s
+              | Error e -> sync_error_json e
+              | Ok _ ->
+                  try
+                    let text =
+                      Format.asprintf "%t" (Prover.show name) |> String.trim
+                    in
+                    `Assoc [
+                      "ok", `Bool true ;
+                      "name", `String name ;
+                      "kind", `String "theorem_or_sealed" ;
+                      "definition", `String text ;
+                    ]
+                  with _ ->
+                    begin match Hashtbl.find_opt Prover.defs_table name with
+                    | Some def ->
+                        `Assoc [
+                          "ok", `Bool true ;
+                          "name", `String name ;
+                          "kind", `String "definition" ;
+                          "definition", `String (format_def def) ;
+                        ]
+                    | None ->
+                        if Session.current_theorem () = Some name then
+                          let msg =
+                            Printf.sprintf "Theorem %s is still in progress"
+                              name
+                          in
+                          `Assoc [
+                            "ok", `Bool false ;
+                            "recoverable", `Bool true ;
+                            "name", `String name ;
+                            "in_progress", `Bool true ;
+                            "error", `Assoc [
+                              "code", `String "theorem_in_progress" ;
+                              "message", `String msg ;
+                            ] ;
+                          ]
+                        else
+                          let msg =
+                            Printf.sprintf
+                              "Unknown theorem, sealed type, or definition: %s"
+                              name
+                          in
+                          `Assoc [
+                            "ok", `Bool false ;
+                            "recoverable", `Bool true ;
+                            "name", `String name ;
+                            "error", `Assoc [
+                              "code", `String "not_found" ;
+                              "message", `String msg ;
+                            ] ;
+                          ]
+                    end
             end
 
 let tool_reset _args =

@@ -78,6 +78,17 @@ when a subagent works in a separate directory or worktree with relative
 `path`s; otherwise file paths are resolved against the server's working
 directory (or as absolute paths).
 
+Each proof tool that runs the checker (`check_file`, `get_state`,
+`try_tactic`, `search_lemmas`, `show`) accepts an optional `timeout` in
+seconds (a JSON number, default `60`). If checking exceeds the timeout,
+the looping command is aborted and the result has `"ok": false` with
+`"recoverable": true` and an `error` whose `code` is `"timeout"`; the
+incremental prefix cache is preserved, so retrying with a larger
+timeout or a smaller scope (an earlier line, or one theorem via
+`only`/`skip`) reuses already-checked commands. Non-positive or
+non-numeric `timeout` values are rejected as tool errors (`isError:
+true`). `reset` needs no timeout and does not accept one.
+
 When `check_file` is called with `interactions: true`, each entry in
 the `interactions` array records its `line`, `command`, `theorem`, and
 post-command `subgoals`; the entry for the command that leaves the

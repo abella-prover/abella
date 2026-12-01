@@ -112,6 +112,15 @@ let prop_all_subgoals =
        goals) in display order as a \"subgoals\" array." ;
   ]
 
+let prop_timeout =
+  "timeout", `Assoc [
+    "type", `String "number" ;
+    "description", `String
+      "Timeout in seconds for proof checking (default 60). The request \
+       fails with a recoverable \"timeout\" error if exceeded; the \
+       incremental prefix cache is preserved." ;
+  ]
+
 let tool_schema ~name ~description ~properties ~required =
   `Assoc [
     "name", `String name ;
@@ -179,6 +188,7 @@ let tools_list_json : J.t =
           prop_interactions ;
           prop_only ;
           prop_skip ;
+          prop_timeout ;
         ]
         ~required:["session_id" ; "path"] ;
       tool_schema
@@ -200,6 +210,7 @@ let tools_list_json : J.t =
           prop_strict ;
           prop_name_mode ;
           prop_skip ;
+          prop_timeout ;
         ]
         ~required:["session_id" ; "path" ; "line"] ;
       tool_schema
@@ -230,6 +241,7 @@ let tools_list_json : J.t =
           prop_strict ;
           prop_name_mode ;
           prop_skip ;
+          prop_timeout ;
         ]
         ~required:["session_id" ; "path" ; "line" ; "tactic"] ;
       tool_schema
@@ -251,6 +263,7 @@ let tools_list_json : J.t =
                "Maximum number of matches to return (default 20)." ;
            ]) ;
           prop_contents ;
+          prop_timeout ;
         ]
         ~required:["session_id" ; "path" ; "query"] ;
       tool_schema
@@ -268,6 +281,7 @@ let tools_list_json : J.t =
            ]) ;
           prop_line ;
           prop_contents ;
+          prop_timeout ;
         ]
         ~required:["session_id" ; "path" ; "name"] ;
       tool_schema

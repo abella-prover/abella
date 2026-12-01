@@ -8,14 +8,9 @@ Close ty, tm.
 
 Theorem member_prune : forall (L:olist) E, nabla (x : tm),
   member (E x) L -> exists F, E = x\ F.
-% Proof:
-induction on 1.
-intros.
-case H1.
+IH : induction on 1. intros Hmem. case Hmem.
 - search.
-- apply IH to H2.
-  search.
-% Q.E.D.
+- HmemTail => apply IH to *HmemTail. search.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -30,130 +25,109 @@ Theorem of_name :
   forall L E,
   ctx L -> member E L ->
   exists X T, E = of X T /\ name X.
-% Proof:
-induction on 1.
-intros.
-case H1.
-- case H2.
-- case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- HctxTail => case Hmem.
   + search.
-  + apply member_prune to H4.
-    apply IH to H3 H4.
-    search.
-% Q.E.D.
+  + HmemTail => apply member_prune to HmemTail.
+    apply IH to *HctxTail *HmemTail. search.
 
 Theorem ctx_uniq : forall L E T1 T2,
   ctx L -> member (of E T1) L -> member (of E T2) L -> T1 = T2.
-% Proof:
-induction on 1.
-intros.
-case H1.
-- case H2.
-- case H2.
-  + case H3.
+IH : induction on 1. intros Hctx HmemT1 HmemT2. case Hctx.
+- case HmemT1.
+- HctxTail => case HmemT1.
+  + case HmemT2.
     * search.
-    * apply member_prune to H5.
-  + case H3.
-    * apply member_prune to H5.
-    * apply IH to H4 H5 H6.
-      search.
-% Q.E.D.
+    * HmemT2Tail => apply member_prune to *HmemT2Tail.
+  + HmemT1Tail => case HmemT2.
+    * apply member_prune to *HmemT1Tail.
+    * HmemT2Tail =>
+      apply IH to *HctxTail *HmemT1Tail *HmemT2Tail. search.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Theorem abs_ins_arr : forall L R N U T S,
   ctx L -> {L |- of (abs R) S} -> {L |- ins* S (arr U T)} ->
   {L |- of N U} -> {L |- of (R N) T}.
-% Proof:
-induction on 2.
-intros.
-case H2.
-% Subgoal 1
-- case H3.
-  + inst H5 with n1 = N.
-    cut H6 with H4.
+IH : induction on 2.
+intros !L !R !N !U !T !S Hctx HseqAbs HseqIns HofN.
+case HseqAbs.
+- !T1 !U1 HseqBody => case HseqIns.
+  + HseqBodyInst : inst *HseqBody with n1 = N.
+    cut *HseqBodyInst with *HofN.
     search.
-  + case H6.
-    apply of_name to _ H9.
-    case H8.
-  + apply of_name to _ H7.
-    case H6.
-% Subgoal 2
-- case H3.
-  + case H6.
-    * inst H5 with n1 = U2.
-      apply IH to _ H8 H7 H4.
+  + HseqInsStep HseqInsTail => case HseqInsStep.
+    HseqLookup HmemLookup HnameLookup =>
+      apply of_name to _ *HmemLookup.
+      case HseqLookup.
+  + HseqInsCtx HmemIns =>
+    apply of_name to _ *HmemIns.
+    case HseqInsCtx.
+- !T1 HseqAbsPi => case HseqIns.
+  + HseqInsStep HseqInsTail => case HseqInsStep.
+    * !U2 =>
+      HseqAbsU2 : inst *HseqAbsPi with n1 = U2.
+      apply IH to _ *HseqAbsU2 *HseqInsTail *HofN.
       search.
-    * apply of_name to _ H9.
-      case H8.
-  + apply of_name to _ H7.
-    case H6.
-% Subgoal 3
-- assert {L |- ins* (all T1) (arr U T)}.
-  apply IH to _ H5 H6 H4.
+    * HseqLookup HmemLookup HnameLookup =>
+      apply of_name to _ *HmemLookup.
+      case HseqLookup.
+  + HseqInsCtx HmemIns =>
+    apply of_name to _ *HmemIns.
+    case HseqInsCtx.
+- !T1 !U1 HseqAbsAll =>
+  HseqInsAll : assert {L |- ins* (all T1) (arr U T)}.
+  apply IH to _ *HseqAbsAll *HseqInsAll *HofN.
   search.
-% Subgoal 4
-- apply of_name to _ H6.
-  case H5.
-  case H7.
-% Q.E.D.
+- !F HseqAbsCtx HmemCtx =>
+  HnameCtx : apply of_name to _ *HmemCtx.
+  case HseqAbsCtx.
+  case HnameCtx.
 
 Theorem abs_arr : forall L R N U T,
-  ctx L -> {L |- of (abs R) (arr U T)} -> {L |- of N U} -> {L |- of (R N) T}.
-% Proof:
-induction on 2.
-intros.
-case H2.
-% Subgoal 1
-- inst H4 with n1 = N.
-  cut H5 with H3.
+  ctx L -> {L |- of (abs R) (arr U T)} -> {L |- of N U} ->
+  {L |- of (R N) T}.
+IH : induction on 2.
+intros !L !R !N !U !T Hctx HseqAbs HofN.
+case HseqAbs.
+- HseqBody => HseqBodyInst : inst *HseqBody with n1 = N.
+  cut *HseqBodyInst with *HofN.
   search.
-% Subgoal 2 (abs_ins*_arr lemma used)
-- case H4.
-  % Subgoal 2.1
-  + assert {L |- ins* (all (z1\arr (T2 z1) (T3 z1))) (arr (T2 U1) (T3 U1))}.
-    apply abs_ins_arr to _ H5 H6 H3.
+- !T1 !U1 HeqSeq HseqAbsAll => case HeqSeq.
+  + !T3 !T2 =>
+    HseqInsAll : assert
+      {L |- ins* (all (z1\arr (T2 z1) (T3 z1)))
+        (arr (T2 U1) (T3 U1))}.
+    apply abs_ins_arr to _ *HseqAbsAll *HseqInsAll *HofN.
     search.
-  % Subgoal 2.2
-  + assert {L |- ins* (all z1\z1) (arr U T)}.
-    apply abs_ins_arr to _ H5 H6 H3.
+  + HseqInsTop : assert {L |- ins* (all z1\z1) (arr U T)}.
+    apply abs_ins_arr to _ *HseqAbsAll *HseqInsTop *HofN.
     search.
-% Subgoal 3
-- apply of_name to _ H5.
-  case H6.
-  case H4.
-% Q.E.D.
+- !F HseqAbsCtx HmemCtx =>
+  HnameCtx : apply of_name to _ *HmemCtx.
+  case HnameCtx.
+  case HseqAbsCtx.
 
 Theorem step_preserves_of : forall L M N T,
   ctx L -> {L |- of M T} -> {step M N} -> {L |- of N T}.
-% Proof:
-induction on 2.
-intros.
-case H2.
-- case H3.
-  % Subgoal 1
-  + apply IH to _ H4 H6.
-    search.
-  + apply IH to _ H5 H6.
-    search.
-  + apply abs_arr to _ H4 H5.
-    search.
-% Subgoal 2
-- case H3.
-  apply IH to _ H4 H5.
+IH : induction on 2.
+intros !L !M !N !T Hctx Hof Hstep.
+case Hof.
+- !U !M1 !N1 HofM HofN => case Hstep.
+  + HstepM => apply IH to _ *HofM *HstepM. search.
+  + HstepN => apply IH to _ *HofN *HstepN. search.
+  + apply abs_arr to _ *HofM *HofN. search.
+- !T1 !U !R HofBody => HstepBody : case Hstep.
+  apply IH to _ *HofBody *HstepBody.
   search.
-% Subgoal 3
-- apply IH to _ H4 H3.
-  search.
-% Subgoal 4
-- apply IH to _ H4 H3.
-  search.
-% Subgoal 5
-- apply of_name to _ H5.
-  case H4.
-  case H3.
-  + case H6.
-  + case H6.
-  + case H6.
-  + case H6.
-% Q.E.D.
+- !T1 HofBody => apply IH to _ *HofBody *Hstep. search.
+- !T1 !U HofAll => apply IH to _ *HofAll *Hstep. search.
+- !F HofCtx HmemCtx =>
+  HnameCtx : apply of_name to _ *HmemCtx.
+  case HofCtx.
+  case Hstep.
+  + HstepM => case HnameCtx.
+  + HstepN => case HnameCtx.
+  + HstepAbs => case HnameCtx.
+  + case HnameCtx.

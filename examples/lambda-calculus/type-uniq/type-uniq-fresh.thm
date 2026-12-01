@@ -16,16 +16,11 @@ Define freshlist : tm -> olist -> prop by
 
 Theorem member_fresh : forall X L E,
   member E L -> freshlist X L -> fresh X E.
-induction on 1.
-intros.
-case H1.
-- case H2.
-  search.
-- assert freshlist X L1.
-  + case H2.
-    search.
-  + apply IH to H3 H4.
-    search.
+IH : induction on 1. intros !X Hmem Hfresh. case Hmem.
+- case Hfresh. search.
+- !L1 !_ HmemTail => HfreshTail : assert freshlist X L1.
+  + case Hfresh. search.
+  + apply IH to *HmemTail *HfreshTail. search.
 
 Define ctx : olist -> prop by
   ctx nil ;
@@ -41,57 +36,42 @@ Theorem of_name :
   forall L E,
   ctx L -> member E L ->
   exists X T, E = of X T /\ name X.
-induction on 1.
-intros.
-case H1.
-- case H2.
-- case H3.
-  case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- Hfresh HctxTail => case Hfresh. case Hmem.
   + search.
-  + apply IH to H4 H5.
-    search.
+  + HmemTail => apply IH to HctxTail HmemTail. search.
 
 Theorem ctx_uniq : forall L E T1 T2,
   ctx L -> member (of E T1) L -> member (of E T2) L -> T1 = T2.
-induction on 1.
-intros.
-case H1.
-- case H2.
-- case H2.
-  + case H3.
+IH : induction on 1. intros Hctx Hmem1 Hmem2. case Hctx.
+- case Hmem1.
+- Hfresh HctxTail => case Hmem1.
+  + case Hmem2.
     * search.
-    * apply member_fresh to H6 H4.
-      case H7.
-  + case H3.
-    * apply member_fresh to H6 H4.
-      case H7.
-    * apply IH to H5 H6 H7.
+    * Hmem2Tail => HfreshX : apply member_fresh to Hmem2Tail Hfresh.
+      case HfreshX.
+  + Hmem1Tail => case Hmem2.
+    * HfreshX : apply member_fresh to Hmem1Tail Hfresh.
+      case HfreshX.
+    * Hmem2Tail => apply IH to HctxTail Hmem1Tail Hmem2Tail.
       search.
 
 Theorem type_uniq : forall L E T1 T2,
   ctx L -> {L |- of E T1} -> {L |- of E T2} -> T1 = T2.
-induction on 2.
-intros.
-case H2.
-- case H3.
-  + apply IH to _ H4 H5.
+IH : induction on 2. intros Hctx Hseq1 Hseq2. case Hseq1.
+- HseqAbs => case Hseq2.
+  + HseqAbs2 => apply IH to _ HseqAbs HseqAbs2.
     search.
-  + apply of_name to H1 H6.
-    case H7.
-    case H5.
-- case H3.
-  + apply IH to H1 H4 H6.
+  + HseqBack Hmem => HmemName : apply of_name to Hctx Hmem.
+    case HmemName. case HseqBack.
+- HseqApp1 _ => case Hseq2.
+  + HseqApp3 _ => apply IH to Hctx HseqApp1 HseqApp3.
     search.
-  + apply of_name to H1 H7.
-    case H8.
-    case H6.
-- apply of_name to H1 H5.
-  case H6.
-  case H3.
-  + case H4.
-  + case H4.
-  + apply of_name to H1 H8.
-    case H7.
-    case H4.
-    apply ctx_uniq to H1 H5 H8.
-    search.
+  + HseqBack Hmem => HmemName : apply of_name to Hctx Hmem.
+    case HmemName. case HseqBack.
+- HseqBack Hmem => HmemName : apply of_name to Hctx Hmem.
+  case HseqBack. case HmemName. HseqBack2 Hmem2 : case Hseq2.
+  apply of_name to Hctx Hmem2.
+  case HseqBack2. apply ctx_uniq to Hctx Hmem Hmem2.
+  search.

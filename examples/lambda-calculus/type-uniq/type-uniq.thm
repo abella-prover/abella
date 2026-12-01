@@ -12,16 +12,14 @@ Define name : tm -> prop by
 
 % Theorem member_prune : forall G E, nabla (n:tm),
 %  member (E n) G -> (exists E', E = x\E').
-% induction on 1. intros. case H1.
+% IH : induction on 1. intros Hmem. case Hmem.
 %  search.
-%  apply IH to H2. search.
+%  HmemTail => apply IH to HmemTail. search.
 
 Theorem member_nominal_absurd : forall L T, nabla x,
   member (of x T) L -> false.
-induction on 1.
-intros.
-case H1.
-apply IH to H2.
+IH : induction on 1. intros Hmem. HmemTail : case Hmem.
+apply IH to *HmemTail.
 
 %% End generic section
 
@@ -33,62 +31,48 @@ Define ctx : olist -> prop by
 
 Theorem ctx_uniq : forall L E T1 T2,
  ctx L -> member (of E T1) L -> member (of E T2) L -> T1 = T2.
-induction on 2.
-intros.
-case H2.
-- case H3.
+IH : induction on 2. intros Hctx Hmem1 Hmem2. case Hmem1.
+- case Hmem2.
   + search.
-  + case H1.
-    apply member_nominal_absurd to H4.
-- case H3.
-  + case H1.
-    apply member_nominal_absurd to H4.
-  + case H1.
-    apply IH to H6 H4 H5.
+  + Hmem2Tail => case Hctx.
+    apply member_nominal_absurd to *Hmem2Tail.
+- Hmem1Tail => case Hmem2.
+  + case Hctx.
+    apply member_nominal_absurd to *Hmem1Tail.
+  + Hmem2Tail => HctxTail : case Hctx.
+    apply IH to *HctxTail *Hmem1Tail *Hmem2Tail.
     search.
 
 Theorem ctx_mem :
    forall L E,
    ctx L -> member E L ->
    exists N X, E = of X N /\ name X.
-induction on 2.
-intros.
-case H2.
-- case H1.
-  search.
-- case H1.
-  apply IH to H4 H3.
-  search.
+IH : induction on 2. intros Hctx Hmem. case Hmem.
+- case Hctx. search.
+- HmemTail => HctxTail : case Hctx.
+  apply IH to *HctxTail *HmemTail. search.
 
 
 Theorem type_uniq_ext : forall L E T1 T2,
  ctx L -> {L |- of E T1} -> {L |- of E T2} -> T1 = T2.
-induction on 2.
-intros.
-case H2.
-- case H3.
-  + apply IH to _ H4 H5.
+IH : induction on 2. intros Hctx Hseq1 Hseq2. case Hseq1.
+- HseqAbs => case Hseq2.
+  + HseqAbs2 => apply IH to _ HseqAbs HseqAbs2.
     search.
-  + apply ctx_mem to H1 H6.
-    case H7.
-    case H5.
-- case H3.
-  + apply IH to H1 H4 H6.
+  + HseqBack Hmem => HmemName : apply ctx_mem to Hctx Hmem.
+    case HmemName. case HseqBack.
+- HseqApp1 _ => case Hseq2.
+  + HseqApp3 _ => apply IH to Hctx HseqApp1 HseqApp3.
     search.
-  + apply ctx_mem to H1 H7.
-    case H8.
-    case H6.
-- apply ctx_mem to H1 H5.
-  case H4.
-  case H6.
-  case H3.
-  apply ctx_mem to H1 H8.
-  case H7.
-  apply ctx_uniq to H1 H5 H8.
+  + HseqBack Hmem => HmemName : apply ctx_mem to Hctx Hmem.
+    case HmemName. case HseqBack.
+- HseqBack Hmem => HmemName : apply ctx_mem to Hctx Hmem.
+  case HseqBack. case HmemName. HseqBack2 Hmem2 : case Hseq2.
+  apply ctx_mem to Hctx Hmem2.
+  case HseqBack2. apply ctx_uniq to Hctx Hmem Hmem2.
   search.
 
 Theorem type_uniq : forall E T1 T2,
  {of E T1} -> {of E T2} -> T1 = T2.
-intros.
-apply type_uniq_ext to _ H1 H2.
+intros Hseq1 Hseq2. apply type_uniq_ext to _ Hseq1 Hseq2.
 search.

@@ -20,13 +20,12 @@ Theorem trm_worlds : forall L K J E,
   exists A, E = trm A /\
     name A /\ member (pr1 A A) K /\ member (cd1 A A) J /\
       member (notabs A) J.
-induction on 2.
-intros.
-case H2.
-- case H1.
+IH : induction on 2. intros Hctx Hmem. case Hmem.
+- case Hctx.
   search.
-- case H1.
-  apply IH to H4 H3.
+- HmemTail =>
+  HctxSub : case Hctx.
+  apply *IH to *HctxSub *HmemTail.
   search.
 
 Theorem pr1_worlds : forall L K J E,
@@ -34,13 +33,12 @@ Theorem pr1_worlds : forall L K J E,
   exists A B, E = pr1 A B /\
     name A /\ A = B /\ member (trm A) L /\
      member (cd1 A B) J /\ member (notabs A) J.
-induction on 2.
-intros.
-case H2.
-- case H1.
+IH : induction on 2. intros Hctx Hmem. case Hmem.
+- case Hctx.
   search.
-- case H1.
-  apply IH to H4 H3.
+- HmemTail =>
+  HctxSub : case Hctx.
+  apply *IH to *HctxSub *HmemTail.
   search.
 
 Theorem cd_worlds : forall L K J E,
@@ -51,67 +49,71 @@ Theorem cd_worlds : forall L K J E,
 \/ (exists A, E = notabs A /\
      name A /\ member (trm A) L /\ member (pr1 A A) K /\
        member (cd1 A A) J).
-induction on 2.
-intros.
-case H2.
-- case H1.
+IH : induction on 2. intros Hctx Hmem. case Hmem.
+- case Hctx.
   search.
-- case H1.
-  case H3.
+- HmemTail =>
+  HctxSub : case Hctx.
+  case HmemTail.
   + right.
     search.
-  + apply IH to H4 H5.
-    case H6.
+  + HmemTail =>
+    Hdisj : apply *IH to *HctxSub *HmemTail.
+    case Hdisj.
     * search.
     * search.
 
 %% The meaning of "notabs" is as expected
 Theorem notabs_abs_absurd: forall A L K J,
    ctxs L K J -> {J |- notabs (abs A)} -> false.
-intros.
-case H2.
-apply cd_worlds to H1 H4.
-case H5.
-- case H3.
-- case H3.
-  case H6.
+intros Hctx Hseq. HseqBack Hmem : case Hseq.
+Hdisj : apply cd_worlds to *Hctx *Hmem.
+case Hdisj.
+- case HseqBack.
+- Hname _ _ _ =>
+  case HseqBack.
+  case Hname.
 
 % {J |- cd1 A B} implies A is a term
 Theorem cd1_trm : forall A B L K J,
   ctxs L K J -> {J |- cd1 A B} -> {L |- trm A}.
-induction on 2.
-intros.
-case H2.
-- apply IH to H1 H4.
-  apply IH to H1 H5.
+IH : induction on 2. intros Hctx Hseq. case Hseq.
+- HseqNotabs HseqCd1 HseqCd2 =>
+  apply IH to Hctx *HseqCd1.
+  apply *IH to *Hctx *HseqCd2.
   search.
-- apply IH to _ H3.
+- HseqBody =>
+  apply *IH to _ *HseqBody.
   search.
-- apply IH to H1 H3.
-  apply IH to H1 H4.
+- HseqAbs HseqApp =>
+  apply IH to Hctx *HseqAbs.
+  apply *IH to *Hctx *HseqApp.
   search.
-- apply cd_worlds to H1 H4.
-  case H5.
-  + case H3.
+- HseqBack Hmem =>
+  Hdisj : apply cd_worlds to *Hctx *Hmem.
+  case Hdisj.
+  + case HseqBack.
     search.
-  + case H3.
+  + case HseqBack.
 
 % similarly, {K |- pr1 A B} implies A is a term
 Theorem pr1_trm : forall A B L K J,
   ctxs L K J -> {K |- pr1 A B} -> {L |- trm A}.
-induction on 2.
-intros.
-case H2.
-- apply IH to H1 H3.
-  apply IH to H1 H4.
+IH : induction on 2. intros Hctx Hseq. case Hseq.
+- HseqPr1 HseqPr2 =>
+  apply IH to Hctx *HseqPr1.
+  apply *IH to *Hctx *HseqPr2.
   search.
-- apply IH to _ H3.
+- HseqBody =>
+  apply *IH to _ *HseqBody.
   search.
-- apply IH to H1 H3.
-  apply IH to H1 H4.
+- HseqAbs HseqApp =>
+  apply IH to Hctx *HseqAbs.
+  apply *IH to *Hctx *HseqApp.
   search.
-- apply pr1_worlds to H1 H4.
-  case H3.
+- HseqBack Hmem =>
+  apply pr1_worlds to *Hctx *Hmem.
+  case HseqBack.
   search.
 
 %% Just for information, every cd1 step is a pr1 step.
@@ -119,177 +121,204 @@ case H2.
 %% is derivable.
 Theorem pre_cd1_pr1 : forall A B L K J,
   ctxs L K J -> {L |- trm A} -> {J |- cd1 A B} -> {K |- pr1 A B}.
-induction on 2.
-intros.
-case H2 (keep).
-% 1) {J |- cd1 (app M N) B}.  Should work by IH.
-- case H3.
-  + apply IH to H1 H4 H7.
-    apply IH to H1 H5 H8.
+IH : induction on 2. intros Hctx Htrm Hseq.
+case Htrm (keep).
+- HtrmM HtrmN =>
+  case Hseq.
+  + HseqNotabs HseqCd1 HseqCd2 =>
+    apply IH to Hctx *HtrmM *HseqCd1.
+    apply *IH to *Hctx *HtrmN *HseqCd2.
     search.
-  + apply IH to H1 H4 H6.
-    apply IH to H1 H5 H7.
+  + HseqAbs HseqApp =>
+    apply IH to Hctx *HtrmM *HseqAbs.
+    apply *IH to *Hctx *HtrmN *HseqApp.
     search.
-  + apply cd_worlds to H1 H7.
-    case H8.
-    * case H9.
-      case H6.
-    * case H6.
-% 2) {J |- cd1 (abs M) B}.  Should work by IH.
-- case H3.
-  + apply IH to _ H4 H5.
+  + HseqBack Hmem =>
+    Hdisj : apply cd_worlds to *Hctx *Hmem.
+    case Hdisj.
+    * Hname _ _ _ =>
+      case Hname.
+      case HseqBack.
+    * case HseqBack.
+- HtrmAbs =>
+  case Hseq.
+  + HseqBody =>
+    apply *IH to _ *HtrmAbs *HseqBody.
     search.
-  + apply cd_worlds to H1 H6.
-    case H7.
-    * case H8.
-      case H5.
-    * case H5.
-% 3) member (cd1 A B) J.  Then A = B, and we know pr1 is reflexive.
-- apply trm_worlds to H1 H5.
-  case H4.
-  case H6.
-  case H3.
-  apply cd_worlds to H1 H11.
-  case H12.
-  + case H10.
+  + HseqBack Hmem =>
+    Hdisj : apply cd_worlds to *Hctx *Hmem.
+    case Hdisj.
+    * Hname _ _ _ =>
+      case Hname.
+      case HseqBack.
+    * case HseqBack.
+- HtrmBack HmemTrm =>
+  Hname _ _ _ : apply trm_worlds to Hctx *HmemTrm.
+  case HtrmBack.
+  case Hname.
+  HseqBackCd HmemCd : case Hseq.
+  Hdisj : apply cd_worlds to *Hctx *HmemCd.
+  case Hdisj.
+  + case HseqBackCd.
     search.
-  + case H10.
+  + case HseqBackCd.
 
 Theorem cd1_pr1 : forall A B L K J,
   ctxs L K J -> {J |- cd1 A B} -> {K |- pr1 A B}.
-intros.
-apply cd1_trm to H1 H2.
-apply pre_cd1_pr1 to H1 H3 H2.
+intros Hctx Hseq.
+Htrm : apply cd1_trm to Hctx Hseq.
+apply pre_cd1_pr1 to *Hctx *Htrm *Hseq.
 search.
 
 %% pr1 is reflexive
 Theorem pr1_rfl : forall A L K J,
   ctxs L K J -> {L |- trm A} -> {K |- pr1 A A}.
-induction on 2.
-intros.
-case H2.
-- apply IH to H1 H3.
-  apply IH to H1 H4.
+IH : induction on 2. intros Hctx Hseq. case Hseq.
+- HtrmM HtrmN =>
+  apply IH to Hctx *HtrmM.
+  apply *IH to *Hctx *HtrmN.
   search.
-- apply IH to _ H3.
+- HtrmBody =>
+  apply *IH to _ *HtrmBody.
   search.
-- apply trm_worlds to H1 H4.
-  case H5.
-  case H3.
+- HtrmBack Hmem =>
+  Hname _ _ _ : apply trm_worlds to *Hctx *Hmem.
+  case Hname.
+  case HtrmBack.
   search.
 
 %% cd1 has no overlap between rules, so is a functional relation
 Theorem cd1_unique: forall A B C L K J,
   ctxs L K J -> {J |- cd1 A B} -> {J |- cd1 A C} -> B = C.
-induction on 2.
-intros.
-case H2.
-- case H3.
-  + apply IH to H1 H5 H8.
-    apply IH to H1 H6 H9.
+IH : induction on 2. intros Hctx Hseq1 Hseq2.
+case Hseq1.
+- HseqNotabs HseqCd1 HseqCd2 =>
+  case Hseq2.
+  + HseqNotabs2 HseqCd3 HseqCd4 =>
+    apply IH to Hctx *HseqCd1 *HseqCd3.
+    apply *IH to *Hctx *HseqCd2 *HseqCd4.
     search.
-  + apply notabs_abs_absurd to H1 H4.
-  + apply cd_worlds to H1 H8.
-    case H9.
-    * case H10.
-      case H7.
-    * case H10.
-      case H7.
-- case H3.
-  + apply IH to _ H4 H5.
+  + apply notabs_abs_absurd to *Hctx *HseqNotabs.
+  + HseqBack Hmem =>
+    Hdisj : apply cd_worlds to *Hctx *Hmem.
+    case Hdisj.
+    * Hname _ _ _ =>
+      case Hname.
+      case HseqBack.
+    * Hname _ _ _ =>
+      case Hname.
+      case HseqBack.
+- HseqBody =>
+  case Hseq2.
+  + HseqBody2 =>
+    apply *IH to _ *HseqBody *HseqBody2.
     search.
-  + apply cd_worlds to H1 H6.
-    case H7.
-    * case H8.
-      case H5.
-    * case H5.
-- case H3.
-  + apply notabs_abs_absurd to H1 H6.
-  + apply IH to H1 H4 H6.
-    apply IH to H1 H5 H7.
+  + HseqBack Hmem =>
+    Hdisj : apply cd_worlds to *Hctx *Hmem.
+    case Hdisj.
+    * Hname _ _ _ =>
+      case Hname.
+      case HseqBack.
+    * case HseqBack.
+- HseqAbs HseqApp =>
+  case Hseq2.
+  + HseqNotabs2 _ _ =>
+    apply notabs_abs_absurd to *Hctx *HseqNotabs2.
+  + HseqAbs2 HseqApp2 =>
+    apply IH to Hctx *HseqAbs *HseqAbs2.
+    apply *IH to *Hctx *HseqApp *HseqApp2.
     search.
-  + apply cd_worlds to H1 H7.
-    case H8.
-    * case H9.
-      case H6.
-    * case H6.
-- apply cd_worlds to H1 H5.
-  case H6.
-  + case H7.
-    case H4.
-    case H3.
-    apply cd_worlds to H1 H12.
-    case H13.
-    * case H11.
+  + HseqBack Hmem =>
+    Hdisj : apply cd_worlds to *Hctx *Hmem.
+    case Hdisj.
+    * Hname _ _ _ =>
+      case Hname.
+      case HseqBack.
+    * case HseqBack.
+- HseqBack Hmem =>
+  Hdisj : apply cd_worlds to Hctx *Hmem.
+  case Hdisj.
+  + Hname _ _ _ =>
+    case Hname.
+    case HseqBack.
+    HseqBackCd HmemCd : case Hseq2.
+    Hdisj2 : apply cd_worlds to *Hctx *HmemCd.
+    case Hdisj2.
+    * case HseqBackCd.
       search.
-    * case H11.
-  + case H4.
+    * case HseqBackCd.
+  + case HseqBack.
 
 %% now to show pr1 has diamond property (Takahashi proof, using cd1)
 
 %% There is a cd1 step from every trm
 Theorem cd1_exists : forall A L K J,
   ctxs L K J -> {L |- trm A} -> exists B, {J |- cd1 A B}.
-induction on 2.
-intros.
-case H2.
-% app
-- apply IH to H1 H3.
-  apply IH to H1 H4.
-  case H3.
+IH : induction on 2. intros Hctx Hseq. case Hseq.
+- HtrmM HtrmN =>
+  apply IH to Hctx HtrmM.
+  apply IH to Hctx HtrmN.
+  case HtrmM.
   + search.
-  + apply IH to _ H7.
+  + HtrmBody =>
+    apply *IH to _ *HtrmBody.
     search.
-  + apply trm_worlds to H1 H8.
-    case H7.
+  + HtrmBack Hmem =>
+    Hname _ _ _ : apply trm_worlds to *Hctx *Hmem.
+    case HtrmBack.
     search.
 % abs
-- apply IH to _ H3.
+- HtrmBody =>
+  apply *IH to _ *HtrmBody.
   search.
 % variable
-- apply trm_worlds to H1 H4.
-  case H3.
+- HtrmBack Hmem =>
+  Hname _ _ _ : apply trm_worlds to *Hctx *Hmem.
+  case HtrmBack.
   search.
 
 %% inversion lemmas about the shape of pr1 steps
 Theorem pr1_name: forall A B L K J,
      ctxs L K J -> {K |- pr1 A B} -> name A -> B = A.
-intros.
-case H3.
-case H2.
-apply pr1_worlds to H1 H5.
-case H4.
+intros Hctx Hseq Hname. case Hname.
+HseqBack Hmem : case Hseq.
+apply pr1_worlds to *Hctx *Hmem.
+case HseqBack.
 search.
 
 Theorem pr1_abs: forall R B L K J,
   ctxs L K J -> {K |- pr1 (abs R) B} -> exists S, B = (abs S).
-intros.
-case H2.
+intros Hctx Hseq. case Hseq.
 - search.
-- apply pr1_worlds to H1 H4.
-  case H5.
-  case H3.
+- HseqBack Hmem =>
+  Hname _ _ _ : apply pr1_worlds to *Hctx *Hmem.
+  case Hname.
+  case HseqBack.
 
 Theorem pre_pr1_subst_lem: forall A1 A2 B1 B2 L K J, nabla x,
   ctxs L K J -> {K, pr1 x x |- pr1 (A1 x) (A2 x)} -> {K |- pr1 B1 B2} ->
          {K |- pr1 (A1 B1) (A2 B2)}.
-induction on 2.
-intros.
-case H2.
-- apply IH to H1 H4 H3.
-  apply IH to H1 H5 H3.
+IH : induction on 2. intros Hctx Hseq1 Hseq2.
+case Hseq1.
+- HseqPr1 HseqPr2 =>
+  apply IH to Hctx *HseqPr1 Hseq2.
+  apply *IH to *Hctx *HseqPr2 *Hseq2.
   search.
-- apply IH to _ H4 H3.
+- HseqBody =>
+  apply *IH to _ *HseqBody *Hseq2.
   search.
-- apply IH to H1 H4 H3.
-  apply IH to H1 H5 H3.
+- HseqAbs HseqApp =>
+  apply IH to Hctx *HseqAbs Hseq2.
+  apply *IH to *Hctx *HseqApp *Hseq2.
   search.
-- case H5.
-  + case H4.
+- HseqBack Hmem =>
+  case Hmem.
+  + case HseqBack.
     search.
-  + apply pr1_worlds to H1 H6.
-    case H4.
-    case H7.
+  + HmemTail =>
+    Hname _ _ _ : apply pr1_worlds to Hctx HmemTail.
+    case HseqBack.
+    case Hname.
     * search.
     * search.
 
@@ -297,68 +326,78 @@ Theorem pr1_subst_lem: forall A1 A2 B1 B2 L K J,
  ctxs L K J ->
     {K |- pr1 (abs A1) (abs A2)} -> {K |- pr1 B1 B2} ->
          {K |- pr1 (A1 B1) (A2 B2)}.
-intros.
-case H2.
-- apply pre_pr1_subst_lem to H1 H4 H3.
+intros Hctx Hseq1 Hseq2. case Hseq1.
+- HseqBody =>
+  apply pre_pr1_subst_lem to *Hctx *HseqBody *Hseq2.
   search.
-- apply pr1_worlds to H1 H5.
-  case H4.
-  case H6.
+- HseqBack Hmem =>
+  Hname _ _ _ : apply pr1_worlds to *Hctx *Hmem.
+  case HseqBack.
+  case Hname.
 
 %% The key lemma that allows to show that pr1 has the diamond
 %% property.
 Theorem cd1_pr1_triangle : forall A B C L K J,
      ctxs L K J -> {K |- pr1 A B} -> {J |- cd1 A C} -> {K |- pr1 B C}.
-induction on 3.
-intros.
-case H3.
-% cd1 app
-- case H2.
-  + apply IH to H1 H7 H5.
-    apply IH to H1 H8 H6.
+IH : induction on 3. intros Hctx HseqPr HseqCd.
+case HseqCd.
+- HseqNotabs HseqCd1 HseqCd2 =>
+  case HseqPr.
+  + HseqPr1 HseqPr2 =>
+    apply IH to Hctx *HseqPr1 *HseqCd1.
+    apply *IH to *Hctx *HseqPr2 *HseqCd2.
     search.
-  + apply notabs_abs_absurd to H1 H4.
-  + apply pr1_worlds to H1 H8.
-    case H9.
-    case H7.
-% cd1 abs
-- case H2.
-  + apply IH to _ H5 H4.
+  + apply notabs_abs_absurd to *Hctx *HseqNotabs.
+  + HseqBackPr HmemPr =>
+    Hname _ _ _ : apply pr1_worlds to *Hctx *HmemPr.
+    case Hname.
+    case HseqBackPr.
+- HseqBody =>
+  case HseqPr.
+  + HseqPrBody =>
+    apply *IH to _ *HseqPrBody *HseqBody.
     search.
-  + apply pr1_worlds to H1 H6.
-    case H7.
-    case H5.
-% cd1 contract
-- case H2.
-  + case H6.
-    * apply IH to H1 H7 H5.
-      apply IH to H1 _ H4.
+  + HseqBackPr HmemPr =>
+    Hname _ _ _ : apply pr1_worlds to *Hctx *HmemPr.
+    case Hname.
+    case HseqBackPr.
+- HseqAbs HseqApp =>
+  case HseqPr.
+  + HseqPrAbs HseqPrApp =>
+    case HseqPrAbs.
+    * HseqPrBody =>
+      apply IH to Hctx *HseqPrApp *HseqApp.
+      apply *IH to *Hctx _ *HseqAbs.
       search.
-    * apply pr1_worlds to H1 H9.
-      case H10.
-      case H8.
-  + apply IH to H1 H7 H5.
-    apply IH to H1 _ H4.
-    apply pr1_subst_lem to H1 H9 H8.
+    * HseqBackPr HmemPr =>
+      Hname _ _ _ : apply pr1_worlds to *Hctx *HmemPr.
+      case Hname.
+      case HseqBackPr.
+  + HseqPrAbs2 HseqPrApp2 =>
+    HprApp : apply IH to Hctx *HseqPrApp2 *HseqApp.
+    HprAbs : apply *IH to Hctx _ *HseqAbs.
+    apply pr1_subst_lem to *Hctx *HprAbs *HprApp.
     search.
-  + apply pr1_worlds to H1 H7.
-    case H8.
-    case H6.
-% cd1 var
-- apply cd_worlds to H1 H5.
-  case H6.
-  + case H4.
-    apply pr1_name to H1 H2 H7.
+  + HseqBackPr HmemPr =>
+    Hname _ _ _ : apply pr1_worlds to *Hctx *HmemPr.
+    case Hname.
+    case HseqBackPr.
+- HseqBackCd HmemCd =>
+  Hdisj : apply cd_worlds to Hctx *HmemCd.
+  case Hdisj.
+  + Hname _ _ _ =>
+    case HseqBackCd.
+    apply pr1_name to *Hctx *HseqPr *Hname.
     search.
-  + case H4.
+  + case HseqBackCd.
 
 %% The main result
 Theorem pr1_diamond : forall A B1 B2 L K J,
    ctxs L K J -> {K |- pr1 A B1} -> {K |- pr1 A B2} ->
         exists C, {K |- pr1 B1 C} /\ {K |- pr1 B2 C}.
-intros.
-apply pr1_trm to H1 H2.
-apply cd1_exists to H1 H4.
-apply cd1_pr1_triangle to H1 H2 H5.
-apply cd1_pr1_triangle to H1 H3 H5.
+intros Hctx Hseq1 Hseq2.
+Htrm : apply pr1_trm to Hctx Hseq1.
+HseqCd : apply cd1_exists to Hctx *Htrm.
+apply cd1_pr1_triangle to Hctx *Hseq1 HseqCd.
+apply cd1_pr1_triangle to *Hctx *Hseq2 *HseqCd.
 search.

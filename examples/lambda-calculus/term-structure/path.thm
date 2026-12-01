@@ -16,21 +16,15 @@ Define path_var : path -> prop by
 
 Theorem member_prune_tm : forall E (L:olist), nabla (x:tm),
   member (E x) L -> exists F, E = y\F.
-induction on 1.
-intros.
-case H1.
+IH : induction on 1. intros Hmem. case Hmem.
 - search.
-- apply IH to H2.
-  search.
+- HmemTail => apply IH to *HmemTail. search.
 
 Theorem member_prune_path : forall E (L:olist), nabla (x:path),
   member (E x) L -> exists F, E = y\F.
-induction on 1.
-intros.
-case H1.
+IH : induction on 1. intros Hmem. case Hmem.
 - search.
-- apply IH to H2.
-  search.
+- HmemTail => apply IH to *HmemTail. search.
 
 Define ctxs : olist -> olist -> prop by
   ctxs nil nil ;
@@ -39,151 +33,129 @@ Define ctxs : olist -> olist -> prop by
 Theorem ctxs_member1 : forall X L K,
   ctxs L K -> member X L ->
     exists E F, X = tm E /\ tm_var E /\ member (path E F) K /\ path_var F.
-induction on 1.
-intros.
-case H1.
-- case H2.
-- case H2.
+IH : induction on 1. intros Hctxs Hmem. case Hctxs.
+- case Hmem.
+- HctxsTail => case Hmem.
   + search.
-  + apply IH to H3 H4.
-    search.
+  + HmemTail => apply IH to *HctxsTail *HmemTail. search.
 
 Theorem ctxs_member2 : forall X L K,
   ctxs L K -> member X K -> exists E F, X = path E F /\ tm_var E /\ path_var F.
-induction on 1.
-intros.
-case H1.
-- case H2.
-- case H2.
+IH : induction on 1. intros Hctxs Hmem. case Hctxs.
+- case Hmem.
+- HctxsTail => case Hmem.
   + search.
-  + apply IH to H3 H4.
-    search.
+  + HmemTail => apply IH to *HctxsTail *HmemTail. search.
 
 Theorem member_path_unique : forall L K X Y F,
   ctxs L K -> member (path X F) K -> member (path Y F) K -> X = Y.
-induction on 2.
-intros.
-case H2.
-- case H3.
+IH : induction on 2. intros Hctxs HmemX HmemY. case HmemX.
+- case HmemY.
   + search.
-  + case H1.
-    apply member_prune_path to H4.
-- case H3.
-  + case H1.
-    apply member_prune_path to H4.
-  + case H1.
-    apply IH to H6 H4 H5.
-    search.
+  + HmemYTail => case Hctxs.
+    apply member_prune_path to *HmemYTail.
+- HmemXTail => case HmemY.
+  + case Hctxs.
+    apply member_prune_path to *HmemXTail.
+  + HmemYTail => HctxsTail : case Hctxs.
+    apply IH to *HctxsTail *HmemXTail *HmemYTail. search.
 
 Theorem path_exists : forall L K M,
   ctxs L K -> {L |- tm M} -> exists P, {K |- path M P}.
-induction on 2.
-intros.
-case H2.
-- apply IH to H1 H3.
-  search.
-- assert ctxs (tm n1 :: L) (path n1 n2 :: K).
-  apply IH to H4 H3.
-  search.
-- apply ctxs_member1 to H1 H4.
-  case H3.
-  search.
+IH : induction on 2. intros !L !K !M Hctxs Hseq. case Hseq.
+- HseqM HseqN => apply IH to Hctxs HseqM. search.
+- HseqAbs => HctxsExt : assert ctxs (tm n1 :: L) (path n1 n2 :: K).
+  apply IH to HctxsExt HseqAbs. search.
+- HseqBack Hmem => apply ctxs_member1 to *Hctxs *Hmem.
+  case HseqBack. search.
 
 
 Theorem path_app : forall L K M N Y,
   ctxs L K -> {L |- tm (app M N)} ->
     (forall P, {K |- path (app M N) P} -> {K |- path Y P}) ->
       exists YM YN, Y = app YM YN.
-intros.
-case H2.
-- apply path_exists to H1 H4.
-  assert {K |- path (app M N) (left P)}.
-  apply H3 to H7.
-  case H8.
+intros !L !K !M !N !Y Hctxs HseqApp HpathAll. case HseqApp.
+- HseqM HseqN => !P : apply path_exists to Hctxs *HseqM.
+  HseqAppLeft : assert {K |- path (app M N) (left P)}.
+  HseqYLeft : apply *HpathAll to *HseqAppLeft.
+  case HseqYLeft.
   + search.
-  + apply ctxs_member2 to H1 H10.
-    case H12.
-    case H9.
-- apply ctxs_member1 to H1 H5.
-  case H4.
-  case H6.
+  + HseqYBack HmemK => _ HpathVar : apply ctxs_member2 to *Hctxs *HmemK.
+    case HpathVar. case HseqYBack.
+- HseqBack HmemL => HtmVar _ _ : apply ctxs_member1 to *Hctxs *HmemL.
+  case HseqBack. case HtmVar.
 
 Theorem path_abs : forall L K R Y,
   ctxs L K -> {L |- tm (abs R)} ->
     (forall P, {K |- path (abs R) P} -> {K |- path Y P}) ->
       exists YR, Y = abs YR.
-intros.
-case H2.
-- assert ctxs (tm n1 :: L) (path n1 n2 :: K).
-  apply path_exists to H5 H4.
-  assert {K |- path (abs R) (bnd P)}.
-  apply H3 to H7.
-  case H8.
+intros !L !K !R !Y Hctxs HseqAbs HpathAll. case HseqAbs.
+- HseqBody => HctxsExt : assert ctxs (tm n1 :: L) (path n1 n2 :: K).
+  !P : apply path_exists to *HctxsExt *HseqBody.
+  HseqAbsPath : assert {K |- path (abs R) (bnd P)}.
+  HseqYAbs : apply *HpathAll to *HseqAbsPath.
+  case HseqYAbs.
   + search.
-  + apply ctxs_member2 to H1 H10.
-    case H9.
-    case H12.
-- apply ctxs_member1 to H1 H5.
-  case H4.
-  case H6.
+  + HseqYBack HmemK => _ HpathVar : apply ctxs_member2 to *Hctxs *HmemK.
+    case HpathVar. case HseqYBack.
+- HseqBack HmemL => HtmVar _ _ : apply ctxs_member1 to *Hctxs *HmemL.
+  case HseqBack. case HtmVar.
 
 Theorem path_equal : forall L K X Y,
   ctxs L K -> {L |- tm X} ->
     (forall P, {K |- path X P} -> {K |- path Y P}) -> X = Y.
-induction on 2.
-intros.
-case H2 (keep).
+IH : induction on 2.
+intros !L !K !X !Y Hctxs Hseq HpathAll. case Hseq (keep).
 % X = app M N
-- apply path_app to H1 H2 H3.
+- !N !M HseqM HseqN => !YM !YN : apply path_app to Hctxs Hseq HpathAll.
   % Apply the IH to M
-  assert forall P, {K |- path M P} -> {K |- path YM P}.
-  + intros.
-    assert {K |- path (app M N) (left P)}.
-    apply H3 to H7.
-    case H8.
+  HpathM : assert forall P, {K |- path M P} -> {K |- path YM P}.
+  + intros !P HseqPathM.
+    HseqApp : assert {K |- path (app M N) (left P)}.
+    HseqYApp : apply *HpathAll to *HseqApp.
+    case HseqYApp.
     * search.
-    * apply ctxs_member2 to H1 H10.
-      case H12.
-      case H9.
-  + apply IH to H1 H4 H6.
+    * HseqYBack HmemK => _ HpathVar : apply ctxs_member2 to *Hctxs *HmemK.
+      case HpathVar. case HseqYBack.
+  + apply IH to Hctxs *HseqM *HpathM.
     % Apply the IH to M
-    assert forall P, {K |- path N P} -> {K |- path YN P}.
-    * intros.
-      assert {K |- path (app M N) (right P)}.
-      apply H3 to H8.
-      case H9.
+    HpathN : assert forall P, {K |- path N P} -> {K |- path YN P}.
+    * intros !P HseqPathN.
+      HseqAppR : assert {K |- path (app M N) (right P)}.
+      HseqYAppR : apply *HpathAll to *HseqAppR.
+      case HseqYAppR.
       ++ search.
-      ++ apply ctxs_member2 to H1 H11.
-        case H13.
-        case H10.
-    * apply IH to H1 H5 H7.
+      ++ HseqYBackR HmemKR => _ HpathVarR :
+        apply ctxs_member2 to *Hctxs *HmemKR.
+        case HpathVarR. case HseqYBackR.
+    * apply IH to Hctxs *HseqN *HpathN.
       % Finish this case
       search.
 % X = abs R
-- apply path_abs to H1 H2 H3.
+- !R HseqAbs => !YR : apply path_abs to Hctxs Hseq HpathAll.
   % Apply the IH to (R n1)
-  assert forall P, {K, path n1 n2 |- path (R n1) P} ->
-  {K, path n1 n2 |- path (YR n1) P}.
-  + intros.
-    assert {K |- path (abs R) (bnd P)}.
-    apply H3 to H6.
-    case H7.
+  HpathR : assert forall P, {K, path n1 n2 |- path (R n1) P} ->
+    {K, path n1 n2 |- path (YR n1) P}.
+  + intros !P HseqPathR.
+    HseqAbsP : assert {K |- path (abs R) (bnd P)}.
+    HseqYAbs : apply *HpathAll to *HseqAbsP.
+    case HseqYAbs.
     * search.
-    * apply ctxs_member2 to H1 H9.
-      case H11.
-      case H8.
-  + assert ctxs (tm n1 :: L) (path n1 n2 :: K).
-    apply IH to H6 H4 H5.
+    * HseqYBack HmemK => _ HpathVar : apply ctxs_member2 to *Hctxs *HmemK.
+      case HpathVar. case HseqYBack.
+  + HctxsExt : assert ctxs (tm n1 :: L) (path n1 n2 :: K).
+    apply IH to *HctxsExt *HseqAbs *HpathR.
     % Finish this case
     search.
 % X is a variable
-- apply ctxs_member1 to H1 H5.
-  case H4.
-  assert {K |- path X F1}.
-  apply H3 to H9.
-  case H8.
-  case H10.
-  apply ctxs_member2 to H1 H12.
-  case H11.
-  apply member_path_unique to H1 H7 H12.
+- HseqBack HmemL => !_ !F1 _ HmemPath HpathVar :
+    apply ctxs_member1 to Hctxs *HmemL.
+  case HseqBack.
+  HseqXPath : assert {K |- path X F1}.
+  HseqY : apply *HpathAll to *HseqXPath.
+  case HpathVar.
+  HseqYBack HmemYBack : case HseqY.
+  apply ctxs_member2 to Hctxs HmemYBack.
+  case HseqYBack.
+  apply member_path_unique to *Hctxs *HmemPath *HmemYBack.
   search.

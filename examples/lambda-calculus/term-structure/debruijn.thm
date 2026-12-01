@@ -17,12 +17,9 @@ Specification "debruijn".
 
 Theorem member_prune : forall E (L:olist), nabla (x:hterm),
   member (E x) L -> exists F, E = y\F.
-induction on 1.
-intros.
-case H1.
+IH : induction on 1. intros Hmem. case Hmem.
 - search.
-- apply IH to H2.
-  search.
+- HmemTail => apply IH to *HmemTail. search.
 
 
 %% Properties of addition
@@ -37,72 +34,55 @@ Define le : nat -> nat -> prop by
 
 Theorem le_dec : forall X Y,
   le (s X) Y -> le X Y.
-induction on 1.
-intros.
-case H1.
+IH : induction on 1. intros Hle. case Hle.
 - search.
-- apply IH to H2.
-  search.
+- HleSub => apply IH to *HleSub. search.
 
 Theorem le_absurd : forall X,
   nat X -> le (s X) X -> false.
-induction on 1.
-intros.
-case H1.
-- case H2.
-- case H2.
-  apply le_dec to H4.
-  apply IH to H3 H5.
+IH : induction on 1. intros Hnat Hle. case Hnat.
+- case Hle.
+- HnatSub => HleSub : case Hle.
+  HleDec : apply le_dec to *HleSub.
+  apply IH to *HnatSub *HleDec.
 
 Theorem add_le : forall A B C,
   {add A B C} -> le B C.
-induction on 1.
-intros.
-case H1.
+IH : induction on 1. intros Hadd. case Hadd.
 - search.
-- apply IH to H2.
-  search.
+- HaddSub => apply IH to *HaddSub. search.
 
 Theorem add_absurd : forall A C,
   nat C -> {add A (s C) C} -> false.
-intros.
-apply add_le to H2.
-apply le_absurd to H1 H3.
+intros Hnat Hadd.
+Hle : apply add_le to *Hadd.
+apply le_absurd to *Hnat *Hle.
 
 Theorem add_zero : forall A C,
   nat C -> {add A C C} -> A = z.
-intros.
-case H2.
+intros Hnat Hadd. case Hadd.
 - search.
-- case H1.
-  apply add_absurd to H4 H3.
+- HaddSub => HnatSub : case Hnat.
+  apply add_absurd to *HnatSub *HaddSub.
 
 % add is deterministic in its first argument
 Theorem add_det1 : forall A1 A2 B C,
   nat C -> {add A1 B C} -> {add A2 B C} -> A1 = A2.
-induction on 2.
-intros.
-case H2.
-- apply add_zero to H1 H3.
-  search.
-- case H3.
-  + case H1.
-    apply add_absurd to H5 H4.
-  + case H1.
-    apply IH to H6 H4 H5.
-    search.
+IH : induction on 2. intros Hnat Hadd1 Hadd2. case Hadd1.
+- apply add_zero to *Hnat *Hadd2. search.
+- Hadd1Sub => case Hadd2.
+  + HnatSub : case Hnat.
+    apply add_absurd to *HnatSub *Hadd1Sub.
+  + Hadd2Sub => HnatSub : case Hnat.
+    apply IH to *HnatSub *Hadd1Sub *Hadd2Sub. search.
 
 % add is deterministic in its second argument
 Theorem add_det2 : forall A B1 B2 C,
   {add A B1 C} -> {add A B2 C} -> B1 = B2.
-induction on 1.
-intros.
-case H1.
-- case H2.
-  search.
-- case H2.
-  apply IH to H3 H4.
-  search.
+IH : induction on 1. intros Hadd1 Hadd2. case Hadd1.
+- case Hadd2. search.
+- Hadd1Sub => Hadd2Sub : case Hadd2.
+  apply IH to *Hadd1Sub *Hadd2Sub. search.
 
 
 %% Theorems specific to our translation
@@ -116,158 +96,139 @@ Define name : hterm -> prop by
 
 Theorem ctx_nat : forall L H,
   ctx L H -> nat H.
-induction on 1.
-intros.
-case H1.
+IH : induction on 1. intros Hctx. case Hctx.
 - search.
-- apply IH to H2.
-  search.
+- HctxTail => apply IH to *HctxTail. search.
 
 Theorem ctx_world : forall E L H,
   ctx L H -> member E L -> exists X HX, E = depth X HX /\ name X.
-induction on 1.
-intros.
-case H1.
-- case H2.
-- case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- HctxTail => case Hmem.
   + search.
-  + apply member_prune to H4.
-    apply IH to H3 H4.
-    search.
+  + HmemTail => apply member_prune to HmemTail.
+    apply IH to *HctxTail *HmemTail. search.
 
 Theorem depth_name : forall L H X HX,
   ctx L H -> {L |- depth X HX} -> name X.
-intros.
-case H2.
-apply ctx_world to H1 H4.
-case H3.
-search.
+intros Hctx Hdepth.
+Hlookup Hmem : case Hdepth.
+apply ctx_world to *Hctx *Hmem.
+case Hlookup. search.
 
 Theorem member_depth_det2 : forall L H X H1 H2,
   ctx L H -> member (depth X H1) L -> member (depth X H2) L -> H1 = H2.
-induction on 2.
-intros.
-case H2.
-- case H3.
+IH : induction on 2. intros Hctx Hmem1 Hmem2. case Hmem1.
+- case Hmem2.
   + search.
-  + case H1.
-    apply member_prune to H4.
-- case H3.
-  + case H1.
-    apply member_prune to H4.
-  + case H1.
-    apply IH to H6 H4 H5.
-    search.
+  + Hmem2Tail => case Hctx.
+    apply member_prune to *Hmem2Tail.
+- Hmem1Tail => case Hmem2.
+  + case Hctx.
+    apply member_prune to *Hmem1Tail.
+  + Hmem2Tail => HctxTail : case Hctx.
+    apply IH to *HctxTail *Hmem1Tail *Hmem2Tail. search.
 
 Theorem depth_det2 : forall L H X H1 H2,
   ctx L H -> {L |- depth X H1} -> {L |- depth X H2} -> H1 = H2.
-intros.
-case H2.
-apply ctx_world to H1 H5.
-case H4.
-case H3.
-apply ctx_world to H1 H8.
-case H7.
-case H6.
-apply member_depth_det2 to H1 H5 H8.
-search.
+intros Hctx Hseq1 Hseq2.
+Hlookup1 Hmem1 : case Hseq1.
+Hname1 : apply ctx_world to Hctx Hmem1.
+case Hlookup1.
+Hlookup2 Hmem2 : case Hseq2.
+apply ctx_world to Hctx Hmem2.
+case Hlookup2.
+case Hname1.
+apply member_depth_det2 to *Hctx *Hmem1 *Hmem2. search.
 
 Theorem ctx_member_absurd : forall X H1 H2 L,
   ctx L H1 -> member (depth X H2) L -> le H1 H2 -> false.
-induction on 2.
-intros.
-case H2.
-- case H1.
-  apply ctx_nat to H4.
-  apply le_absurd to H5 H3.
-- case H1.
-  apply member_prune to H4.
-  apply le_dec to H3.
-  apply IH to H5 H4 H6.
+IH : induction on 2. intros Hctx Hmem Hle. case Hmem.
+- HctxTail : case Hctx.
+  Hnat : apply ctx_nat to *HctxTail.
+  apply le_absurd to *Hnat *Hle.
+- HmemTail => HctxTail : case Hctx.
+  apply member_prune to HmemTail.
+  HleDec : apply le_dec to *Hle.
+  apply IH to *HctxTail *HmemTail *HleDec.
 
 Theorem member_depth_det1 : forall L H X1 X2 HX,
   ctx L H -> member (depth X1 HX) L -> member (depth X2 HX) L -> X1 = X2.
-induction on 2.
-intros.
-case H2.
-- case H3.
+IH : induction on 2. intros Hctx Hmem1 Hmem2. case Hmem1.
+- case Hmem2.
   + search.
-  + case H1.
-    apply ctx_member_absurd to H5 H4 _.
-- case H3.
-  + case H1.
-    apply ctx_member_absurd to H5 H4 _.
-  + case H1.
-    apply IH to H6 H4 H5.
-    search.
+  + HmemTail => HctxTail : case Hctx.
+    apply ctx_member_absurd to *HctxTail *HmemTail _.
+- Hmem1Tail => case Hmem2.
+  + HctxTail : case Hctx.
+    apply ctx_member_absurd to *HctxTail *Hmem1Tail _.
+  + Hmem2Tail => HctxTail : case Hctx.
+    apply IH to *HctxTail *Hmem1Tail *Hmem2Tail. search.
 
 Theorem depth_det1 : forall L H X1 X2 HX,
   ctx L H -> {L |- depth X1 HX} -> {L |- depth X2 HX} -> X1 = X2.
-intros.
-case H2.
-case H3.
-apply ctx_world to H1 H5.
-case H4.
-apply ctx_world to H1 H7.
-case H6.
-case H8.
-apply member_depth_det1 to H1 H5 H7.
-search.
+intros Hctx Hseq1 Hseq2.
+Hlookup1 Hmem1 : case Hseq1.
+Hlookup2 Hmem2 : case Hseq2.
+Hname1 : apply ctx_world to Hctx Hmem1.
+case Hlookup1.
+apply ctx_world to Hctx Hmem2.
+case Hlookup2.
+case Hname1.
+apply member_depth_det1 to *Hctx *Hmem1 *Hmem2. search.
 
 Theorem add_ignores_ctx : forall L H A B C,
   ctx L H -> {L |- add A B C} -> {add A B C}.
-induction on 2.
-intros.
-case H2.
+IH : induction on 2. intros Hctx Hadd. case Hadd.
 - search.
-- apply IH to H1 H3.
-  search.
-- apply ctx_world to H1 H4.
-  case H3.
+- HaddSub => apply IH to Hctx *HaddSub. search.
+- HaddBack HmemBack => apply ctx_world to *Hctx *HmemBack.
+  case HaddBack.
 
 %% ho2db is deterministic in its third argument
 %% ie, higher-order --> debruijn is unique
 Theorem ho2db_det3 : forall L M D1 D2 H,
   ctx L H -> {L |- ho2db M H D1} -> {L |- ho2db M H D2} -> D1 = D2.
-induction on 2.
-intros.
-case H2.
-- case H3.
-  + apply IH to H1 H4 H6.
-    apply IH to H1 H5 H7.
-    search.
-  + apply depth_name to H1 H6.
-    case H8.
-  + apply ctx_world to H1 H7.
-    case H6.
-- case H3.
-  + apply ctx_nat to H1.
-    apply IH to _ H4 H5.
-    search.
-  + apply depth_name to H1 H5.
-    case H7.
-  + apply ctx_world to H1 H6.
-    case H5.
-- case H3.
-  + apply depth_name to H1 H4.
-    case H8.
-  + apply depth_name to H1 H4.
-    case H7.
-  + apply depth_det2 to H1 H4 H6.
-    apply add_ignores_ctx to H1 H5.
-    apply add_ignores_ctx to H1 H7.
-    apply add_det2 to H8 H9.
-    search.
-  + apply ctx_world to H1 H7.
-    case H6.
-- apply ctx_world to H1 H5.
-  case H4.
+IH : induction on 2. intros Hctx Hdb1 Hdb2. case Hdb1.
+- HdbM HdbN => case Hdb2.
+  + HdbM2 HdbN2 =>
+    apply IH to Hctx *HdbM *HdbM2.
+    apply IH to *Hctx *HdbN *HdbN2. search.
+  + HdepthApp _ =>
+    HnameAbsurd : apply depth_name to *Hctx *HdepthApp.
+    case HnameAbsurd.
+  + HdbBack HmemBack => apply ctx_world to *Hctx *HmemBack.
+    case HdbBack.
+- HdbR => case Hdb2.
+  + HdbR2 =>
+    apply ctx_nat to Hctx.
+    apply IH to _ *HdbR *HdbR2. search.
+  + HdepthLam _ =>
+    HnameAbsurd : apply depth_name to *Hctx *HdepthLam.
+    case HnameAbsurd.
+  + HdbBack HmemBack => apply ctx_world to *Hctx *HmemBack.
+    case HdbBack.
+- Hdepth1 Hadd1 => case Hdb2.
+  + HdbM2 HdbN2 =>
+    HnameAbsurd : apply depth_name to *Hctx *Hdepth1.
+    case HnameAbsurd.
+  + HdbLam =>
+    HnameAbsurd : apply depth_name to *Hctx *Hdepth1.
+    case HnameAbsurd.
+  + Hdepth2 Hadd2 =>
+    apply depth_det2 to Hctx *Hdepth1 *Hdepth2.
+    Hp1 : apply add_ignores_ctx to Hctx *Hadd1.
+    Hp2 : apply add_ignores_ctx to *Hctx *Hadd2.
+    apply add_det2 to *Hp1 *Hp2. search.
+  + HdbBack HmemBack => apply ctx_world to *Hctx *HmemBack.
+    case HdbBack.
+- HdbBack1 HmemBack1 => apply ctx_world to *Hctx *HmemBack1.
+  case HdbBack1.
 
 Theorem ho2db_det3_simple : forall M D1 D2,
   {ho2db M z D1} -> {ho2db M z D2} -> D1 = D2.
-intros.
-apply ho2db_det3 to _ H1 H2.
-search.
+intros Hdb1 Hdb2.
+apply ho2db_det3 to _ *Hdb1 *Hdb2. search.
 
 
 %% ho2db is deterministic in its first argument
@@ -275,35 +236,32 @@ search.
 %% proof is mostly the same as ho2db_det3 except with fewer cases
 Theorem ho2db_det1 : forall L M1 M2 D H,
   ctx L H -> {L |- ho2db M1 H D} -> {L |- ho2db M2 H D} -> M1 = M2.
-induction on 2.
-intros.
-case H2.
-- case H3.
-  + apply IH to H1 H4 H6.
-    apply IH to H1 H5 H7.
-    search.
-  + apply ctx_world to H1 H7.
-    case H6.
-- case H3.
-  + apply ctx_nat to H1.
-    apply IH to _ H4 H5.
-    search.
-  + apply ctx_world to H1 H6.
-    case H5.
-- case H3.
-  + apply add_ignores_ctx to H1 H5.
-    apply add_ignores_ctx to H1 H7.
-    apply ctx_nat to H1.
-    apply add_det1 to H10 H8 H9.
-    apply depth_det1 to H1 H4 H6.
-    search.
-  + apply ctx_world to H1 H7.
-    case H6.
-- apply ctx_world to H1 H5.
-  case H4.
+IH : induction on 2. intros Hctx Hdb1 Hdb2. case Hdb1.
+- HdbM HdbN => case Hdb2.
+  + HdbM2 HdbN2 =>
+    apply IH to Hctx *HdbM *HdbM2.
+    apply IH to *Hctx *HdbN *HdbN2. search.
+  + HdbBack HmemBack => apply ctx_world to *Hctx *HmemBack.
+    case HdbBack.
+- HdbR => case Hdb2.
+  + HdbR2 =>
+    apply ctx_nat to Hctx.
+    apply IH to _ *HdbR *HdbR2. search.
+  + HdbBack HmemBack => apply ctx_world to *Hctx *HmemBack.
+    case HdbBack.
+- Hdepth1 Hadd1 => case Hdb2.
+  + Hdepth2 Hadd2 =>
+    Hp1 : apply add_ignores_ctx to Hctx *Hadd1.
+    Hp2 : apply add_ignores_ctx to Hctx *Hadd2.
+    Hnat : apply ctx_nat to Hctx.
+    apply add_det1 to *Hnat *Hp1 *Hp2.
+    apply depth_det1 to *Hctx *Hdepth1 *Hdepth2. search.
+  + HdbBack HmemBack => apply ctx_world to *Hctx *HmemBack.
+    case HdbBack.
+- HdbBack1 HmemBack1 => apply ctx_world to *Hctx *HmemBack1.
+  case HdbBack1.
 
 Theorem ho2db_det1_simple : forall M1 M2 D,
   {ho2db M1 z D} -> {ho2db M2 z D} -> M1 = M2.
-intros.
-apply ho2db_det1 to _ H1 H2.
-search.
+intros Hdb1 Hdb2.
+apply ho2db_det1 to _ *Hdb1 *Hdb2. search.

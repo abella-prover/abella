@@ -252,13 +252,23 @@ let read_compiled ?(suffix = ".thm") ?(compiled_suffix = ".thc") source =
             channel := Some ch ;
             ch
       in
-      Marshal.to_channel ch thing []
+      begin
+        try Marshal.to_channel ch thing []
+        with Sys_error msg ->
+          failwithf "Cannot write compiled artifact %S: %s"
+            thc_path msg
+      end
 
     let close () =
       match !channel with
       | Some ch ->
           channel := None ;
-          Stdlib.close_out ch ;
+          begin
+            try Stdlib.close_out ch
+            with Sys_error msg ->
+              failwithf "Cannot write compiled artifact %S: %s"
+                thc_path msg
+          end ;
           begin
             try Sys.rename temp thc_path
             with Sys_error msg ->

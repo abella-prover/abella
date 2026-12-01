@@ -172,25 +172,33 @@ let blank_line () =
   | _ -> ()
 
 let flush () =
-  match !dest with
-  | Channel out ->
-      close_out out ;
-      dest := Null
-  | Buffer { out ; err ; base } ->
-      output_string base @@ Buffer.contents out ;
-      output_string base "\n################################################################################\n" ;
-      output_string base @@ Buffer.contents err ;
-      close_out base ;
-      dest := Null
-  | Json { out ; base } -> begin
-      begin match base with
-      | Some base ->
-          Json.to_channel base @@ `List (List.rev out) ;
-          close_out base
-      | None -> ()
-      end ;
-      dest := Null
-    end
-  | Collect _ | Null -> ()
+  let close_output () =
+    match !dest with
+    | Channel out ->
+        close_out out ;
+        dest := Null
+    | Buffer { out ; err ; base } ->
+        output_string base @@ Buffer.contents out ;
+        output_string base "\n################################################################################\n" ;
+        output_string base @@ Buffer.contents err ;
+        close_out base ;
+        dest := Null
+    | Json { out ; base } -> begin
+        begin match base with
+        | Some base ->
+            Json.to_channel base @@ `List (List.rev out) ;
+            close_out base
+        | None -> ()
+        end ;
+        dest := Null
+      end
+    | Collect _ | Null -> ()
+  in
+  begin
+    try close_output ()
+    with Sys_error msg ->
+      dest := Null ;
+      failwithf "Cannot write output: %s" msg
+  end
 
 let exit code = flush () ; Stdlib.exit code

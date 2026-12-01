@@ -432,7 +432,7 @@ let lexbuf_from_file filename =
         Lexing.pos_fname = filename } ;
       lexbuf
   | exception Sys_error msg ->
-      failwithf "Failure reading %S: %s" filename msg
+      failwithf "Cannot read file %S: %s" filename msg
 
 module Filename = struct
   include Stdlib.Filename

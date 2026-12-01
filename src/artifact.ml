@@ -62,7 +62,8 @@ let recompile ~path ~out_path ~thc_path =
   let cmd = Printf.sprintf " %S -o %S" path out_path in
   [%trace 1 "Running: abella%s" cmd] ;
   if Sys.command (Sys.executable_name ^ cmd) <> 0 then
-    failwithf "Could not create %S" thc_path
+    failwithf "Could not compile %S to %S (recursive Abella invocation \
+               failed; see %S for output)" path thc_path out_path
 
 module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
   include Spec

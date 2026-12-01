@@ -27,7 +27,9 @@ open Types
 open Extensions
 
 let set_output filename =
-  Output.dest := Channel (open_out_bin filename)
+  try Output.dest := Channel (open_out_bin filename)
+  with Sys_error msg ->
+    failwithf "Cannot write output file %S: %s" filename msg
 
 let set_or_exit k v =
   try set k v with
@@ -136,7 +138,8 @@ let abella_main
   | Setup.AbellaExit n -> Output.flush () ; n
   | e ->
       let msg = match e with
-        | Failure msg -> "Failure: " ^ msg
+        | Failure msg -> "Error: " ^ msg
+        | Sys_error msg -> "Error: " ^ msg
         | Unix.Unix_error (err, fn, arg) ->
             Printf.sprintf "System error: %s(%s): %s"
               fn arg (Unix.error_message err)

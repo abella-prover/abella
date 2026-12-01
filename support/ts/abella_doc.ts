@@ -315,32 +315,26 @@ async function loadModule(boxId: string, thmContents: string, thmJson: any[]) {
           const flHeight = Math.max(flRect.height, 1);
           const wWidth = window.innerWidth, wHeight = window.innerHeight;
           const proofCommandRect = targetChunk.getBoundingClientRect();
-          // Tuck the shared border under the command's opaque tab background
-          // so the tab and the float do not show a double edge.
-          let yscale = 1;
+          let floatScale = 1;
           if (proofCommandRect.bottom + flHeight <= wHeight) {
             // below command
-            targetChunk.dataset.floatSide = "below";
             fl.style.top = `${proofCommandRect.bottom - 1}px`;
           } else if (proofCommandRect.top - flHeight >= 0) {
             // above command
-            targetChunk.dataset.floatSide = "above";
             fl.style.top = `${proofCommandRect.top - flHeight + 1}px`;
           } else if (proofCommandRect.top > wHeight - proofCommandRect.bottom) {
             // above command scaled
-            targetChunk.dataset.floatSide = "above";
-            const maxHeight = proofCommandRect.top;
-            yscale = maxHeight / flHeight;
+            floatScale = proofCommandRect.top / flHeight;
             fl.style.top = "1px";
-            fl.style.transform = `scaleY(${yscale})`;
           } else {
             // below command scaled
-            targetChunk.dataset.floatSide = "below";
             const maxHeight = Math.max(wHeight - proofCommandRect.bottom, 1);
-            yscale = maxHeight / flHeight;
+            floatScale = maxHeight / flHeight;
             fl.style.top = `${proofCommandRect.bottom - 1}px`;
-            fl.style.transform = `scaleY(${yscale})`;
           }
+          // Scale uniformly so the text keeps its proportions when the float
+          // has to be squeezed into the viewport.
+          if (floatScale < 1) fl.style.transform = `scale(${floatScale})`;
           if (proofCommandRect.left + flWidth <= wWidth)
             // left-adjusted with command
             fl.style.left = `${proofCommandRect.left}px`;

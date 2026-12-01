@@ -419,7 +419,6 @@ button.proof-toggle:focus-visible {
 }
 
 div.ab-command {
-  position: relative;
   display: inline;
   cursor: default;
   font-style: normal;
@@ -428,41 +427,6 @@ div.ab-command {
 }
 
 div.ab-command:hover { background: var(--accent-soft); }
-
-div.ab-command[data-float-side] {
-  transition: background-color .12s ease, box-shadow 0s linear 0s;
-}
-
-/* Leave the edge shared with the float open, so the command reads as a tab. */
-div.ab-command[data-float-side="below"] {
-  box-shadow: inset 1px 0 0 transparent,
-              inset -1px 0 0 transparent,
-              inset 0 1px 0 transparent;
-}
-
-div.ab-command[data-float-side="above"] {
-  box-shadow: inset 1px 0 0 transparent,
-              inset -1px 0 0 transparent,
-              inset 0 -1px 0 transparent;
-}
-
-div.ab-command[data-float-side]:hover {
-  z-index: 1001;
-  background: var(--surface);
-  transition: background-color .12s ease, box-shadow .3s ease-in .5s;
-}
-
-div.ab-command[data-float-side="below"]:hover {
-  box-shadow: inset 1px 0 0 var(--accent-line),
-              inset -1px 0 0 var(--accent-line),
-              inset 0 1px 0 var(--accent-line);
-}
-
-div.ab-command[data-float-side="above"]:hover {
-  box-shadow: inset 1px 0 0 var(--accent-line),
-              inset -1px 0 0 var(--accent-line),
-              inset 0 -1px 0 var(--accent-line);
-}
 
 div.ab-proof {
   display: inline;
@@ -668,9 +632,6 @@ dialog.focusbox::backdrop {
   /* Keep the reveal delay; drop only the fade. */
   div.float[data-visible="true"] {
     transition: opacity 0s linear .5s, visibility 0s linear .5s;
-  }
-  div.ab-command[data-float-side]:hover {
-    transition: background-color .12s ease, box-shadow 0s linear .5s;
   }
   button.proof-toggle,
   div.ab-command {

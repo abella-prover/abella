@@ -420,7 +420,7 @@ button.proof-toggle:focus-visible {
 
 div.ab-command {
   position: relative;
-  display: inline-block;
+  display: inline;
   cursor: default;
   font-style: normal;
   color: var(--ink);
@@ -465,7 +465,7 @@ div.ab-command[data-float-side="above"]:hover {
 }
 
 div.ab-proof {
-  display: inline-block;
+  display: inline;
   font-style: normal;
   font-size: .875rem;
 }
@@ -687,7 +687,7 @@ dialog.focusbox::backdrop {
 
 @media print {
   #logobox, button.proof-toggle { display: none; }
-  div.ab-proof[hidden] { display: inline-block !important; }
+  div.ab-proof[hidden] { display: inline !important; }
   #container, .container { border: 0; box-shadow: none; }
   body { background: #fff; }
 }

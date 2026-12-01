@@ -9,6 +9,7 @@ import { installProjectShare } from "./abella-doc-share";
 import {
   diffSequentsToString,
   escapeHtml,
+  hoverCommandText,
   isBulletCommand,
   sequentToString,
   type SequentObj,
@@ -105,6 +106,7 @@ const sigRex = keywordRex(abellaKeywords.sig);
 
 const do_expand = "[expand proof]";
 const do_collapse = "[collapse proof]";
+const hoverCommandLimit = 35;
 
 function getBox(boxId: string): HTMLDivElement {
   const box = document.getElementById(boxId);
@@ -256,14 +258,16 @@ async function loadModule(boxId: string, thmContents: string, thmJson: any[]) {
         const startSeq = elm.start_state as SequentObj;
         const endSeq = elm.end_state as SequentObj | undefined;
         elm.theorem = escapeHtml(elm.theorem);
-        const cmdHtml =
+        const commandHtml = (command: string) =>
           `<div class="ab-int"><span class="ab-pr">${elm.theorem} &lt;</span>` +
-          ` <strong>${elm.command}</strong></div>`;
-        elm.modal += sequentToString(startSeq) + cmdHtml;
+          ` <strong>${command}</strong></div>`;
+        const hoverCommand = escapeHtml(
+          hoverCommandText(elm.rawCommand, hoverCommandLimit));
+        elm.modal += sequentToString(startSeq) + commandHtml(elm.command);
         if (endSeq) {
           elm.modal += sequentToString(endSeq);
           if (isBulletCommand(elm.command)) {
-            elm.float += cmdHtml + sequentToString(endSeq);
+            elm.float += commandHtml(hoverCommand) + sequentToString(endSeq);
           } else {
             const [beforeHtml, afterHtml] = diffSequentsToString(
               startSeq,
@@ -271,11 +275,12 @@ async function loadModule(boxId: string, thmContents: string, thmJson: any[]) {
               elm.rawCommand
             );
             if (beforeHtml || afterHtml) {
-              elm.float += beforeHtml + cmdHtml + afterHtml;
+              elm.float +=
+                beforeHtml + commandHtml(hoverCommand) + afterHtml;
             }
           }
         } else {
-          elm.float += sequentToString(startSeq) + cmdHtml;
+          elm.float += sequentToString(startSeq) + commandHtml(hoverCommand);
         }
       }
     }

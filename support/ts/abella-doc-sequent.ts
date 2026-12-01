@@ -155,6 +155,70 @@ function lineKey(line: SequentLine): string {
   return `${line.kind}\0${line.text}`;
 }
 
+export function normalizeWhitespace(text: string): string {
+  return text.trim().replace(/\s+/g, " ");
+}
+
+export function ellipsizeMiddle(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  const ellipsis = "...";
+  const budget = maxLength - ellipsis.length;
+  if (budget <= 0) return ellipsis.slice(0, maxLength);
+
+  const wordStarts = [0];
+  for (let i = 1; i < text.length; i++) {
+    if (/\s/.test(text[i - 1]) && !/\s/.test(text[i])) wordStarts.push(i);
+  }
+
+  let head = 0;
+  let tail = 0;
+  let best = 0;
+  for (const headEnd of wordStarts) {
+    if (headEnd === 0) continue;
+    for (const tailWord of wordStarts) {
+      if (tailWord <= headEnd) continue;
+      const tailLength = text.length - tailWord + 1;
+      const total = headEnd + tailLength;
+      if (total > budget) continue;
+      const imbalance = Math.abs(headEnd - tailLength);
+      if (total > best ||
+          (total === best && imbalance < Math.abs(head - tail))) {
+        best = total;
+        head = headEnd;
+        tail = tailLength;
+      }
+    }
+  }
+  if (best > 0) {
+    return (
+      text.slice(0, head) + ellipsis + text.slice(text.length - tail)
+    );
+  }
+
+  const headLength = Math.ceil(budget / 2);
+  const tailLength = budget - headLength;
+  return (
+    text.slice(0, headLength) + ellipsis +
+    (tailLength > 0 ? text.slice(text.length - tailLength) : "")
+  );
+}
+
+const hintName = "[!]?[A-Za-z_'`?$][A-Za-z0-9_'`?$]*";
+const hintPrefixRex = new RegExp(
+  `^(?:\\[[^\\]]*\\]|${hintName}(?: ${hintName})*) : `);
+
+export function stripHintPrefix(command: string): string {
+  return command.replace(hintPrefixRex, "");
+}
+
+export function hoverCommandText(command: string, maxLength: number): string {
+  const normalized = normalizeWhitespace(command);
+  if (normalized.length <= maxLength) return normalized;
+  const withoutHints = stripHintPrefix(normalized);
+  if (withoutHints.length <= maxLength) return withoutHints;
+  return ellipsizeMiddle(withoutHints, maxLength);
+}
+
 export function isBulletCommand(cmd: string): boolean {
   return /^(?:-+|\++|\*+)$/.test(cmd.trim());
 }

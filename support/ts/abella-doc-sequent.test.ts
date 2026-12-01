@@ -6,8 +6,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   diffSequentsToString,
+  ellipsizeMiddle,
+  hoverCommandText,
   isBulletCommand,
+  normalizeWhitespace,
   sequentToString,
+  stripHintPrefix,
   type SequentObj,
 } from "./abella-doc-sequent";
 
@@ -166,6 +170,62 @@ test("isBulletCommand recognizes bullet commands only", () => {
   for (const cmd of ["", "search.", "-+", "intros.", "1: search."]) {
     assert.equal(isBulletCommand(cmd), false, `expected non-bullet: ${cmd}`);
   }
+});
+
+test("normalizeWhitespace collapses runs of whitespace and trims", () => {
+  assert.equal(
+    normalizeWhitespace("  apply IH to *H\n    with G = of n1 S.  "),
+    "apply IH to *H with G = of n1 S."
+  );
+  assert.equal(normalizeWhitespace("\n\tsearch.\n"), "search.");
+});
+
+test("ellipsizeMiddle leaves text within the limit unchanged", () => {
+  assert.equal(ellipsizeMiddle("search.", 35), "search.");
+  assert.equal(ellipsizeMiddle("a".repeat(35), 35), "a".repeat(35));
+});
+
+test("ellipsizeMiddle caps long text with a middle ellipsis", () => {
+  const result = ellipsizeMiddle(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", 35);
+  assert.equal(result.length, 35);
+  assert.equal(result, "abcdefghijklmnop...KLMNOPQRSTUVWXYZ");
+  assert.equal(ellipsizeMiddle("abcdefgh", 4), "a...");
+});
+
+test("ellipsizeMiddle does not split words at the cut points", () => {
+  assert.equal(ellipsizeMiddle("foo x1 bar y2", 11), "foo ... y2");
+  assert.equal(ellipsizeMiddle("foo bar baz qux", 12), "foo ... qux");
+  assert.equal(
+    ellipsizeMiddle("apply ofsub_mem_sub to HofsubSS HmemSS", 35),
+    "apply ofsub_mem_sub to ... HmemSS"
+  );
+});
+
+test("stripHintPrefix removes hint alternatives and their colon", () => {
+  assert.equal(stripHintPrefix("H1 H2 : apply foo"), "apply foo");
+  assert.equal(stripHintPrefix("[H1 | !X H2] : search."), "search.");
+  assert.equal(stripHintPrefix("_ !X : case H"), "case H");
+  assert.equal(stripHintPrefix("apply foo with bar"), "apply foo with bar");
+});
+
+test("hoverCommandText drops hints before ellipsizing the tactic", () => {
+  assert.equal(
+    hoverCommandText("Hverylong Hanotherverylong : apply foo with bar", 35),
+    "apply foo with bar"
+  );
+  assert.equal(hoverCommandText("H1 : search.", 35), "H1 : search.");
+  assert.equal(
+    hoverCommandText(
+      "HmemD Hname HofM : apply ofsub_mem_sub to HofsubSS HmemSS", 35),
+    "apply ofsub_mem_sub to ... HmemSS"
+  );
+  assert.equal(
+    hoverCommandText(
+      "H1 : apply foo with bar baz quux corge grault garply waldo fred " +
+        "plugh", 35),
+    "apply foo with ... waldo fred plugh"
+  );
 });
 
 test("diffSequentsToString includes unchanged hyps mentioned in command above only", () => {

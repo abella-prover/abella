@@ -5,12 +5,12 @@ DUNE := dune
 .PHONY: all
 all: support/.stamp
 	$(DUNE) build bin/abella.exe bin/abella_doc.exe bin/abella_dep.exe \
-	  bin/abella_emacs.exe
+	  bin/abella_emacs.exe bin/abella_fmt.exe
 
 .PHONY: all-release
 all-release: # support/.stamp
 	$(DUNE) build --release bin/abella.exe bin/abella_doc.exe \
-	  bin/abella_dep.exe bin/abella_emacs.exe
+	  bin/abella_dep.exe bin/abella_emacs.exe bin/abella_fmt.exe
 
 .PHONY: web
 web: support/ts/keywords.generated.ts

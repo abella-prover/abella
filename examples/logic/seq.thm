@@ -61,45 +61,49 @@ Define seq : nat -> atmlist -> o -> prop by
 
 Theorem seq_subset : forall L1 L2 G N,
   seq N L1 G -> (forall X, mem X L1 -> mem X L2) -> seq N L2 G.
-induction on 1. intros. case H1.
+IH : induction on 1. intros !L1 !L2 !G !N Hseq HmemSub. case Hseq.
 - search.
-- apply H2 to H3. search.
-- apply IH to H3 H2. search.
-- apply IH to H3 H2. search.
-- apply IH to H3 H2. apply IH to H4 H2. search.
-- assert forall X, mem X (cons A L1) -> mem X (cons A L2).
-  + intros. case H4.
+- HmemA => apply HmemSub to HmemA. search.
+- HseqA => apply IH to HseqA HmemSub. search.
+- HseqB => apply IH to HseqB HmemSub. search.
+- HseqA HseqB =>
+  apply IH to HseqA HmemSub. apply IH to HseqB HmemSub. search.
+- !_ !A HseqImp =>
+  HmemSubImp : assert forall X, mem X (cons A L1) -> mem X (cons A L2).
+  + intros HmemCons. case HmemCons.
     * search.
-    * apply H2 to H5. search.
-  + apply IH to H3 H4. search.
-- apply IH to H3 H2. search.
-- apply IH to H3 H2. search.
-- apply IH to H4 H2. search.
+    * HmemL => apply HmemSub to HmemL. search.
+  + apply IH to HseqImp HmemSubImp. search.
+- HseqAll => apply IH to HseqAll HmemSub. search.
+- HseqEx => apply IH to HseqEx HmemSub. search.
+- _ HseqProg => apply IH to HseqProg HmemSub. search.
 
 Theorem seq_lt : forall L G N M,
   lt M N -> seq M L G -> seq N L G.
-induction on 1. intros. case H1.
-- case H2.
-- case H2.
+IH : induction on 1. intros !L !G !N !M Hlt Hseq. case Hlt.
+- case Hseq.
+- HltSub => case Hseq.
   + search.
   + search.
-  + apply IH to H3 H4. search.
-  + apply IH to H3 H4. search.
-  + apply IH to H3 H4. apply IH to H3 H5. search.
-  + apply IH to H3 H4. search.
-  + apply IH to H3 H4. search.
-  + apply IH to H3 H4. search.
-  + apply IH to H3 H5. search.
+  + HseqA => apply IH to HltSub HseqA. search.
+  + HseqB => apply IH to HltSub HseqB. search.
+  + HseqA HseqB =>
+    apply IH to HltSub HseqA. apply IH to HltSub HseqB. search.
+  + HseqImp => apply IH to HltSub HseqImp. search.
+  + HseqAll => apply IH to HltSub HseqAll. search.
+  + HseqEx => apply IH to HltSub HseqEx. search.
+  + _ HseqProg => apply IH to HltSub HseqProg. search.
 
 Theorem nat_lt : forall A B,
   nat A -> nat B -> lt A B \/ A = B \/ lt B A.
-induction on 1. intros. case H1.
-- case H2.
+IH : induction on 1. intros !A !B HnatA HnatB. case HnatA.
+- case HnatB.
   + search.
   + search.
-- case H2.
+- HnatPred => case HnatB.
   + search.
-  + apply IH to H3 H4. case H5.
+  + HnatPredB => Hdisj : apply IH to HnatPred HnatPredB.
+    case Hdisj.
     * search.
     * search.
     * search.
@@ -107,33 +111,38 @@ induction on 1. intros. case H1.
 Theorem seq_cut : forall K L G N M,
   nat N -> seq N (cons K L) G -> nat M -> seq M L (atom K) ->
     exists P, nat P /\ seq P L G.
-induction on 1. intros. case H1.
-- case H2.
-- case H2.
+IH : induction on 1.
+intros !K !L !G !N !M Hnat HseqN HnatM HseqM. case Hnat.
+- case HseqN.
+- HnatPred => case HseqN.
   + search.
-  + case H6.
+  + HmemAtom => case HmemAtom.
     * search.  % Key case: G=K
     * search.
-  + apply IH to H5 H6 H3 H4. search.
-  + apply IH to H5 H6 H3 H4. search.
-  + apply IH to H5 H6 H3 H4. apply IH to H5 H7 H3 H4.
-    apply nat_lt to H8 H10. case H12.
-    * apply seq_lt to H13 H9. search.
+  + HseqA => apply IH to HnatPred HseqA HnatM HseqM. search.
+  + HseqB => apply IH to HnatPred HseqB HnatM HseqM. search.
+  + HseqA HseqB =>
+    HnatA HseqA2 : apply IH to HnatPred HseqA HnatM HseqM.
+    HnatB HseqB2 : apply IH to HnatPred HseqB HnatM HseqM.
+    Hdisj : apply nat_lt to HnatA HnatB. case Hdisj.
+    * HltAB => apply seq_lt to HltAB HseqA2. search.
     * search.
-    * apply seq_lt to H13 H11. search.
-  + assert forall X, mem X (cons A (cons K L)) -> mem X (cons K (cons A L)).
-    * intros. case H7.
+    * HltBA => apply seq_lt to HltBA HseqB2. search.
+  + !_ !A HseqImp =>
+    HmemSubCons : assert forall X,
+      mem X (cons A (cons K L)) -> mem X (cons K (cons A L)).
+    * intros HmemCons. case HmemCons.
       ** search.
-      ** case H8.
+      ** HmemTail => case HmemTail.
         *** search.
         *** search.
-    * apply seq_subset to H6 H7.
-      assert forall X, mem X L -> mem X (cons A L).
-      apply seq_subset to H4 H9.
-      apply IH to H5 H8 H3 H10. search.
-  + apply IH to H5 H6 H3 H4. search.
-  + apply IH to H5 H6 H3 H4. search.
-  + apply IH to H5 H7 H3 H4. search.
+    * HseqMid : apply seq_subset to HseqImp HmemSubCons.
+      HmemSubNil : assert forall X, mem X L -> mem X (cons A L).
+      HseqM2 : apply seq_subset to HseqM HmemSubNil.
+      apply IH to HnatPred HseqMid HnatM HseqM2. search.
+  + HseqAll => apply IH to HnatPred HseqAll HnatM HseqM. search.
+  + HseqEx => apply IH to HnatPred HseqEx HnatM HseqM. search.
+  + _ HseqProg => apply IH to HnatPred HseqProg HnatM HseqM. search.
 
 %% Another important result is that nabla variablts can be treated as
 %% universally quantified inside of seq. That is, we can always
@@ -142,13 +151,13 @@ induction on 1. intros. case H1.
 
 Theorem mem_inst : forall L A T, nabla (x:tm),
   mem (A x) (L x) -> mem (A T) (L T).
-induction on 1. intros. case H1.
+IH : induction on 1. intros !L !A !T !n1 Hmem. case Hmem.
 - search.
-- apply IH to H2 with T = T. search.
+- HmemSub => apply IH to HmemSub with T = T. search.
 
 Theorem prog_inst : forall A B T, nabla (x:tm),
   prog (A x) (B x) -> prog (A T) (B T).
-intros. case H1.
+intros Hprog. case Hprog.
 - search.
 - search.
 - search.
@@ -156,45 +165,62 @@ intros. case H1.
 
 Theorem seq_inst : forall N L G T, nabla (x:tm),
   seq N (L x) (G x) -> seq N (L T) (G T).
-induction on 1. intros. case H1.
+IH : induction on 1. intros !N !L !G !T !n1 Hseq. case Hseq.
 - search.
-- apply mem_inst to H2 with T = T. search.
-- apply IH to H2 with T = T. search.
-- apply IH to H2 with T = T. search.
-- apply IH to H2 with T = T. apply IH to H3 with T = T. search.
-- apply IH to H2 with T = T. search.
-- apply IH to H2 with T = T. search.
-- apply IH to H2 with T = T. search.
-- apply prog_inst to H2 with T = T. apply IH to H3 with T = T. search.
+- HmemA => apply mem_inst to HmemA with T = T. search.
+- HseqA => apply IH to HseqA with T = T. search.
+- HseqB => apply IH to HseqB with T = T. search.
+- HseqA HseqB =>
+  apply IH to HseqA with T = T. apply IH to HseqB with T = T. search.
+- HseqImp => apply IH to HseqImp with T = T. search.
+- HseqAll => apply IH to HseqAll with T = T. search.
+- HseqEx => apply IH to HseqEx with T = T. search.
+- HprogB HseqB =>
+  apply prog_inst to HprogB with T = T.
+  apply IH to HseqB with T = T. search.
 
 Theorem lt_s : forall A B,
   lt A B -> lt A (s B).
-induction on 1. intros. case H1.
+IH : induction on 1. intros !A !B Hlt. case Hlt.
 - search.
-- apply IH to H2. search.
+- HltSub => apply IH to HltSub. search.
 
 Theorem sr : forall E V A M N N',
   nat N' -> lt N N' -> seq N nl (atom (eval E V)) ->
   nat M -> seq M nl (atom (of E A)) ->
   exists P, nat P /\ seq P nl (atom (of V A)).
-induction on 1. intros. case H1.
-- case H2.
-- case H3.
-  + case H7.
-  + case H7.
+IH : induction on 1.
+intros !E !V !A !M !N !N' Hnat Hlt HseqEv HnatM HseqOf. case Hnat.
+- case Hlt.
+- HnatPred => case HseqEv.
+  + HmemEv => case HmemEv.
+  + HprogEv HseqEvB => case HprogEv.
     * search.
-    * case H8. case H5.
-      ** case H11.
-      ** case H11. case H12.
-        case H2. apply lt_s to H15. case H16.
-        case H4. case H18.
-        apply IH to H6 H17 H9 H19 H13. case H21.
-        *** case H22.
-        *** case H22. case H23.
-          case H24. apply seq_inst to H25 with T = Q. case H20. case H27.
-          case H28.
-          apply seq_cut to H29 H26 H19 H14.
-          apply IH to H6 H17 H10 H30 H31.
+    * !Q =>
+      HseqEvP HseqEvQ : case HseqEvB.
+      case HseqOf.
+      ** HmemOf => case HmemOf.
+      ** HprogOf HseqOfB => case HprogOf.
+        HseqOfP HseqOfQ : case HseqOfB.
+        HltSub : case Hlt.
+        HltSubS : apply lt_s to HltSub.
+        HltSub2 : case HltSubS.
+        HnatM1 : case HnatM.
+        HnatM2 : case HnatM1.
+        HnatV HseqV : apply IH to HnatPred HltSub2 HseqEvP HnatM2
+          HseqOfP.
+        case HseqV.
+        *** HmemV => case HmemV.
+        *** HprogV HseqVB => case HprogV.
+          HseqAllR : case HseqVB.
+          HseqImpB : case HseqAllR.
+          HseqInst : apply seq_inst to HseqImpB with T = Q.
+          HnatW : case HnatV.
+          HnatW : case HnatW.
+          HnatW : case HnatW.
+          HnatCut HseqCut : apply seq_cut to HnatW HseqInst HnatM2
+            HseqOfQ.
+          apply IH to HnatPred HltSub2 HseqEvQ HnatCut HseqCut.
           search.
 
 Define tridot : atmlist -> o -> prop by
@@ -207,28 +233,29 @@ intros. search.
 
 Theorem lem2 :
   forall L G1 G2, tridot L G1 -> tridot L (or G1 G2).
-intros. case H1. search.
+intros Htri. case Htri. search.
 
 Theorem lem3 :
   forall L G1 G2, tridot L G2 -> tridot L (or G1 G2).
-intros. case H1. search.
+intros Htri. case Htri. search.
 
 Theorem lem4 :
   forall L G1 G2, tridot L G1 -> tridot L G2 -> tridot L (and G1 G2).
-intros. case H1. case H2.
-apply nat_lt to H3 H5. case H7.
-- apply seq_lt to H8 H4. search.
+intros Htri1 Htri2. Hnat1 Hseq1 : case Htri1.
+Hnat2 Hseq2 : case Htri2. Hdisj : apply nat_lt to Hnat1 Hnat2.
+case Hdisj.
+- HltSub => apply seq_lt to HltSub Hseq1. search.
 - search.
-- apply seq_lt to H8 H6. search.
+- HltSub => apply seq_lt to HltSub Hseq2. search.
 
 Theorem lem5 :
   forall L A G, tridot (cons A L) G -> tridot L (imp A G).
-intros. case H1. search.
+intros Htri. case Htri. search.
 
 Theorem lem6 :
   forall L G, (nabla x, tridot L (G x)) -> tridot L (all G).
-intros. case H1. case H2. search.
+intros Htri. HtriN : case Htri. Hnat Hseq : case HtriN. search.
 
 Theorem lem7 :
   forall L G T, tridot L (G T) -> tridot L (ex G).
-intros. case H1. search.
+intros Htri. case Htri. search.

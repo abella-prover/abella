@@ -17,8 +17,8 @@ Suspend $nat X.
 %% must be flex.
 
 Theorem ten : forall X, $nat (s^10 X) -> $nat X.
-intros. compute H1. search.
-  % can also say `compute *H1` to get rid of H1
+intros Hnat. compute *Hnat. search.
+  % can also say `compute Hnat` to keep Hnat
 
 Define leq : nat -> nat -> prop by
 ; leq z X
@@ -29,11 +29,11 @@ Suspend leq X _.
 
 Theorem filter : forall X L, member X (s^10 z :: s^9 z :: s^8 z :: L) -> leq X (s^5 z) -> member X L.
 /* Built-in: Suspend member E L := L. */
-intros. compute H1 H2. search.
+intros Hmem Hleq. compute *Hmem *Hleq. search.
 
 Theorem filter_alt : forall X L, member X (s^10 z :: s^9 z :: s^8 z :: L) -> leq X (s^5 z) -> member X L.
 % the "compute (all)" form tries compute on all hypotheses
-intros. compute (*all). search.
+intros Hmem Hleq. compute (*all). search.
 
 Define plus : nat -> nat -> nat -> prop by
 ; plus z X X := $nat X
@@ -43,44 +43,48 @@ Suspend plus X _ Z.
 %% Equivalently: plus X Y Z := X, Z.
 
 Theorem eight : forall X, plus (s^3 z) X (s^8 z) -> X = s^5 z.
-intros. compute (*all). search.
+intros Hplus. compute (*all). search.
 
 Theorem nine : forall X Y, plus (s^3 z) X (s^8 z) -> plus Y (s^4 z) (s^9 z) -> X = Y.
-intros. compute (all). search.
+intros Hplus1 Hplus2. compute (all). search.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Some other minor uses of compute
 
 Theorem plus_invert : forall M N K, plus M N K -> $nat M /\ $nat N /\ $nat K.
-induction on 1. intros. case H1.
+IH : induction on 1. intros Hplus. case Hplus.
 - search.
-- apply IH to H2. search.
+- HplusSub => apply IH to *HplusSub. search.
 
 Theorem plus_zero : forall N, $nat N -> plus N z N.
-induction on 1. intros. case H1.
+IH : induction on 1. intros Hnat. case Hnat.
 - search.
-- apply IH to H2. search.
+- HnatSub => apply IH to *HnatSub. search.
 
 Theorem plus_succ : forall M N K, plus M N K -> plus M (s N) (s K).
-induction on 1. intros. case H1.
+IH : induction on 1. intros Hplus. case Hplus.
 - search.
-- apply IH to H2. search.
+- HplusSub => apply IH to *HplusSub. search.
 
 Theorem plus_comm : forall M N K, $nat K -> plus M N K -> plus N M K.
-induction on 2. intros. case H2.
-- apply plus_zero to H1. search.
-- compute *H1. apply IH to H4 H3. apply plus_succ to H5. search.
+IH : induction on 2. intros Hnat Hplus. case Hplus.
+- apply plus_zero to *Hnat. search.
+- HplusSub => HnatSub : compute *Hnat.
+  HplusComm : apply IH to *HnatSub *HplusSub.
+  apply plus_succ to *HplusComm. search.
 
 Theorem plus_assoc : forall A B C AB ABC,
   plus A B AB -> plus AB C ABC -> exists BC, plus B C BC /\ plus A BC ABC.
-induction on 1. intros. case H1.
-- apply plus_invert to H2. search.
-- compute *H2. apply IH to H3 H4. search.
+IH : induction on 1. intros Hplus1 Hplus2. case Hplus1.
+- apply plus_invert to Hplus2. search.
+- HplusSub => HplusMid : compute *Hplus2.
+  apply IH to *HplusSub *HplusMid. search.
 
 Theorem plus_det : forall M N J K, plus M N J -> plus M N K -> J = K.
-induction on 1. intros. case H1.
-- case H2. search.
-- case H2. apply IH to H3 H4. search.
+IH : induction on 1. intros Hplus1 Hplus2. case Hplus1.
+- case Hplus2. search.
+- HplusSub => HplusMid : case Hplus2.
+  apply IH to *HplusSub *HplusMid. search.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Fibonacci
@@ -96,30 +100,34 @@ Suspend fib X _.
 %% produced by compute.
 
 Theorem fib_three : forall F, fib (s^3 z) F -> F = s^2 z.
-intros. compute *H1. search.
+intros Hfib. compute *Hfib. search.
 
 Theorem fib_four : forall F, fib (s^4 z) F -> F = s^3 z.
-intros. compute *H1. search.
+intros Hfib. compute *Hfib. search.
 
 Theorem fib_five : forall F, fib (s^5 z) F -> F = s^5 z.
-intros. compute *H1. search.
+intros Hfib. compute *Hfib. search.
 
 Theorem fib_six : forall F, fib (s^6 z) F -> F = s^8 z.
-intros. compute *H1. search.
+intros Hfib. compute *Hfib. search.
 
 Theorem fib_seven : forall F, fib (s^7 z) F -> F = s^13 z.
-intros. compute *H1. search.
+intros Hfib. compute *Hfib. search.
 
 Theorem fib_det : forall A B C, fib A B -> fib A C -> B = C.
-induction on 1. intros. case H1.
-- compute *H2. search.
-- compute *H2. search.
-- compute *H2.
-  apply IH to H4 H7. apply IH to H3 H8.
-  apply plus_det to H5 H6. search.
+IH : induction on 1. intros Hfib1 Hfib2. case Hfib1.
+- compute *Hfib2. search.
+- compute *Hfib2. search.
+- HfibS HfibX HplusAB =>
+  HplusC HfibX2 HfibS2 : compute *Hfib2.
+  apply IH to HfibX *HfibX2. apply IH to *HfibS *HfibS2.
+  apply plus_det to *HplusAB *HplusC. search.
 
 Theorem three_solutions : forall N, (N = z \/ N = s z \/ N = s^5 z) -> fib N N.
-intros. compute H1. search. search. search 10.
+intros Hdisj. compute Hdisj.
+- search.
+- search.
+- search 10.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Spec logic
@@ -130,19 +138,22 @@ Type p nat -> o.
 %% if you suspend p, then the following won't work
 
 Theorem p_cases : forall X Y Z, {p X, p Y |- p Z} -> Z = X \/ Z = Y.
-intros.
-compute H1. search. search.
+intros Hseq. compute Hseq.
+- search.
+- search.
 
 %% suspension of spec predicates is allowed
 Suspend is_nat X.
 
 Theorem spec_ten : forall X, {is_nat (s^10 X)} -> {is_nat X}.
-intros.
- compute H1. search.
+intros Hseq.
+  compute Hseq. search.
 
 Theorem no_progress : forall X Y, {is_nat X |- is_nat Y} -> false.
-intros. compute H1. % no progress is possible because is_nat Y is suspended
+intros Hseq. compute Hseq.
+% no progress is possible because is_nat Y is suspended
 abort.
 
 Theorem no_progress_nabla : nabla X Y, {is_nat X |- is_nat Y} -> false.
-intros. compute H1. % this will work because nominal constants are not eigenvariables
+intros Hseq. compute Hseq.
+% this will work because nominal constants are not eigenvariables

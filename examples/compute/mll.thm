@@ -23,9 +23,9 @@ Define adj : list form -> form -> list form -> prop by
 Suspend adj L _ _ := L.
 
 Theorem $adj : forall K E L, adj K E L -> $list K /\ $form E /\ $list L.
-induction on 1. intros. case H1.
+IH : induction on 1. intros Hadj. case Hadj.
 - search.
-- apply IH to *H3. search.
+- _ HadjSub => apply IH to *HadjSub. search.
 
 Define perm : list form -> list form -> prop by
 ; perm nil nil
@@ -34,52 +34,59 @@ Define perm : list form -> list form -> prop by
 Suspend perm J _ := J.
 
 Theorem $perm : forall K L, perm K L -> $list K /\ $list L.
-induction on 1. intros. case H1.
+IH : induction on 1. intros Hperm. case Hperm.
 - search.
-- apply $adj to *H2. apply $adj to *H3. apply IH to *H4. search.
+- Hadj1 Hadj2 HpermSub => apply $adj to *Hadj1.
+  apply $adj to *Hadj2. apply IH to *HpermSub. search.
 
 Theorem perm_refl : forall L, $list L -> perm L L.
-induction on 1. intros. case H1.
+IH : induction on 1. intros Hlist. case Hlist.
 - search.
-- apply IH to *H3. apply $perm to H4. search.
+- _ HlistSub => HpermSub : apply IH to *HlistSub.
+  apply $perm to HpermSub. search.
 
 Theorem perm_sym : forall K L, perm K L -> perm L K.
-induction on 1. intros. case H1.
+IH : induction on 1. intros Hperm. case Hperm.
 - search.
-- apply IH to H4. search.
+- _ _ HpermSub => apply IH to *HpermSub. search.
 
 Theorem adj_swap : forall E F J K L, adj J E K -> adj K F L ->
   exists U, adj J F U /\ adj U E L.
-induction on 2. intros. case H2.
-- case H1.
+IH : induction on 2. intros Hadj1 Hadj2. case Hadj2.
+- case Hadj1.
   + search.
-  + apply $adj to H6. search.
-- case H1.
-  + apply $adj to H4. search.
-  + apply IH to H6 H4. search.
+  + _ HadjSub => apply $adj to HadjSub. search.
+- _ HadjMid => case Hadj1.
+  + apply $adj to HadjMid. search.
+  + _ HadjSub => apply IH to *HadjSub *HadjMid. search.
 
 Theorem perm_cons_1 : forall E J L, perm (E :: J) L ->
   exists K, adj K E L /\ perm J K.
-induction on 1. intros. case H1.
-case H2.
+IH : induction on 1. intros Hperm.
+Hadj1 Hadj2 HpermSub : case Hperm. case Hadj1.
 - search.
-- apply IH to *H4. apply adj_swap to *H7 *H3. search.
+- HadjSwap : apply IH to *HpermSub.
+  apply adj_swap to *HadjSwap *Hadj2. search.
 
 Theorem perm_cons_2 : forall E L K, perm L (E :: K) ->
   exists J, adj J E L /\ perm J K.
-induction on 1. intros. case H1.
-case H3.
+IH : induction on 1. intros Hperm.
+Hadj1 Hadj2 HpermSub : case Hperm. case Hadj2.
 - search.
-- apply IH to *H4. apply adj_swap to *H7 *H2. search.
+- HadjSwap : apply IH to *HpermSub.
+  apply adj_swap to *HadjSwap *Hadj1. search.
 
 Theorem perm_trans_lem : forall J K L, $list K ->
   perm J K -> perm K L -> perm J L.
-induction on 1. intros. case H1.
-- compute H2 H3.
+IH : induction on 1. intros Hlist Hperm1 Hperm2. case Hlist.
+- compute Hperm1 Hperm2.
   + search.
-  + case H6.
-- apply perm_cons_2 to *H2. apply perm_cons_1 to *H3.
-  apply IH to H5 H7 H9. search.
+  + _ _ HadjNil => case HadjNil.
+- _ HlistSub =>
+  _ HpermSub1 : apply perm_cons_2 to *Hperm1.
+  _ HpermSub2 : apply perm_cons_1 to *Hperm2.
+  apply IH to *HlistSub *HpermSub1 *HpermSub2. search.
 
 Theorem perm_trans : forall J K L, perm J K -> perm K L -> perm J L.
-intros. apply $perm to H1. backchain perm_trans_lem with K = K.
+intros !J !K !L Hperm1 Hperm2. apply $perm to Hperm1.
+backchain perm_trans_lem with K = K.

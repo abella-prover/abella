@@ -25,16 +25,18 @@ Theorem ctx2_mem_G :
     ctx2 G D -> member F G ->
     (   (exists x, F = bred x x /\ name x)
      \/ (exists x N, F = (pi u\ bred x u <= bred N u) /\ fresh x N)).
-induction on 1. intros. case H1.
-- case H2.
-- case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- HctxSub => case Hmem.
   + search.
-  + apply IH to H3 H4. case H5.
+  + HmemSub => Hdisj : apply IH to *HctxSub *HmemSub.
+    case Hdisj.
     * search.
     * search.
-- case H2.
+- HctxSub => case Hmem.
   + search.
-  + apply IH to H3 H4. case H5.
+  + HmemSub => Hdisj : apply IH to *HctxSub *HmemSub.
+    case Hdisj.
     * search.
     * search.
 
@@ -43,16 +45,18 @@ Theorem ctx2_mem_D :
   ctx2 G D -> member F D ->
   (   (exists x p, F = path x p /\ name x /\ pname p)
    \/ (exists x N, F = (pi q\ path x q <= path N q) /\ fresh x N) ).
-induction on 1. intros. case H1.
-- case H2.
-- case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- HctxSub => case Hmem.
   + search.
-  + apply IH to H3 H4. case H5.
+  + HmemSub => Hdisj : apply IH to *HctxSub *HmemSub.
+    case Hdisj.
     * search.
     * search.
-- case H2.
+- HctxSub => case Hmem.
   + search.
-  + apply IH to H3 H4. case H5.
+  + HmemSub => Hdisj : apply IH to *HctxSub *HmemSub.
+    case Hdisj.
     * search.
     * search.
 
@@ -61,23 +65,32 @@ Theorem ctx2_uniform :
   ctx2 (G n) (D n) ->
   member (pi u\ bred n u <= bred X u) (G n) ->
   member (pi q\ path n q <= path X q) (D n).
-induction on 1. intros. case H1.
-- case H2.
-- case H2. apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
-- case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- HctxSub => HmemSub : case Hmem.
+  apply IH to *HctxSub *HmemSub. search.
+- HctxSub => HmemSub : case Hmem.
+  apply IH to *HctxSub *HmemSub. search.
+- HctxSub => HmemSub : case Hmem.
+  apply IH to *HctxSub *HmemSub. search.
+- HctxSub => case Hmem.
   + search.
-  + apply IH to H3 H4. search.
+  + HmemSub => apply IH to *HctxSub *HmemSub. search.
 
 Theorem member_prune_D :
    forall G D E, nabla (n:tm),
    ctx2 G D ->
    member (E n) D -> exists F, E = x\ F.
-induction on 1. intros. case H1.
-- case H2.
-- case H2. search. apply IH to H3 H4. apply IH to H3 H4. search.
-- case H2. search. apply IH to H3 H4. apply IH to H3 H4. search.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- HctxSub => case Hmem.
+  + search.
+  + HmemSub => apply IH to HctxSub HmemSub.
+    apply IH to HctxSub HmemSub. search.
+- HctxSub => case Hmem.
+  + search.
+  + HmemSub => apply IH to HctxSub HmemSub.
+    apply IH to HctxSub HmemSub. search.
 
 Theorem member_D_determinate :
    forall G D X Y, nabla n,
@@ -85,16 +98,22 @@ Theorem member_D_determinate :
    member (pi q\ path n q <= path X q) (D n) ->
    member (pi q\ path n q <= path Y q) (D n) ->
    X = Y.
-induction on 1. intros. case H1.
-- case H2.
-- case H2. case H3. apply IH to H4 H5 H6. search.
-- case H2. case H3. apply IH to H4 H5 H6. search.
-- case H2. case H3. apply IH to H4 H5 H6. search.
-- case H2.
-  + case H3.
+IH : induction on 1. intros Hctx HmemX HmemY. case Hctx.
+- case HmemX.
+- HctxSub => HmemXSub : case HmemX.
+  HmemYSub : case HmemY.
+  apply IH to *HctxSub *HmemXSub *HmemYSub. search.
+- HctxSub => HmemXSub : case HmemX.
+  HmemYSub : case HmemY.
+  apply IH to *HctxSub *HmemXSub *HmemYSub. search.
+- HctxSub => HmemXSub : case HmemX.
+  HmemYSub : case HmemY.
+  apply IH to *HctxSub *HmemXSub *HmemYSub. search.
+- HctxSub => case HmemX.
+  + case HmemY.
     * search.
-    * apply member_prune_D to H4 H5.
-  + apply member_prune_D to H4 H5.
+    * HmemPrune => apply member_prune_D to *HctxSub *HmemPrune.
+  + HmemXTail => apply member_prune_D to *HctxSub *HmemXTail.
 
 Theorem member_D_discrim :
    forall G D X P, nabla n,
@@ -102,81 +121,122 @@ Theorem member_D_discrim :
    member (pi q\ path n q <= path X q) (D n) ->
    member (path n P) (D n) ->
    false.
-induction on 1. intros. case H1.
-- case H2.
-- case H2. case H3. apply IH to H4 H5 H6.
-- case H2. apply member_prune_D to H4 H5.
-- case H2. case H3. apply IH to H4 H5 H6.
-- case H3. apply member_prune_D to H4 H5.
+IH : induction on 1. intros Hctx HmemImp HmemPath. case Hctx.
+- case HmemImp.
+- HctxSub => HmemImpSub : case HmemImp.
+  HmemPathSub : case HmemPath.
+  apply IH to *HctxSub *HmemImpSub *HmemPathSub.
+- HctxSub => HmemImpSub : case HmemImp.
+  apply member_prune_D to *HctxSub *HmemImpSub.
+- HctxSub => HmemImpSub : case HmemImp.
+  HmemPathSub : case HmemPath.
+  apply IH to *HctxSub *HmemImpSub *HmemPathSub.
+- HctxSub => HmemPathSub : case HmemPath.
+  apply member_prune_D to *HctxSub *HmemPathSub.
 
 Theorem jump_D_invert :
    forall G D X P, nabla n,
    ctx2 (G n) (D n) ->
    member (pi q\ path n q <= path X q) (D n) ->
    { D n |- path n P } -> { D n |- path X P }.
-intros. case H3.
-apply ctx2_mem_D to H1 H5. case H6.
-- case H4. apply member_D_discrim to H1 H2 H5.
-- case H4. case H7. apply member_D_determinate to H1 H2 H5. search.
+intros Hctx HmemImp Hseq. HseqHyp HmemPath : case Hseq.
+Hdisj : apply ctx2_mem_D to Hctx HmemPath. case Hdisj.
+- case HseqHyp.
+  apply member_D_discrim to *Hctx *HmemImp *HmemPath.
+- Hfresh =>
+  HseqSub : case HseqHyp.
+  case Hfresh.
+  apply member_D_determinate to *Hctx *HmemImp *HmemPath. search.
 
 Theorem bred_ltr :
   forall G D M N P,
   ctx2 G D ->
   { G |- bred M N } ->
   { D |- path M P } -> { D |- path N P }.
-induction on 2.
-intros. case H2 (keep).
-- case H3.
-  + apply IH to _ H4 H5. search.
-  + apply ctx2_mem_D to H1 H6. case H7.
-    * case H8. case H5.
-    * case H8. case H5.
-- case H3.
-  + apply IH to _ H4 H6. search.
-  + apply IH to _ H5 H6. search.
-  + apply ctx2_mem_D to H1 H7. case H8.
-    * case H9. case H6.
-    * case H9. case H6.
-- case H3.
-  + apply IH to _ H4 H5.
-    inst H6 with n1 = N1.
-    assert {D |- pi q\ path N1 q <= path N1 q}.
-    cut H7 with H8. search.
-  + apply ctx2_mem_D to H1 H6. case H7.
-    * case H8. case H5.
-    * case H8. case H5.
-- apply ctx2_mem_G to H1 H5. case H6.
-  + case H7. case H4. search.
-  + case H7. case H4.
-    assert {D n1 |- path X P}.
-    * apply ctx2_uniform to H1 H5. apply jump_D_invert to H1 H9 H3. search.
-    * apply IH to H1 H8 H9. search.
+IH : induction on 2.
+intros !G !D !M !N !P Hctx Hbred Hpath. case Hbred (keep).
+- HbredAbs => case Hpath.
+  + HpathAbs => apply IH to _ *HbredAbs *HpathAbs. search.
+  + HseqHyp HmemPath =>
+    Hdisj : apply ctx2_mem_D to *Hctx *HmemPath.
+    case Hdisj.
+    * Hname =>
+      case Hname. case HseqHyp.
+    * Hfresh =>
+      case Hfresh. case HseqHyp.
+- HbredApp1 HbredApp2 => case Hpath.
+  + HpathApp1 => apply IH to _ *HbredApp1 *HpathApp1. search.
+  + HpathApp2 => apply IH to _ *HbredApp2 *HpathApp2. search.
+  + HseqHyp HmemPath =>
+    Hdisj : apply ctx2_mem_D to *Hctx *HmemPath.
+    case Hdisj.
+    * Hname =>
+      case Hname. case HseqHyp.
+    * Hfresh =>
+      case Hfresh. case HseqHyp.
+- !_ !N1 HbredBeta =>
+  case Hpath.
+  + HpathBeta => HpathBetaInst : apply IH to _ *HbredBeta *HpathBeta.
+    HpathBetaInst2 : inst *HpathBetaInst with n1 = N1.
+    HpathRefl : assert {D |- pi q\ path N1 q <= path N1 q}.
+    cut *HpathBetaInst2 with *HpathRefl. search.
+  + HseqHyp HmemPath =>
+    Hdisj : apply ctx2_mem_D to *Hctx *HmemPath.
+    case Hdisj.
+    * Hname =>
+      case Hname. case HseqHyp.
+    * Hfresh =>
+      case Hfresh. case HseqHyp.
+- HbredVar HmemBred =>
+  Hdisj : apply ctx2_mem_G to Hctx HmemBred.
+  case Hdisj.
+  + Hname => case Hname. case HbredVar. search.
+  + Hfresh =>
+    !X : case Hfresh.
+    HbredSub : case HbredVar.
+    HpathAssert : assert {D n1 |- path X P}.
+    * HmemPath : apply ctx2_uniform to Hctx *HmemBred.
+      apply jump_D_invert to *Hctx *HmemPath *Hpath. search.
+    * apply IH to *Hctx *HbredSub *HpathAssert. search.
 
 Theorem bred_rtl :
   forall G D M N P,
   ctx2 G D ->
   { G |- bred M N } ->
   { D |- path N P } -> { D |- path M P }.
-induction on 2.
-intros. case H2 (keep).
-- case H3.
-  + apply IH to _ H4 H5. search.
-  + apply ctx2_mem_D to H1 H6. case H7.
-    * case H8. case H5.
-    * case H8. case H5.
-- case H3.
-  + apply IH to _ H4 H6. search.
-  + apply IH to _ H5 H6. search.
-  + apply ctx2_mem_D to H1 H7. case H8.
-    * case H9. case H6.
-    * case H9. case H6.
-- assert {D, (pi q\ path n1 q <= path N1 q) |- path N P}.
-  apply IH to _ H4 H5. search.
-- apply ctx2_mem_G to H1 H5. case H6.
-  + case H7. case H4. search.
-  + case H7. case H4.
-    apply IH to H1 H8 H3.
-    apply ctx2_uniform to H1 H5. search.
+IH : induction on 2.
+intros !G !D !M !N !P Hctx Hbred Hpath. case Hbred (keep).
+- HbredAbs => case Hpath.
+  + HpathAbs => apply IH to _ *HbredAbs *HpathAbs. search.
+  + HseqHyp HmemPath =>
+    Hdisj : apply ctx2_mem_D to Hctx HmemPath.
+    case Hdisj.
+    * Hname =>
+      case Hname. case HseqHyp.
+    * Hfresh =>
+      case Hfresh. case HseqHyp.
+- HbredApp1 HbredApp2 => case Hpath.
+  + HpathApp1 => apply IH to _ *HbredApp1 *HpathApp1. search.
+  + HpathApp2 => apply IH to _ *HbredApp2 *HpathApp2. search.
+  + HseqHyp HmemPath =>
+    Hdisj : apply ctx2_mem_D to Hctx HmemPath.
+    case Hdisj.
+    * Hname =>
+      case Hname. case HseqHyp.
+    * Hfresh =>
+      case Hfresh. case HseqHyp.
+- !_ !N1 HbredBeta =>
+  HpathAssert : assert {D, (pi q\ path n1 q <= path N1 q) |- path N P}.
+  apply IH to _ *HbredBeta *HpathAssert. search.
+- HbredVar HmemBred =>
+  Hdisj : apply ctx2_mem_G to Hctx HmemBred.
+  case Hdisj.
+  + Hname => case Hname. case HbredVar. search.
+  + Hfresh =>
+    !X : case Hfresh.
+    HbredSub : case HbredVar.
+    apply IH to Hctx *HbredSub *Hpath.
+    apply ctx2_uniform to *Hctx *HmemBred. search.
 
 
 %%%%%%%%%%%%%%%%%%%%%%%
@@ -191,78 +251,88 @@ Define bfctx : olist -> olist -> prop by
 
 Theorem member_prune_path : forall E (L:olist), nabla (x:p),
   member (E x) L -> exists F, E = y\F.
-induction on 1. intros. case H1.
+IH : induction on 1. intros Hmem. case Hmem.
 - search.
-- apply IH to H2. search.
+- HmemSub => apply IH to *HmemSub. search.
 
 Theorem bfctx_member1 : forall X L K,
   bfctx L K -> member X L ->
     exists E F, X = bfree E /\ name E /\ member (path E F) K /\ pname F.
-induction on 1. intros. case H1.
-- case H2.
-- case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- HctxSub => case Hmem.
   + search.
-  + apply IH to H3 H4. search.
+  + HmemSub => apply IH to *HctxSub *HmemSub. search.
 
 Theorem bfctx_member2 : forall X L K,
   bfctx L K -> member X K -> exists E F, X = path E F /\ name E /\ pname F.
-induction on 1. intros. case H1.
-- case H2.
-- case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- HctxSub => case Hmem.
   + search.
-  + apply IH to H3 H4. search.
+  + HmemSub => apply IH to *HctxSub *HmemSub. search.
 
 Theorem member_path_unique : forall L K X Y F,
   bfctx L K -> member (path X F) K -> member (path Y F) K -> X = Y.
-induction on 2. intros. case H2.
-- case H3.
+IH : induction on 2. intros Hctx HmemX HmemY. case HmemX.
+- case HmemY.
   + search.
-  + case H1. apply member_prune_path to H4.
-- case H3.
-  + case H1. apply member_prune_path to H4.
-  + case H1. apply IH to H6 H4 H5. search.
+  + HmemYTail => case Hctx. apply member_prune_path to *HmemYTail.
+- HmemXTail => case HmemY.
+  + case Hctx. apply member_prune_path to *HmemXTail.
+  + HmemYTail => HctxSub : case Hctx.
+    apply IH to *HctxSub *HmemXTail *HmemYTail. search.
 
 Theorem path_exists : forall L K M,
   bfctx L K -> {L |- bfree M} -> exists P, {K |- path M P}.
-induction on 2. intros. case H2.
-- assert bfctx (bfree n1 :: L) (path n1 n2 :: K).
-  apply IH to H4 H3. exists (bnd P).  search.
-- apply IH to H1 H3. search.
-- apply bfctx_member1 to H1 H4. case H3. search.
+IH : induction on 2. intros !L !K !M Hctx Hseq. case Hseq.
+- HseqAbs => HctxBfCons : assert bfctx (bfree n1 :: L) (path n1 n2 :: K).
+  !P HpathAbs : apply IH to *HctxBfCons *HseqAbs. exists (bnd P). search.
+- HseqApp1 HseqApp2 => apply IH to *Hctx *HseqApp1. search.
+- HseqBfVar HmemBf => apply bfctx_member1 to Hctx HmemBf.
+  case HseqBfVar. search.
 
 Theorem bfree_beta_absurd : forall L K R N,
   bfctx L K -> {L |- bfree (beta R N)} -> false.
-intros. case H2.
-  apply bfctx_member1 to H1 H4. case H5. case H3.
+intros Hctx HseqBeta. HseqBfVar HmemBf : case HseqBeta.
+Hname : apply bfctx_member1 to Hctx HmemBf.
+case Hname. case HseqBfVar.
 
 Theorem path_app : forall L K M N Y,
   bfctx L K -> {L |- bfree (app M N)} -> {L |- bfree Y} ->
     (forall P, {K |- path (app M N) P} -> {K |- path Y P}) ->
       exists YM YN, Y = app YM YN.
-intros. case H2.
-- apply path_exists to H1 H5.
-  assert {K |- path (app M N) (left P)}.
-  apply H4 to H8.
-  case H9.
+intros !L !K !M !N !Y Hctx HseqApp HseqY HpathAll. case HseqApp.
+- HseqM HseqN =>
+  !P HpathM : apply path_exists to Hctx *HseqM.
+  HpathApp : assert {K |- path (app M N) (left P)}.
+  HpathY : apply HpathAll to HpathApp.
+  case HpathY.
   + search.
-  + apply bfree_beta_absurd to H1 H3.
-  + apply bfctx_member2 to H1 H11. case H13. case H10.
-- apply bfctx_member1 to H1 H6. case H5. case H7.
+  + apply bfree_beta_absurd to Hctx HseqY.
+  + HseqPathY HmemPath =>
+    _ Hpname : apply bfctx_member2 to Hctx HmemPath.
+    case Hpname. case HseqPathY.
+- HseqBfVar HmemBf => Hname : apply bfctx_member1 to Hctx HmemBf.
+  case Hname. case HseqBfVar.
 
 Theorem path_abs : forall L K R Y,
   bfctx L K -> {L |- bfree (abs R)} -> {L |- bfree Y} ->
     (forall P, {K |- path (abs R) P} -> {K |- path Y P}) ->
       exists YR, Y = abs YR.
-intros. case H2.
-- assert bfctx (bfree n1 :: L) (path n1 n2 :: K).
-  apply path_exists to H6 H5.
-  assert {K |- path (abs R) (bnd P)}.
-  apply H4 to H8.
-  case H9.
+intros !L !K !R !Y Hctx HseqAbs HseqY HpathAll. case HseqAbs.
+- HseqAbsBody => HctxBfCons : assert bfctx (bfree n1 :: L) (path n1 n2 :: K).
+  !P HpathBody : apply path_exists to HctxBfCons HseqAbsBody.
+  HpathAbsBnd : assert {K |- path (abs R) (bnd P)}.
+  HpathY : apply HpathAll to HpathAbsBnd.
+  case HpathY.
   + search.
-  + apply bfree_beta_absurd to H1 H3.
-  + apply bfctx_member2 to H1 H11. case H10. case H13.
-- apply bfctx_member1 to H1 H6. case H5. case H7.
+  + apply bfree_beta_absurd to Hctx HseqY.
+  + HseqPathY HmemPath =>
+    _ Hpname : apply bfctx_member2 to Hctx HmemPath.
+    case HseqPathY. case Hpname.
+- HseqBfVar HmemBf => Hname : apply bfctx_member1 to Hctx HmemBf.
+  case Hname. case HseqBfVar.
 
 
 Theorem bfree_sames :
@@ -271,52 +341,66 @@ Theorem bfree_sames :
   {L |- bfree M} -> {L |- bfree N} ->
   (forall p, {K |- path M p} -> {K |- path N p}) ->
   M = N.
-induction on 2.
-intros. case H2 (keep).
-- % M = (abs M1)
-  apply path_abs to H1 H2 H3 H4. case H3.
-  + assert forall p, {K, path n1 n2 |- path (M1 n1) p} ->
-                     {K, path n1 n2 |- path (YR n1) p}.
-    * intros.
-      assert {K |- path (abs M1) (bnd p)}.
-      apply H4 to H8.
-      case H9.
+IH : induction on 2.
+intros !L !K !M !N Hctx HseqBfM HseqBfN HpathAll. case HseqBfM (keep).
+- !M1 HseqAbs =>
+  !YR : apply path_abs to Hctx HseqBfM HseqBfN HpathAll.
+  case HseqBfN.
+  + HseqYR =>
+    HpathForall : assert forall p, {K, path n1 n2 |- path (M1 n1) p} ->
+      {K, path n1 n2 |- path (YR n1) p}.
+    * intros !p HpathM1p.
+      HpathAbsBnd : assert {K |- path (abs M1) (bnd p)}.
+      HpathAbsYR : apply HpathAll to HpathAbsBnd.
+      case HpathAbsYR.
       ** search.
-      ** apply bfctx_member2 to H1 H11. case H13. case H10.
-    * assert bfctx (bfree n1 :: L) (path n1 n2 :: K).
-      apply IH to H8 H5 H6 H7. search.
-  + apply bfctx_member1 to H1 H7. case H8. case H6.
-- % M = (app M1 N1)
-  apply path_app to H1 H2 H3 H4. case H3.
-  + % Prove M1 = YM
-    assert forall p, {K |- path M1 p} -> {K |- path YM p}.
-    * intros.
-      assert {K |- path (app M1 N1) (left p)}.
-      apply H4 to H10.
-      case H11.
+      ** HseqPathY HmemPathK =>
+        _ Hpname : apply bfctx_member2 to Hctx HmemPathK.
+        case Hpname. case HseqPathY.
+    * HctxBfCons : assert bfctx (bfree n1 :: L) (path n1 n2 :: K).
+      apply IH to *HctxBfCons *HseqAbs *HseqYR *HpathForall. search.
+  + HseqBfVar HmemBf => Hname : apply bfctx_member1 to Hctx HmemBf.
+    case Hname. case HseqBfVar.
+- !N1 !M1 HseqApp1 HseqApp2 =>
+  !YM !YN : apply path_app to Hctx HseqBfM HseqBfN HpathAll.
+  case HseqBfN.
+  + HseqYM HseqYN =>
+    HpathForallMY : assert forall p, {K |- path M1 p} ->
+      {K |- path YM p}.
+    * intros !p HpathM1p.
+      HpathAppLeft : assert {K |- path (app M1 N1) (left p)}.
+      HpathYML : apply HpathAll to HpathAppLeft.
+      case HpathYML.
       ** search.
-      ** apply bfctx_member2 to H1 H13. case H15. case H12.
-    * apply IH to H1 H5 H7 H9.
-      % Prove N1 = YN
-      assert forall p, {K |- path N1 p} -> {K |- path YN p}.
-      ** intros.
-        assert {K |- path (app M1 N1) (right p)}.
-        apply H4 to H11.
-        case H12.
+      ** HseqPathY HmemPathK =>
+        _ Hpname : apply bfctx_member2 to Hctx HmemPathK.
+        case Hpname. case HseqPathY.
+    * apply IH to Hctx *HseqApp1 *HseqYM *HpathForallMY.
+      HpathForallNY : assert forall p, {K |- path N1 p} ->
+        {K |- path YN p}.
+      ** intros !p HpathN1p.
+        HpathAppRight : assert {K |- path (app M1 N1) (right p)}.
+        HpathYNR : apply HpathAll to HpathAppRight.
+        case HpathYNR.
         ++ search.
-        ++ apply bfctx_member2 to H1 H14. case H16. case H13.
-      ** apply IH to H1 H6 H8 H10.
-        % Finish this case
-        search.
-  + apply bfctx_member1 to H1 H8. case H9. case H7.
-- % M is a variable
-  apply bfctx_member1 to H1 H6. case H5.
-  assert {K |- path M F1}.
-  apply H4 to H10. case H9.
-  case H11.
-  + apply bfree_beta_absurd to H1 H3.
-  + apply bfctx_member2 to H1 H13.
-    case H12. apply member_path_unique to H1 H8 H13. search.
+        ++ HseqPathY HmemPathK =>
+          _ Hpname : apply bfctx_member2 to Hctx HmemPathK.
+          case Hpname. case HseqPathY.
+      ** apply IH to *Hctx *HseqApp2 *HseqYN *HpathForallNY. search.
+  + HseqBfVar HmemBf =>
+    Hname : apply bfctx_member1 to Hctx HmemBf.
+    case Hname. case HseqBfVar.
+- HseqBfVar HmemBf =>
+  !_ !F1 Hname HmemPathM Hpname : apply bfctx_member1 to Hctx HmemBf.
+  case HseqBfVar.
+  HpathM : assert {K |- path M F1}.
+  HpathN : apply HpathAll to HpathM.
+  case Hpname.
+  case HpathN.
+  + apply bfree_beta_absurd to Hctx HseqBfN.
+  + HseqPathN HmemPathN => apply bfctx_member2 to Hctx HmemPathN.
+    case HseqPathN.
+    apply member_path_unique to *Hctx *HmemPathM *HmemPathN. search.
 
 Define brctx : olist -> olist -> prop by
   brctx nil nil
@@ -331,16 +415,18 @@ Theorem brctx_mem_1 :
    forall L K E, brctx L K -> member E L ->
    (   (exists x, E = bred x x /\ name x)
     \/ (exists x N, E = (pi u\ bred x u <= bred N u) /\ fresh x N)).
-induction on 1. intros. case H1 (keep).
-- case H2.
-- case H2.
+IH : induction on 1. intros Hbrctx Hmem. case Hbrctx (keep).
+- case Hmem.
+- HbrctxSub => case Hmem.
   + search.
-  + apply IH to H3 H4. case H5.
+  + HmemSub => Hdisj : apply IH to *HbrctxSub *HmemSub.
+    case Hdisj.
     * search.
     * search.
-- case H2.
+- HbrctxSub => case Hmem.
   + search.
-  + apply IH to H3 H4. case H5.
+  + HmemSub => Hdisj : apply IH to *HbrctxSub *HmemSub.
+    case Hdisj.
     * search.
     * search.
 
@@ -348,38 +434,46 @@ Theorem brctx_sync :
    forall L K, nabla x, brctx (L x) (K x) ->
    member (bred x x) (L x) ->
    member (bfree x) (K x).
-induction on 1. intros. case H1.
-- case H2.
-- case H2. apply IH to H3 H4. search.
-- case H2.
+IH : induction on 1. intros Hbrctx Hmem. case Hbrctx.
+- case Hmem.
+- HbrctxSub => HmemSub : case Hmem.
+  apply IH to *HbrctxSub *HmemSub. search.
+- HbrctxSub => case Hmem.
   + search.
-  + apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
+  + HmemSub => apply IH to *HbrctxSub *HmemSub. search.
+- HbrctxSub => HmemSub : case Hmem.
+  apply IH to *HbrctxSub *HmemSub. search.
+- HbrctxSub => HmemSub : case Hmem.
+  apply IH to *HbrctxSub *HmemSub. search.
 
 Theorem bred_makes_bfree :
    forall L K M U,
    brctx L K -> {L |- bred M U} -> {K |- bfree U}.
-induction on 2. intros. case H2 (keep).
-- apply IH to _ H3. search.
-- apply IH to _ H3. apply IH to _ H4. search.
-- apply IH to _ H3. search.
-- apply brctx_mem_1 to H1 H4. case H5.
-  + case H3. case H6.
-    apply brctx_sync to H1 H4. search.
-  + case H3. case H6. apply IH to H1 H7. search.
+IH : induction on 2. intros Hbrctx Hbred. case Hbred (keep).
+- HbredAbs => apply IH to _ *HbredAbs. search.
+- HbredApp1 HbredApp2 => apply IH to _ *HbredApp1.
+  apply IH to _ *HbredApp2. search.
+- HbredBeta => apply IH to _ *HbredBeta. search.
+- HbredVar HmemBred => Hdisj : apply brctx_mem_1 to Hbrctx HmemBred.
+  case Hdisj.
+  + Hname => case HbredVar. case Hname.
+    apply brctx_sync to *Hbrctx *HmemBred. search.
+  + Hfresh =>
+    case Hfresh.
+    HbredSub : case HbredVar.
+    apply IH to *Hbrctx *HbredSub. search.
 
 Theorem same_paths_bred_same :
   forall M N U V,
   (forall P, {path M P} -> {path N P}) ->
   {bred M U} -> {bred N V} -> U = V.
-intros.
-apply bred_makes_bfree to _ H2.
-apply bred_makes_bfree to _ H3.
-backchain bfree_sames. intros.
-  apply bred_rtl to _ H2 H6.
-  apply H1 to H7.
-  apply bred_ltr to _ H3 H8. search.
+intros HpathAll HbredM HbredN.
+apply bred_makes_bfree to _ HbredM.
+apply bred_makes_bfree to _ HbredN.
+backchain bfree_sames. intros HpathU.
+HpathM : apply bred_rtl to _ *HbredM *HpathU.
+HpathN : apply *HpathAll to *HpathM.
+apply bred_ltr to _ *HbredN *HpathN. search.
 
 
 % Define btctx : olist -> olist -> prop by
@@ -415,7 +509,7 @@ backchain bfree_sames. intros.
 % Theorem btctx_sync : forall L K x,
 %   btctx L K ->
 %   member (tm x) K ->
-%   (exists N, member (pi u\ bred x u <= bred N u) L
+%   (exists N, member (pi u\ bred N u <= bred N u) L
 %       /\ exists U, {L |- bred N U}) \/
 %   member (bred x x) L.
 % induction on 1. intros. case H1.

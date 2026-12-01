@@ -68,6 +68,27 @@
       error_report ~pos
         "Invalid bound variable %S.@\nIdentifiers matching n[0-9]+ are reserved for nominal constants." vid
 
+  (* A trailing `*` on a hypothesis hint marks it for repetition
+     (`H*` repeats `H`); a separate `*` token (`H *`) means the same.
+     Only the final hint's `*` repeats; others are ignored. *)
+  let make_hyp_hint vid star pos =
+    let n = String.length vid in
+    if n > 0 && vid.[n - 1] = '*' then
+      let base = String.sub vid 0 (n - 1) in
+      if base = "" then
+        error_report ~pos "Invalid hypothesis name %S." vid
+      else begin
+        check_legal_var base pos ;
+        Types.Hint.Repeat base
+      end
+    else if star then begin
+      check_legal_var vid pos ;
+      Types.Hint.Repeat vid
+    end else begin
+      check_legal_var vid pos ;
+      Types.Hint.User vid
+    end
+
   let deloc_id { el = id ; pos = (pos, _) } =
     if is_illegal_constant id then
       error_report ~pos
@@ -721,9 +742,9 @@ var_name_hint:
 
 %inline
 hyp_name_hint:
-  | x=STRINGID
-    { check_legal_var x $startpos(x) ; Types.Hint.User x }
-  | UNDERSCORE
+  | x=STRINGID star=boption(STAR)
+    { make_hyp_hint x star $startpos(x) }
+  | UNDERSCORE _star=boption(STAR)
     { Types.Hint.System }
 
 %inline

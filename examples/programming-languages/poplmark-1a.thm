@@ -91,7 +91,7 @@ IH : induction on 1. intros !Q Hty. split*.
       case Hname.
     * HsubT4T1 HsubT2T3 =>
       HtyT1 HtyT2 : case Hty.
-      HtransT1 _ : apply IH to *HtyT1.
+      HtransT1 : apply IH to *HtyT1.
       HtransT2 : apply IH to *HtyT2.
       apply HtransT1 to Hctx *HsubT4T1 *HsubT1S1.
       apply HtransT2 to *Hctx *HsubS2T2 *HsubT2T3.

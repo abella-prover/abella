@@ -46,9 +46,9 @@ Theorem sim_cong_match :
   forall P Q X Y, sim P Q -> sim (match X Y P) (match X Y Q).
 intros !P !Q !X !Y HsimPQ. unfold.
 - intros !A !P1 HmatchStep. Hstep : case HmatchStep.
-  HsimPQFree _ _ : case HsimPQ. apply HsimPQFree to Hstep. search.
+  HsimPQFree : case HsimPQ. apply HsimPQFree to Hstep. search.
 - intros !X1 !M HmatchStep. HstepDn : case HmatchStep.
-  _ HsimPQDn _ : case HsimPQ. apply HsimPQDn to HstepDn. search.
+  _ HsimPQDn : case HsimPQ. apply HsimPQDn to HstepDn. search.
 - intros !X1 !M HmatchStep. HstepUp : case HmatchStep.
   _ _ HsimPQUp : case HsimPQ. apply HsimPQUp to HstepUp. search.
 

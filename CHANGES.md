@@ -84,17 +84,12 @@ Changes in 2.1.0-dev from 2.0.8
   the context, deleting later hypotheses that are the same as earlier
   hypotheses.
 * Added the `fchain` tactic for performing forward-chaining using a given
-  list of lemmas. The general form of the command is:
-
-```
-[hn : ] fchain [d] lem1 lem2 ... .
-```
-
-  where `lem1`, `lem2`, etc. are a list of lemmas and an optional `d` is a
-  maximum depth (default: the number of lemmas). It will try to find all
-  the *immediate* consequences of the lemmas from the hypotheses in scope,
-  trying the lemmas from left to right and iterating up to the given depth.
-  This is a branching tactic.
+  list of lemmas. The general form of the command is `fchain [d] lem1 lem2
+  ...` where `lem1`, `lem2`, etc. are a list of lemmas and an optional `d`
+  is a maximum depth (default: the number of lemmas). It will try to find
+  all the *immediate* consequences of the lemmas from the hypotheses in
+  scope, trying the lemmas from left to right and iterating up to the given
+  depth. This is a branching tactic.
 * Added Rocq-style subgoal bullets: `-`, `+`, or `*` (or longer
   runs of one of these characters) focus the next subgoal, and a
   nested bullet may not reuse an enclosing one. Tactics issued
@@ -121,6 +116,11 @@ Changes in 2.1.0-dev from 2.0.8
 
 ### Changes
 
+* Hypothesis naming hints in `intros`, `:` and `=>` no longer repeat
+  the final hypothesis name. ***BREAKING CHANGE*** (from 2.0.8)
+  Write the final hint as `H*` to repeat `H` for any remaining
+  hypotheses; otherwise extras get system-generated names (as if
+  `_`). A `*` on a non-final hint is ignored.
 * The `-i` flag is deprecated and does nothing; use a frontend such as
   Abella Web for interactive sessions.
 * The `-c`/`--compile` option is deprecated and its argument is ignored; the
@@ -136,6 +136,7 @@ Changes in 2.1.0-dev from 2.0.8
 * `abella_doc` now accepts `--verbosity` and forwards it to the Abella
   runs, so diagnostic messages can appear in the generated HTML.
   `--verbose` now sets verbosity to at least 2.
+
 ### Bugfixes
 
 * `apply` now prevents capture on instantiation of `forall`-quantified

@@ -416,7 +416,8 @@ let tests =
 
       test_case "Single hspec alternative"
         (fun () ->
-           assert_command_pprint "!U H : case H1" "!U H : case H1.") ;
+           assert_command_pprint "!U H : case H1" "!U H : case H1.";
+           assert_command_pprint "H* : case H1" "H* : case H1.") ;
 
       test_case "Multiple hspec alternatives"
         (fun () ->
@@ -442,6 +443,12 @@ let tests =
       test_case "Intros with hypothesis hints"
         (fun () ->
            assert_command_pprint "intros H1 H2" "intros H1 H2.") ;
+
+      test_case "Intros with repeating hypothesis hint"
+        (fun () ->
+           assert_command_pprint "intros H*" "intros H*.";
+           assert_command_pprint "intros H1 H2*" "intros H1 H2*.";
+           assert_command_pprint "intros H*" "intros H *.") ;
 
       test_case "Intros with variable hints"
         (fun () ->
@@ -569,6 +576,7 @@ let tests =
            assert_command_pprint "!X H1 H2 =>" "!X H1 H2 =>" ;
            assert_command_pprint "HhypAnd HseqAnd =>" "[ HhypAnd HseqAnd ] =>" ;
            assert_command_pprint "!X !_ H1 _ =>" "[ !X !_ H1 _ ] =>" ;
+           assert_command_pprint "H* =>" "H* =>" ;
            assert_command_pprint "[] =>" "[ ] =>") ;
 
       test_case "Invalid subgoal naming hints rejected"

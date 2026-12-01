@@ -61,8 +61,8 @@ IH : induction on 2. intros Hctx Hseq1 Hseq2. case Hseq1.
     search.
   + HseqBack Hmem => HmemName : apply ctx_mem to Hctx Hmem.
     case HmemName. case HseqBack.
-- HseqApp1 _ => case Hseq2.
-  + HseqApp3 _ => apply IH to Hctx HseqApp1 HseqApp3.
+- HseqApp1 => case Hseq2.
+  + HseqApp2 => apply IH to Hctx HseqApp1 HseqApp2.
     search.
   + HseqBack Hmem => HmemName : apply ctx_mem to Hctx Hmem.
     case HmemName. case HseqBack.

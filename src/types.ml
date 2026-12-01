@@ -171,6 +171,7 @@ type clear_mode =
 module Hint = struct
   type name =
     | User of id
+    | Repeat of id
     | System
 
   type alt = {
@@ -404,6 +405,7 @@ let withs_to_string ws =
 
 let name_hint_to_string = function
   | Hint.User name -> name
+  | Hint.Repeat name -> name ^ "*"
   | System -> "_"
 
 let alt_to_string Hint.{vars ; hyps} =

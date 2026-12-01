@@ -1485,7 +1485,7 @@ let tests =
              (List.exists (fun h -> h.id = "H") (focused ()).hyps)
         ) ;
 
-      test_case "Intros hspec repeats last hyp but not last var"
+      test_case "Intros hspec does not repeat last hyp or last var"
         (fun () ->
            setup_prover ()
              ~goal:"forall (X:i) (Y:i), \
@@ -1498,8 +1498,47 @@ let tests =
              false (List.mem_assoc "U1" (focused ()).vars) ;
            Alcotest.check Alcotest.bool "first hypothesis" true
              (List.exists (fun h -> h.id = "Foo") (focused ()).hyps) ;
-           Alcotest.check Alcotest.bool "repeated hypothesis" true
-             (List.exists (fun h -> h.id = "Foo1") (focused ()).hyps)
+           Alcotest.check Alcotest.bool "extra hypothesis was not hinted"
+             false
+             (List.exists (fun h -> h.id = "Foo1") (focused ()).hyps) ;
+           Alcotest.check Alcotest.bool "extra hypotheses are system-named"
+             true
+             (List.exists (fun h -> h.id = "H1") (focused ()).hyps)
+        ) ;
+
+      test_case "Intros hspec repeats trailing H*"
+        (fun () ->
+           setup_prover ()
+             ~goal:"forall (X:i) (Y:i), \
+                    rel1 X Y -> rel1 X Y -> rel1 X Y -> rel1 X Y" ;
+           intros Hint.{ vars = [] ;
+                         hyps = [Repeat "Foo"] } ;
+           Alcotest.check Alcotest.bool "first hypothesis" true
+             (List.exists (fun h -> h.id = "Foo") (focused ()).hyps) ;
+           Alcotest.check Alcotest.bool "second hypothesis repeats" true
+             (List.exists (fun h -> h.id = "Foo1") (focused ()).hyps) ;
+           Alcotest.check Alcotest.bool "third hypothesis repeats" true
+             (List.exists (fun h -> h.id = "Foo2") (focused ()).hyps)
+        ) ;
+
+      test_case "Intros hspec ignores star on non-final hyp"
+        (fun () ->
+           setup_prover ()
+             ~goal:"forall (X:i) (Y:i), \
+                    rel1 X Y -> rel1 X Y -> rel1 X Y -> rel1 X Y" ;
+           intros Hint.{ vars = [] ;
+                         hyps = [Repeat "Foo"; User "Bar"] } ;
+           Alcotest.check Alcotest.bool "first hypothesis" true
+             (List.exists (fun h -> h.id = "Foo") (focused ()).hyps) ;
+           Alcotest.check Alcotest.bool "second hypothesis" true
+             (List.exists (fun h -> h.id = "Bar") (focused ()).hyps) ;
+           Alcotest.check Alcotest.bool "extra hypothesis is system-named"
+             true
+             (List.exists (fun h -> h.id = "H1") (focused ()).hyps) ;
+           Alcotest.check Alcotest.bool "no Foo1" false
+             (List.exists (fun h -> h.id = "Foo1") (focused ()).hyps) ;
+           Alcotest.check Alcotest.bool "no Bar1" false
+             (List.exists (fun h -> h.id = "Bar1") (focused ()).hyps)
         ) ;
 
       test_case "Intros hspec honors don't-care"

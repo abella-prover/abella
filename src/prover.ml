@@ -43,15 +43,22 @@ let alt_for_subgoal ?hint i =
   | None -> None
 
 let name_hint_at hints i =
-  match List.nth_or_last hints i with
+  match List.nth_opt hints i with
   | Some (Hint.User name) -> Some name
-  | Some System | None -> None
+  | Some (Hint.Repeat base) -> Some base
+  | Some System -> None
+  | None ->
+      (match List.rev hints with
+       | Hint.Repeat base :: _ -> Some base
+       | _ -> None)
 
-(* Hyp hints repeat the last hint indefinitely (2.0.8 compatible),
-   while var hints fall back to system names past the list. *)
+(* Only a trailing `H*` repeats (as `H`); otherwise extras get
+   system-generated names, i.e. a missing hint behaves as `_`.
+   A `*` on a non-final hint is ignored. Var hints never repeat. *)
 let var_hint_at hints i =
   match List.nth_opt hints i with
   | Some (Hint.User name) -> Some name
+  | Some (Hint.Repeat base) -> Some base
   | Some System | None -> None
 
 let lemmas : (string, string list * metaterm) H.t = State.table ()

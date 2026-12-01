@@ -281,7 +281,7 @@ IH : induction on 3. intros Hsexp Hforce Hees. case Hees.
 - case Hforce. search.
 - Hees1 Hees2 Hsum => Hforce1 Hforce2 : case Hforce.
   Hsexp1 Hsexp2 : case Hsexp.
-  HforceNum1 _ : apply IH to *Hsexp1 *Hforce1 *Hees1.
+  HforceNum1 : apply IH to *Hsexp1 *Hforce1 *Hees1.
   case HforceNum1.
   HforceNum2 : apply IH to *Hsexp2 *Hforce2 *Hees2.
   case HforceNum2. search.

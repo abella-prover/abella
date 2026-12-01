@@ -240,7 +240,7 @@ Theorem wtp_cong1 : forall G P Q, ctx G ->
   {G |- cong1 P Q} -> {G |- wtp P} -> {G |- wtp Q}.
 IH : induction on 2. intros Hctx Hcong1 Hwtp. case Hcong1.
 - HdualA => case Hwtp.
-  + HdualB _ => HdualA2 : apply str_dual to _ *HdualA.
+  + HdualB => HdualA2 : apply str_dual to _ *HdualA.
     HdualB2 : apply str_dual to _ *HdualB.
     apply dual_det to HdualA2 HdualB2. apply dual_sym to *HdualB2. search.
   + HwtpSeq Hmem => apply ctx_mem to _ Hmem. case HwtpSeq.

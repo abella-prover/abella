@@ -140,7 +140,7 @@ apply cp_det to Hsub *Hcp2 Hcp1. backchain sim_refl.
 Theorem osim_trans : forall G M N T K,
   osim G M N T -> osim G N K T -> osim G M K T.
 intros HosimMN HosimNK.
-HosimMN1 : case HosimMN. HosimNK1 : case HosimNK.
+HosimMN1* : case HosimMN. HosimNK1* : case HosimNK.
 unfold. search. search. search.
 intros !SS !SM !SK Hsub HcpM HcpK.
 !SN HcpN HofN : apply subst to Hsub HosimNK2.
@@ -154,7 +154,7 @@ Theorem osim_cus : forall G SS D M N T SM SN,
   osim D M N T ->
   ofsub G SS D -> {SS |- cp M SM} -> {SS |- cp N SN} ->
   osim G SM SN T.
-intros Hosim Hsub HcpM HcpN. Hosim1 : case Hosim. unfold.
+intros Hosim Hsub HcpM HcpN. Hosim1* : case Hosim. unfold.
 apply ofsub_ctx to Hsub. search.
 HcpM1 HofM1 : apply subst to Hsub Hosim2.
 apply cp_det to Hsub HcpM HcpM1. search.

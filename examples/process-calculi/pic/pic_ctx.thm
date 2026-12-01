@@ -31,7 +31,7 @@ Define bisim_inv : proc -> proc -> prop by
 Theorem inv_bisim_inv : forall P Q, inv P Q -> bisim_inv P Q.
 IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
 - Hbisim =>
-  Bis1 : case Hbisim. unfold.
+  Bis1* : case Hbisim. unfold.
   + intros !L !Pstep HoneP.
     _ Hrefl : apply *Bis1 to *HoneP.
     case Hrefl. search.
@@ -42,7 +42,7 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
     * intros !Nmsg.
       HreflN HbisimN : apply *Hforall with N = Nmsg.
       HeqQ HeqP : case HreflN.
-      Hmid : apply bisim_eq_2R to *HbisimN *HeqQ.
+      Hmid* : apply bisim_eq_2R to *HbisimN *HeqQ.
       apply bisim_eq_1R to *Hmid *HeqP. search.
   + intros !X !Pup HoneP.
     !Qup _ Hrefl : apply *Bis3 to *HoneP.
@@ -59,7 +59,7 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
     * intros !Nmsg.
       HreflN HbisimN : apply *Hforall with N = Nmsg.
       HeqQ HeqP : case HreflN.
-      Hmid : apply bisim_eq_2R to *HbisimN *HeqQ.
+      Hmid* : apply bisim_eq_2R to *HbisimN *HeqQ.
       apply bisim_eq_1R to *Hmid *HeqP. search.
   + intros !X !Qup HoneQ.
     !Pup _ Hrefl : apply *Bis6 to *HoneQ.
@@ -67,9 +67,9 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
     * search.
     * intros. case Hrefl. search.
 - !QparR !PparR !QparL !PparL HinvParL HinvParR =>
-  HbisimParL : apply IHinv to HinvParL.
-  HbisimParR : apply IHinv to HinvParR.
-  PPInv1 : case HbisimParL. QQInv1 : case HbisimParR. unfold.
+  HbisimParL* : apply IHinv to HinvParL.
+  HbisimParR* : apply IHinv to HinvParR.
+  PPInv1* : case HbisimParL. QQInv1* : case HbisimParR. unfold.
   + intros !L !PstepPar HonePar.
     case HonePar.
     * HstepLeft => !Qmid : apply *PPInv1 to *HstepLeft.
@@ -183,13 +183,13 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
       -- search.
       -- search.
 - !Qres !Pres HinvNu =>
-  HbisimNu : apply IHinv to HinvNu.
-  Inv1 : case HbisimNu. unfold.
+  HbisimNu* : apply IHinv to HinvNu.
+  Inv1* : case HbisimNu. unfold.
   + intros !L !PstepNu HoneNu.
-    HoneNuBody : case HoneNu.
+    HoneNuBody* : case HoneNu.
     apply *Inv1 to *HoneNuBody. search.
   + intros !X !PdnNu HoneNuB.
-    HoneNuBodyB : case HoneNuB.
+    HoneNuBodyB* : case HoneNuB.
     !Qmid _ HforallNu : apply *Inv2 to *HoneNuBodyB.
     witness y\ nu x\ Qmid x y. split.
     * search.
@@ -203,10 +203,10 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
       -- search.
       -- search.
   + intros !L !QstepNu HoneNuQ.
-    HoneNuBodyQ : case HoneNuQ.
+    HoneNuBodyQ* : case HoneNuQ.
     apply *Inv4 to *HoneNuBodyQ. search.
   + intros !X !QdnNu HoneNuBq.
-    HoneNuBodyBq : case HoneNuBq.
+    HoneNuBodyBq* : case HoneNuBq.
     !Pmid _ HforallNuQ : apply *Inv5 to *HoneNuBodyBq.
     witness y\ nu x\ Pmid x y. split.
     * search.
@@ -219,7 +219,7 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
       witness y\ nu x\ PmidQ x y. search.
 
 Theorem bisim_inv_bisim : forall P Q, bisim_inv P Q -> bisim_up_to refl_t P Q.
-CH : coinduction. intros HbisimInv. BInv1 : case HbisimInv. unfold.
+CH : coinduction. intros HbisimInv. BInv1* : case HbisimInv. unfold.
 - intros !L !Pstep Hstep.
   !Qstep : apply *BInv1 to *Hstep.
   witness Qstep. split.

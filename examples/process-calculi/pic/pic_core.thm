@@ -191,7 +191,7 @@ intros _ Heq. case Heq. search.
 Theorem bisim_symmetric : forall P Q,
   bisim_up_to refl_t P Q ->
   bisim_up_to refl_t Q P.
-CH : coinduction. intros Hbisim. Bis1 : case Hbisim. unfold.
+CH : coinduction. intros Hbisim. Bis1* : case Hbisim. unfold.
 - clear Bis1 Bis2 Bis3 Bis5 Bis6.
   intros !L !PstepQ HstepQ.
   !PstepP _ Hrefl : apply *Bis4 to *HstepQ.
@@ -254,7 +254,7 @@ CH : coinduction. intros Hbisim. Bis1 : case Hbisim. unfold.
 Theorem bisim_transitive : forall P Q R,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t Q R -> bisim_up_to refl_t P R.
 CH : coinduction. intros HbisimPQ HbisimQR.
-Left1 : case HbisimPQ. Right1 : case HbisimQR. unfold.
+Left1* : case HbisimPQ. Right1* : case HbisimQR. unfold.
 - intros !L !Pstep HstepP.
   !Qmid !PmidL !QmidL HoneQ HreflL : apply *Left1 to *HstepP.
   !QstepR !PmidR !QmidR _ HreflR : apply *Right1 to *HoneQ.

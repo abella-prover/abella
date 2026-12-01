@@ -8,49 +8,49 @@ Import "pic_ctx".
 Type a,b,c,d name.
 
 Theorem bisim_par_null : forall P, bisim_up_to refl_t (par P null) P.
-coinduction. intros. unfold.
-- intros. case H1.
-  + witness R. split.
+CH : coinduction. intros !P. unfold.
+- intros !L !Pstep Hstep. case Hstep.
+  + !R _ => witness R. split.
     * search.
     * witness par R null. witness R. split.
       -- search.
-      -- backchain CH.
-  + case H2.
-  + case H2.
-    * case H4.
-    * case H4.
-  + case H2.
-    * case H4.
-    * case H4.
-- intros. case H1.
-  + witness R. split.
+      -- backchain *CH.
+  + HstepNull => case HstepNull.
+  + HstepCommNull => case HstepCommNull.
+    * _ HnullA => case HnullA.
+    * _ HnullB => case HnullB.
+  + HstepCommBNull => case HstepCommBNull.
+    * _ HnullC => case HnullC.
+    * _ HnullD => case HnullD.
+- intros !X !Pdn Hstep. case Hstep.
+  + !Rdn _ => witness Rdn. split.
     * search.
-    * witness x\ par (R x) null. witness R. intros. split.
+    * witness x\ par (Rdn x) null. witness Rdn. intros. split.
       -- search.
-      -- backchain CH.
-  + case H2.
-- intros. case H1.
-  + witness R. split.
+      -- backchain *CH.
+  + HstepNullB => case HstepNullB.
+- intros !X !Pup Hstep. case Hstep.
+  + !Rup _ => witness Rup. split.
     * search.
-    * witness x\ par (R x) null. witness R. intros. split.
+    * witness x\ par (Rup x) null. witness Rup. intros. split.
       -- search.
-      -- backchain CH.
-  + case H2.
-- intros. witness par Q1 null. split.
+      -- backchain *CH.
+  + HstepNullU => case HstepNullU.
+- intros !L !Qstep HstepQ. witness par Qstep null. split.
   + search.
-  + witness par Q1 null. witness Q1. split.
+  + witness par Qstep null. witness Qstep. split.
     * search.
-    * backchain CH.
-- intros. witness x\ par (Q1 x) null. split.
+    * backchain *CH.
+- intros !X !Qdn HstepQ. witness x\ par (Qdn x) null. split.
   + search.
-  + witness x\ par (Q1 x) null. witness Q1. intros. split.
+  + witness x\ par (Qdn x) null. witness Qdn. intros. split.
     * search.
-    * backchain CH.
-- intros. witness x\ par (Q1 x) null. split.
+    * backchain *CH.
+- intros !X !Qup HstepQ. witness x\ par (Qup x) null. split.
   + search.
-  + witness x\ par (Q1 x) null. witness Q1. intros. split.
+  + witness x\ par (Qup x) null. witness Qup. intros. split.
     * search.
-    * backchain CH.
+    * backchain *CH.
 
 %%% !(a(x) + b(x)) ~ (!a(x) | !b(x))
 
@@ -58,21 +58,21 @@ Theorem ex_bang_plus :
   bisim_up_to bisim_t (repl (plus (inp a x\null) (inp b x\null)))
         (par (repl (inp a x\null)) (repl (inp b x\null))).
 intros bisim_repl_absorb.
-coinduction. unfold.
-- intros. case H1.
-  + case H2.
-    * case H3.
-    * case H3.
-  + case H2.
-    * case H4.
-    * case H4.
-  + case H2.
-    * case H4.
-    * case H4.
+CH : coinduction. unfold.
+- intros !L !Pone HoneRepl. case HoneRepl.
+  + HonePlus => case HonePlus.
+    * HoneInpA => case HoneInpA.
+    * HoneInpB => case HoneInpB.
+  + HonePlusUp HonebPlusDn => case HonePlusUp.
+    * HoneInpAUp => case HoneInpAUp.
+    * HoneInpBUp => case HoneInpBUp.
+  + HonebPlusUp HonebPlusDn => case HonebPlusUp.
+    * HonebInpAUp => case HonebInpAUp.
+    * HonebInpBUp => case HonebInpBUp.
 
-- intros. case H1.
-  case H2.
-  + case H3.
+- intros !X !Pdn HonebRepl. HonebRepl : case HonebRepl.
+  case HonebRepl.
+  + HonebInpA => case HonebInpA.
     witness x\par (par (repl (inp X (x\null))) ((x\null) x))
       (repl (inp b (x\null))).
     split.
@@ -83,9 +83,9 @@ coinduction. unfold.
       -- unfold.
         ++ backchain bisim_par_null.
         ++ backchain bisim_par_subst_1. backchain bisim_par_null.
-      -- backchain CH.
+      -- backchain *CH.
 
-  + case H3.
+  + HonebInpB => case HonebInpB.
     witness x\par (repl (inp a (x\null)))
       (par (repl (inp X (x\null))) ((x\null) x)).
     split.
@@ -96,38 +96,42 @@ coinduction. unfold.
       -- unfold.
         ++ backchain bisim_par_null.
         ++ backchain bisim_par_subst_2. backchain bisim_par_null.
-      -- backchain CH.
+      -- backchain *CH.
 
-- intros. case H1.
-  case H2.
-  + case H3.
-  + case H3.
+- intros !X !Pup HonebReplUp. HonebReplUp : case HonebReplUp.
+  case HonebReplUp.
+  + HonebInpAUp => case HonebInpAUp.
+  + HonebInpBUp => case HonebInpBUp.
 
-- intros. case H1.
-  + case H2.
-    * case H3.
-    * case H3.
-    * case H3.
-  + case H2.
-    * case H3.
-    * case H3.
-    * case H3.
+- intros !L !Qone HonePar. case HonePar.
+  + HoneReplA => case HoneReplA.
+    * HoneInpA => case HoneInpA.
+    * HoneInpAUp _ => case HoneInpAUp.
+    * HonebInpAUp _ => case HonebInpAUp.
+  + HoneReplB => case HoneReplB.
+    * HoneInpB => case HoneInpB.
+    * HoneInpBUp _ => case HoneInpBUp.
+    * HonebInpBUp _ => case HonebInpBUp.
 
-  + case H2.
-    * case H4.
-      case H5.
-    * case H3.
-      case H5.
+  + HdisjComm => case HdisjComm.
+    * HonebReplA HoneReplB =>
+      HoneReplB : case HoneReplB.
+      case HoneReplB.
+    * HoneReplA HonebReplB =>
+      HoneReplA : case HoneReplA.
+      case HoneReplA.
 
-  + case H2.
-    * case H4.
-      case H5.
-    * case H3.
-      case H5.
+  + HdisjCommB => case HdisjCommB.
+    * _ HonebReplBUp =>
+      HonebReplBUp : case HonebReplBUp.
+      case HonebReplBUp.
+    * HonebReplAUp _ =>
+      HonebReplAUp : case HonebReplAUp.
+      case HonebReplAUp.
 
-- intros. case H1.
-  + case H2.
-    case H3.
+- intros !X !Qdn HonebPar. case HonebPar.
+  + HonebReplA => HonebReplA : case HonebReplA.
+    case HonebReplA.
     witness x\par (repl (plus (inp X (x\null)) (inp b (x\null)))) ((x\null) x).
     split.
     * search.
@@ -137,9 +141,9 @@ coinduction. unfold.
       -- unfold.
         ++ backchain bisim_par_null.
         ++ backchain bisim_par_subst_1. backchain bisim_par_null.
-      -- backchain CH.
-  + case H2.
-    case H3.
+      -- backchain *CH.
+  + HonebReplB => HonebReplB : case HonebReplB.
+    case HonebReplB.
     witness x\par (repl (plus (inp a (x\null)) (inp X (x\null)))) ((x\null) x).
     split.
     * search.
@@ -149,13 +153,13 @@ coinduction. unfold.
       -- unfold.
         ++ backchain bisim_par_null.
         ++ backchain bisim_par_subst_2. backchain bisim_par_null.
-      -- backchain CH.
+      -- backchain *CH.
 
-- intros. case H1.
-  + case H2.
-    case H3.
-  + case H2.
-    case H3.
+- intros !X !Qup HonebParUp. case HonebParUp.
+  + HonebReplAUp => HonebReplAUp : case HonebReplAUp.
+    case HonebReplAUp.
+  + HonebReplBUp => HonebReplBUp : case HonebReplBUp.
+    case HonebReplBUp.
 
 
 %%% !!a(x) ~ !a(x)
@@ -170,46 +174,47 @@ Theorem ex_bang_bang :
   bisim_up_to bisim_t (repl (repl (inp a x\null)))
         (repl (inp a x\null)).
 intros bisim_repl_absorb.
-coinduction. unfold.
-- intros. case H1.
-  + case H2.
-    * case H3.
-    * case H3.
-    * case H3.
+CH : coinduction. unfold.
+- intros !L !Pone HoneRepl2. case HoneRepl2.
+  + HoneReplA => case HoneReplA.
+    * HoneInpA => case HoneInpA.
+    * HoneInpAUp _ => case HoneInpAUp.
+    * HonebInpAUp _ => case HonebInpAUp.
 
-  + case H2.
-    case H3.
-    case H4.
+  + HoneReplAUp HonebReplADn =>
+    HoneReplAUp : case HoneReplAUp.
+    HonebReplADn : case HonebReplADn.
+    case HoneReplAUp.
 
-  + case H2.
-    case H4.
+  + HonebReplAUp HonebReplADn =>
+    HonebReplAUp : case HonebReplAUp.
+    case HonebReplAUp.
 
-- intros. case H1.
-  case H2.
-  case H3.
+- intros !X !Pdn HonebRepl2. HonebRepl2 : case HonebRepl2.
+  HonebRepl2 : case HonebRepl2. case HonebRepl2.
   witness (x\par (repl (inp X (x\null))) ((x\null) x)). split.
   + search.
   + witness x\(repl (repl (inp X (x\null)))).
     witness x\(repl (inp X (x\null))). intros. split.
     * unfold.
-      -- apply bisim_par_null with P = (repl (inp X (x\null))).
-        apply bisim_par_subst_2 to H4 with R = (repl (repl (inp X (x\null)))).
-        apply bisim_repl_absorb with P = (repl (inp X (x\null))).
+      -- HbisimParNull : apply bisim_par_null with P = (repl (inp X (x\null))).
+        HbisimSubst : apply bisim_par_subst_2 to *HbisimParNull
+          with R = (repl (repl (inp X (x\null)))).
+        HbisimAbsorb : apply bisim_repl_absorb with P = (repl (inp X (x\null))).
         backchain bisim_transitive.
       -- backchain bisim_par_null.
-    * backchain CH.
+    * backchain *CH.
 
-- intros. case H1.
-  case H2.
-  case H3.
+- intros !X !Pup HonebRepl2Up. HonebRepl2Up : case HonebRepl2Up.
+  HonebRepl2Up : case HonebRepl2Up. case HonebRepl2Up.
 
-- intros. case H1.
-  + case H2.
-  + case H2.
-  + case H2.
+- intros !L !Qone HoneReplA. case HoneReplA.
+  + HoneInpA => case HoneInpA.
+  + HoneInpAUp _ => case HoneInpAUp.
+  + HonebInpAUp _ => case HonebInpAUp.
 
-- intros. case H1.
-  case H2.
+- intros !X !Qdn HonebReplA. HonebReplA : case HonebReplA.
+  case HonebReplA.
   witness (x\(par (repl (repl (inp X (x\null))))
     (par (repl (inp X (x\null))) ((x\null) x)))).
   split.
@@ -217,12 +222,13 @@ coinduction. unfold.
   + witness x\(repl (repl (inp X (x\null)))).
     witness x\(repl (inp X (x\null))). intros. split.
     * unfold.
-      -- apply bisim_par_null with P = (repl (inp X (x\null))).
-        apply bisim_par_subst_2 to H3 with R = (repl (repl (inp X (x\null)))).
-        apply bisim_repl_absorb with P = (repl (inp X (x\null))).
+      -- HbisimParNull : apply bisim_par_null with P = (repl (inp X (x\null))).
+        HbisimSubst : apply bisim_par_subst_2 to *HbisimParNull
+          with R = (repl (repl (inp X (x\null)))).
+        HbisimAbsorb : apply bisim_repl_absorb with P = (repl (inp X (x\null))).
         backchain bisim_transitive.
       -- backchain bisim_par_null.
-    * backchain CH.
+    * backchain *CH.
 
-- intros. case H1.
-  case H2.
+- intros !X !Qup HonebReplAUp. HonebReplAUp : case HonebReplAUp.
+  case HonebReplAUp.

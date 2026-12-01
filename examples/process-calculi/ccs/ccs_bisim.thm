@@ -21,54 +21,62 @@ intros. unfold.
 - backchain bisim_reflexive_.
 
 Theorem bisim_sound_fst : is_sound_fst bisim_t.
-unfold. coinduction. intros. case H1.
-rename H2 to Left. rename H3 to Middle. rename H4 to Right.
-unfold.
-- intros Pstep.
-  Left : case Left. clear Left1. Left : apply Left to Pstep. clear Left.
-  rename Left1 to PPstep.
-  Middle : case Middle. clear Middle1. Middle : apply Middle to PPstep.
-  clear Middle. rename Middle1 to QQstep.
-  Right : case Right. clear Right1. Right : apply Right to QQstep. clear Right.
-  rename Right1 to Qstep.
-  witness Q5. split.
+unfold. CH : coinduction. intros HbisimFst.
+HbisimLeft HbisimMid HbisimRight : case HbisimFst. unfold.
+- intros HstepP.
+  HleftFwd HleftBwd : case HbisimLeft.
+  clear HleftBwd.
+  !_ !Pproc !QprocL HstepR HreflL HbisL : apply HleftFwd to HstepP.
+  HmidFwd HmidBwd : case HbisimMid.
+  clear HmidBwd.
+  !_ !_ !_ HstepS HbisT HbisBT : apply HmidFwd to HstepR.
+  HrightFwd HrightBwd : case HbisimRight.
+  clear HrightBwd.
+  !_ !_ !QprocR _ HreflR HbisR : apply HrightFwd to HstepS.
+  case HreflL. case HreflR.
+  witness QprocR. split.
   + search.
-  + witness P1. witness Q5. split.
+  + witness Pproc. witness QprocR. split.
     * search.
-    * case Left2. case Right2.
-      Bisim : case Middle2.
-      Link : apply bisim_transitive_ to Left3 Bisim.
-      Link : apply bisim_symmetric_ to Bisim1.
-      Link : apply bisim_transitive_ to Link1 Right3.
+    * HbisA HbisB : case HbisT.
+      apply bisim_transitive_ to HbisL HbisA.
+      Hlink2 : apply bisim_symmetric_ to HbisB.
+      apply bisim_transitive_ to Hlink2 HbisR.
       backchain 1 CH.
-
-- intros Qstep.
-  Right : case Right. Right : apply Right1 to Qstep. clear Right Right1.
-  rename Right2 to Pstep.
-  Middle : case Middle. Middle : apply Middle1 to Pstep. clear Middle Middle1.
-  rename Middle2 to PPstep.
-  Left : case Left. Left : apply Left1 to PPstep. clear Left Left1.
-  rename Left2 to QQstep.
-  witness P5. split.
+- intros HstepQ.
+  HrightFwd HrightBwd : case HbisimRight.
+  clear HrightFwd.
+  !_ !_ !Qproc HstepP HreflR HbisR : apply HrightBwd to HstepQ.
+  HmidFwd HmidBwd : case HbisimMid.
+  clear HmidFwd.
+  !_ !_ !_ HstepP2 HbisT HbisBT : apply HmidBwd to HstepP.
+  HleftFwd HleftBwd : case HbisimLeft.
+  clear HleftFwd.
+  !_ !Pproc !_ _ HreflL HbisL : apply HleftBwd to HstepP2.
+  case HreflR. case HreflL.
+  witness Pproc. split.
   + search.
-  + witness P5. witness Q1. split.
+  + witness Pproc. witness Qproc. split.
     * search.
-    * case Left3. case Right3.
-      Link : case Middle3.
-      Link : apply bisim_transitive_ to Left4 Link.
-      Link : apply bisim_symmetric_ to Link1.
-      Link : apply bisim_transitive_ to Link3 Right4.
+    * HbisA HbisB : case HbisT.
+      apply bisim_transitive_ to HbisL HbisA.
+      Hlink2 : apply bisim_symmetric_ to HbisB.
+      apply bisim_transitive_ to Hlink2 HbisR.
       backchain 1 CH.
 
 Theorem bisim_sound_snd : is_sound_snd bisim_t.
-unfold. intros.
+unfold. intros !P !Q HbisBT.
 witness P. witness Q. split.
 - backchain bisim_reflexive_.
 - search.
 - backchain bisim_reflexive_.
 
 Theorem bisim_sound : is_sound bisim_t.
-unfold. intros.
-apply bisim_sound_snd. case H2. apply H3 to H1.
-apply bisim_sound_fst. case H7. backchain H8.
+unfold. intros HbisBT.
+HsoundSnd : apply bisim_sound_snd.
+HsoundSndUnf : case HsoundSnd.
+HbisimPR HbisimTS HbisimSQ : apply HsoundSndUnf to HbisBT.
+HsoundFst : apply bisim_sound_fst.
+HsoundFstUnf : case HsoundFst.
+backchain HsoundFstUnf.
 

@@ -18,96 +18,131 @@ Define bisim_inv : proc -> proc -> prop by
            inv P1 Q1).
 
 Theorem inv_bisim_inv : forall P Q, inv P Q -> bisim_inv P Q.
-induction on 1. intros. case H1.
-- case H2. unfold.
-  + intros. apply H3 to H5. case H7. witness Q3. search.
-  + intros. apply H4 to H5. case H7. witness P3. search.
-- apply IH to H2. apply IH to H3. case H4. case H5. unfold.
-  + intros. case H10.
-    * apply H6 to H11. search.
-    * apply H8 to H11. search.
-    * apply H6 to H11. apply H8 to H12. search.
-    * apply H6 to H11. apply H8 to H12. search.
-  + intros. case H10.
-    * apply H7 to H11. search.
-    * apply H9 to H11. search.
-    * apply H7 to H11. apply H9 to H12. search.
-    * apply H7 to H11. apply H9 to H12. search.
+IH : induction on 1. intros !P !Q Hinv.
+[HbisBase | HinvLeft HinvRight] : case Hinv.
+- HbisFwd HbisBwd : case HbisBase. unfold.
+  + intros HstepP.
+    !_ !_ !Qproc _ Hrefl _ : apply *HbisFwd to *HstepP.
+    case Hrefl. witness Qproc. search.
+  + intros HstepQ.
+    !_ !Pproc !_ _ Hrefl _ : apply *HbisBwd to *HstepQ.
+    case Hrefl. witness Pproc. search.
+- HinvL : apply IH to HinvLeft.
+  HinvR : apply IH to HinvRight.
+  HinvLFwd HinvLBwd : case HinvL.
+  HinvRFwd HinvRBwd : case HinvR. unfold.
+  + intros HstepPar.
+    [HstepL | HstepR | HstepUpL HstepUpR | HstepDnL HstepDnR]
+      : case HstepPar.
+    * apply HinvLFwd to *HstepL. search.
+    * apply HinvRFwd to *HstepR. search.
+    * apply HinvLFwd to *HstepUpL.
+      apply HinvRFwd to *HstepUpR. search.
+    * apply HinvLFwd to *HstepDnL.
+      apply HinvRFwd to *HstepDnR. search.
+  + intros HstepPar.
+    [HstepL | HstepR | HstepUpL HstepUpR | HstepDnL HstepDnR]
+      : case HstepPar.
+    * apply HinvLBwd to *HstepL. search.
+    * apply HinvRBwd to *HstepR. search.
+    * apply HinvLBwd to *HstepUpL.
+      apply HinvRBwd to *HstepUpR. search.
+    * apply HinvLBwd to *HstepDnL.
+      apply HinvRBwd to *HstepDnR. search.
 
 Theorem bisim_inv_bisim : forall P Q, bisim_inv P Q -> bisim_up_to refl_t P Q.
-coinduction. intros. case H1. unfold.
-- intros. apply H2 to H4. witness Q2. split.
+CH : coinduction. intros !P !Q HbisimInv.
+HbisimInvFwd HbisimInvBwd : case HbisimInv. unfold.
+- intros !_ !Pproc HstepP.
+  !Qproc _ Hinv : apply *HbisimInvFwd to *HstepP.
+  witness Qproc. split.
   + search.
-  + witness P1. witness Q2. split.
+  + witness Pproc. witness Qproc. split.
     * search.
-    * apply inv_bisim_inv to H6. backchain CH.
-- intros. apply H3 to H4. witness P2. split.
+    * apply inv_bisim_inv to *Hinv. backchain CH.
+- intros !_ !Qproc HstepQ.
+  !Pproc _ Hinv : apply *HbisimInvBwd to *HstepQ.
+  witness Pproc. split.
   + search.
-  + witness P2. witness Q1. split.
+  + witness Pproc. witness Qproc. split.
     * search.
-    * apply inv_bisim_inv to H6. backchain CH.
+    * apply inv_bisim_inv to *Hinv. backchain CH.
 
 Theorem bisim_par_subst_1 : forall P Q R,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t (par P R) (par Q R).
-intros. apply bisim_reflexive_ with P = R.
+intros !_ !_ !R HbisimPQ.
+apply bisim_reflexive_ with P = R.
 backchain bisim_inv_bisim.
 backchain inv_bisim_inv.
 
 Theorem bisim_par_subst_2 : forall P Q R,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t (par R P) (par R Q).
-intros. apply bisim_reflexive_ with P = R.
+intros !_ !_ !R HbisimPQ.
+apply bisim_reflexive_ with P = R.
 backchain bisim_inv_bisim.
 backchain inv_bisim_inv.
 
 Theorem bisim_plus_subst_1 : forall P Q R,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t (plus P R) (plus Q R).
-intros. case H1. unfold.
-- intros. case H4.
-  + apply H2 to H5. case H7. witness Q3. split.
+intros !P !Q !R HbisimPQ.
+HbisimFwd HbisimBwd : case HbisimPQ. unfold.
+- intros !_ !Pstep Hstep.
+  [HstepP | HstepR] : case Hstep.
+  + !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimFwd to *HstepP.
+    case Hrefl. witness Qproc. split.
     * search.
-    * witness P3. witness Q3. search.
-  + witness P1. split.
+    * witness Pproc. witness Qproc. search.
+  + witness Pstep. split.
     * search.
-    * witness P1. witness P1. apply bisim_reflexive_ with P = P1.
-      search.
-- intros. case H4.
-  + apply H3 to H5. case H7. witness P3. split.
+    * witness Pstep. witness Pstep.
+      apply bisim_reflexive_ with P = Pstep. search.
+- intros !_ !Qstep Hstep.
+  [HstepQ | HstepR] : case Hstep.
+  + !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimBwd to *HstepQ.
+    case Hrefl. witness Pproc. split.
     * search.
-    * witness P2. witness Q3. search.
-  + witness Q1. split.
+    * witness Pproc. witness Qproc. search.
+  + witness Qstep. split.
     * search.
-    * witness Q1. witness Q1. apply bisim_reflexive_ with P = Q1.
-      search.
+    * witness Qstep. witness Qstep.
+      apply bisim_reflexive_ with P = Qstep. search.
 
 Theorem bisim_plus_subst_2 : forall P Q R,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t (plus R P) (plus R Q).
-intros. case H1. unfold.
-- intros. case H4.
-  + witness P1. split.
+intros !P !Q !R HbisimPQ.
+HbisimFwd HbisimBwd : case HbisimPQ. unfold.
+- intros !_ !Pstep Hstep.
+  [HstepR | HstepP] : case Hstep.
+  + witness Pstep. split.
     * search.
-    * witness P1. witness P1. apply bisim_reflexive_ with P = P1.
-      search.
-  + apply H2 to H5. case H7. witness Q3. split.
+    * witness Pstep. witness Pstep.
+      apply bisim_reflexive_ with P = Pstep. search.
+  + !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimFwd to *HstepP.
+    case Hrefl. witness Qproc. split.
     * search.
-    * witness P3. witness Q3. search.
-- intros. case H4.
-  + witness Q1. split.
+    * witness Pproc. witness Qproc. search.
+- intros !_ !Qstep Hstep.
+  [HstepR | HstepQ] : case Hstep.
+  + witness Qstep. split.
     * search.
-    * witness Q1. witness Q1. apply bisim_reflexive_ with P = Q1.
-      search.
-  + apply H3 to H5. case H7. witness P3. split.
+    * witness Qstep. witness Qstep.
+      apply bisim_reflexive_ with P = Qstep. search.
+  + !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimBwd to *HstepQ.
+    case Hrefl. witness Pproc. split.
     * search.
-    * witness P2. witness Q3. search.
+    * witness Pproc. witness Qproc. search.
 
 Theorem bisim_act_subst : forall P Q A,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t (act A P) (act A Q).
-intros. unfold.
-- intros. case H2. witness Q. split.
+intros !P !Q !A HbisimPQ. unfold.
+- intros !_ !Pproc Hstep. case Hstep.
+  witness Q. split.
   + search.
-  + witness P1. witness Q. search.
-- intros. case H2. witness P. split.
+  + witness Pproc. witness Q. search.
+- intros !_ !Qproc Hstep. case Hstep.
+  witness P. split.
   + search.
-  + witness P. witness Q1. search.
+  + witness P. witness Qproc. search.
 
 %%% Process contexts
 
@@ -134,45 +169,90 @@ Define substitutive_rel : (proc -> proc -> prop) -> prop by
       Rel P1 P2 -> Rel Q1 Q2.
 
 Theorem bisim_substitutive : substitutive_rel (bisim_up_to refl_t).
-unfold. induction on 1. intros. case H1.
-- case H2. search.
-- case H2. apply IH to H4 H5 H3. backchain bisim_plus_subst_1.
-- case H2. apply IH to H4 H5 H3. backchain bisim_plus_subst_2.
-- case H2. apply IH to H4 H5 H3. backchain bisim_par_subst_1.
-- case H2. apply IH to H4 H5 H3. backchain bisim_par_subst_2.
-- case H2. apply IH to H4 H5 H3. backchain bisim_act_subst.
+unfold. IH : induction on 1.
+intros !P1 !P2 !C !Q1 !Q2 Hctx1 Hctx2 Hbisim.
+case Hctx1.
+- case Hctx2. search.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply IH to *HctxSub *HctxSub2 Hbisim.
+  backchain bisim_plus_subst_1.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply IH to *HctxSub *HctxSub2 Hbisim.
+  backchain bisim_plus_subst_2.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply IH to *HctxSub *HctxSub2 Hbisim.
+  backchain bisim_par_subst_1.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply IH to *HctxSub *HctxSub2 Hbisim.
+  backchain bisim_par_subst_2.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply IH to *HctxSub *HctxSub2 Hbisim.
+  backchain bisim_act_subst.
 
 Theorem at_det3 : forall C P Q1 Q2,
   at C P Q1 -> at C P Q2 -> Q1 = Q2.
-induction on 1. intros. case H1.
-- case H2. search.
-- case H2. apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
+IH : induction on 1. intros !C !P !Q1 !Q2 Hctx1 Hctx2.
+case Hctx1.
+- case Hctx2. search.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply *IH to *HctxSub *HctxSub2. search.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply *IH to *HctxSub *HctxSub2. search.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply *IH to *HctxSub *HctxSub2. search.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply *IH to *HctxSub *HctxSub2. search.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply *IH to *HctxSub *HctxSub2. search.
 
 Theorem at_det2 : forall C P1 P2 Q,
   at C P1 Q -> at C P2 Q -> P1 = P2.
-induction on 1. intros. case H1.
-- case H2. search.
-- case H2. apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
-- case H2. apply IH to H3 H4. search.
+IH : induction on 1. intros !C !P1 !P2 !Q Hctx1 Hctx2.
+case Hctx1.
+- case Hctx2. search.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply *IH to *HctxSub *HctxSub2. search.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply *IH to *HctxSub *HctxSub2. search.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply *IH to *HctxSub *HctxSub2. search.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply *IH to *HctxSub *HctxSub2. search.
+- HctxSub =>
+  HctxSub2 : case Hctx2.
+  apply *IH to *HctxSub *HctxSub2. search.
 
 %%% Context concatenation
 
 Theorem concat_ctx : forall C1 P1 C2 P2 P3,
   at C1 P1 P2 -> at C2 P2 P3 -> exists C3, at C3 P1 P3.
-induction on 2. intros. case H2.
+IH : induction on 2. intros !C1 !P1 !C2 !P2 !P3 Hctx1 Hctx2.
+case Hctx2.
 - search.
-- apply IH to H1 H3. search.
-- apply IH to H1 H3. search.
-- apply IH to H1 H3. search.
-- apply IH to H1 H3. search.
-- apply IH to H1 H3. search.
+- HctxSub =>
+  apply *IH to *Hctx1 *HctxSub. search.
+- HctxSub =>
+  apply *IH to *Hctx1 *HctxSub. search.
+- HctxSub =>
+  apply *IH to *Hctx1 *HctxSub. search.
+- HctxSub =>
+  apply *IH to *Hctx1 *HctxSub. search.
+- HctxSub =>
+  apply *IH to *Hctx1 *HctxSub. search.
 
 %%% Faithful contexts
 
@@ -184,105 +264,202 @@ Theorem ctx_faithful : forall C P P0 A R,
         (forall Q QBQ, one Q B QBQ ->
           (forall Q0, at C Q Q0 -> exists RR, one Q0 A RR /\ at CC QBQ RR)))
   \/ (forall Q Q0, at C Q Q0 -> one Q0 A R).
-induction on 1. intros. case H1 (keep).
+IH : induction on 1. intros !C !P !P0 !A !R Hctx Hstep.
+case Hctx (keep).
 % empty context
 - left. right. witness hole. witness R. witness A. split.
   + search.
   + search.
-  + intros. case H4. witness QBQ. search.
+  + intros !_ !QBQproc HstepB HatQQ0.
+    case HatQQ0. witness QBQproc. search.
 % plus_l
-- case H2.
-  + apply IH to H3 H4. case H5.
+- HctxSub =>
+  [HstepQ | HstepR] : case Hstep.
+  + HfaithDisj : apply IH to *HctxSub *HstepQ.
+    [!CC _ Hfaith1 | !CC !PBP !B _ _ Hfaith2 | HfaithLast]
+      : case HfaithDisj.
     * left. left. witness CC. split.
       -- search.
-      -- intros. case H8. apply H7 to H9. search.
+      -- intros HatQQ0.
+        HctxSub2 : case HatQQ0.
+        apply *Hfaith1 to *HctxSub2. search.
     * left. right. witness CC. witness PBP. witness B. split.
       -- search.
       -- search.
-      -- intros. apply H8 to H9. case H10. apply H11 to H12. search.
-    * right. intros. case H7. apply H6 to H8. search.
-  + right. intros. case H5. search.
+      -- intros HstepB HatQBQ.
+        HfaithMid : apply *Hfaith2 to *HstepB.
+        HctxSub3 : case HatQBQ.
+        apply *HfaithMid to *HctxSub3. search.
+    * right. intros HatLast.
+      HctxSub2 : case HatLast.
+      apply *HfaithLast to *HctxSub2. search.
+  + right. intros HatQQ0. case HatQQ0. search.
 % plus_r
-- case H2.
-  + right. intros. case H5. search.
-  + apply IH to H3 H4. case H5.
+- HctxSub =>
+  [HstepR | HstepQ] : case Hstep.
+  + right. intros HatQQ0. case HatQQ0. search.
+  + HfaithDisj : apply IH to *HctxSub *HstepQ.
+    [!CC _ Hfaith1 | !CC !PBP !B _ _ Hfaith2 | HfaithLast]
+      : case HfaithDisj.
     * left. left. witness CC. split.
       -- search.
-      -- intros. case H8. apply H7 to H9. search.
+      -- intros HatQQ0.
+        HctxSub2 : case HatQQ0.
+        apply *Hfaith1 to *HctxSub2. search.
     * left. right. witness CC. witness PBP. witness B. split.
       -- search.
       -- search.
-      -- intros. apply H8 to H9. case H10. apply H11 to H12. search.
-    * right. intros. case H7. apply H6 to H8. search.
+      -- intros HstepB HatQBQ.
+        HfaithMid : apply *Hfaith2 to *HstepB.
+        HctxSub3 : case HatQBQ.
+        apply *HfaithMid to *HctxSub3. search.
+    * right. intros HatLast.
+      HctxSub2 : case HatLast.
+      apply *HfaithLast to *HctxSub2. search.
 % par_l
-- case H2.
-  + apply IH to H3 H4. case H5.
-    * left. left. witness par_l CC R1. split.
+- !Rctx !_ !Cctx HctxSub =>
+  [HstepQ | !Rside _ | !_ !Qsync !_ HstepUpQ _ | !_ !Qsync !_
+    HstepDnQ _] : case Hstep.
+  + HfaithDisj : apply IH to *HctxSub *HstepQ.
+    [!CC _ Hfaith1 | !CC !PBP !B _ _ Hfaith2 | HfaithLast]
+      : case HfaithDisj.
+    * left. left. witness par_l CC Rctx. split.
       -- search.
-      -- intros. case H8. apply H7 to H9. witness par RR R1. search.
-    * left. right. witness par_l CC R1. witness PBP. witness B. split.
+      -- intros HatQQ0.
+        HctxSub2 : case HatQQ0.
+        !RRside _ _ : apply *Hfaith1 to *HctxSub2.
+        witness par RRside Rctx. search.
+    * left. right. witness par_l CC Rctx. witness PBP.
+      witness B. split.
       -- search.
       -- search.
-      -- intros. case H10. apply H8 to H9. apply H12 to H11.
-        witness par RR R1. search.
-    * right. intros. case H7. apply H6 to H8. search.
-  + left. left. witness par_l C1 Q2. split.
+      -- intros HstepB HatQBQ.
+        HfaithMid : apply *Hfaith2 to *HstepB.
+        HctxSub3 : case HatQBQ.
+        !RRside _ _ : apply *HfaithMid to *HctxSub3.
+        witness par RRside Rctx. search.
+    * right. intros HatLast.
+      HctxSub2 : case HatLast.
+      apply *HfaithLast to *HctxSub2. search.
+  + left. left. witness par_l Cctx Rside. split.
     * search.
-    * intros. case H5. witness par Q3 Q2. search.
-  + apply IH to H3 H4. case H6.
-    * left. left. witness par_l CC Q2. split.
+    * intros HatQQ0.
+      !Qproc HctxSub3 : case HatQQ0.
+      witness par Qproc Rside. search.
+  + HfaithDisj : apply IH to *HctxSub *HstepUpQ.
+    [!CC _ Hfaith1 | !CC !PBP !B _ _ Hfaith2 | HfaithLast]
+      : case HfaithDisj.
+    * left. left. witness par_l CC Qsync. split.
       -- search.
-      -- intros. case H9. apply H8 to H10. witness par RR Q2. search.
-    * left. right. witness par_l CC Q2. witness PBP. witness B. split.
-      -- search.
-      -- search.
-      -- intros. case H11. apply H9 to H10. apply H13 to H12.
-        witness par RR Q2. search.
-    * right. intros. case H8. apply H7 to H9. search.
-  + apply IH to H3 H4. case H6.
-    * left. left. witness par_l CC Q2. split.
-      -- search.
-      -- intros. case H9. apply H8 to H10. witness par RR Q2. search.
-    * left. right. witness par_l CC Q2. witness PBP. witness B. split.
+      -- intros HatQQ0.
+        HctxSub2 : case HatQQ0.
+        !RRside _ _ : apply *Hfaith1 to *HctxSub2.
+        witness par RRside Qsync. search.
+    * left. right. witness par_l CC Qsync. witness PBP.
+      witness B. split.
       -- search.
       -- search.
-      -- intros. case H11. apply H9 to H10. apply H13 to H12.
-        witness par RR Q2. search.
-    * right. intros. case H8. apply H7 to H9. search.
+      -- intros HstepB HatQBQ.
+        HfaithMid : apply *Hfaith2 to *HstepB.
+        HctxSub3 : case HatQBQ.
+        !RRside _ _ : apply *HfaithMid to *HctxSub3.
+        witness par RRside Qsync. search.
+    * right. intros HatLast.
+      HctxSub2 : case HatLast.
+      apply *HfaithLast to *HctxSub2. search.
+  + HfaithDisj : apply IH to *HctxSub *HstepDnQ.
+    [!CC _ Hfaith1 | !CC !PBP !B _ _ Hfaith2 | HfaithLast]
+      : case HfaithDisj.
+    * left. left. witness par_l CC Qsync. split.
+      -- search.
+      -- intros HatQQ0.
+        HctxSub2 : case HatQQ0.
+        !RRside _ _ : apply *Hfaith1 to *HctxSub2.
+        witness par RRside Qsync. search.
+    * left. right. witness par_l CC Qsync. witness PBP.
+      witness B. split.
+      -- search.
+      -- search.
+      -- intros HstepB HatQBQ.
+        HfaithMid : apply *Hfaith2 to *HstepB.
+        HctxSub3 : case HatQBQ.
+        !RRside _ _ : apply *HfaithMid to *HctxSub3.
+        witness par RRside Qsync. search.
+    * right. intros HatLast.
+      HctxSub2 : case HatLast.
+      apply *HfaithLast to *HctxSub2. search.
 % par_r
-- case H2.
-  + left. left. witness par_r P2 C1. split.
+- !_ !Rctx !Cctx HctxSub =>
+  [!Lside _ | HstepQ | !_ !_ !Psync _ HstepUpQ | !_ !_ !Psync _
+    HstepDnQ] : case Hstep.
+  + left. left. witness par_r Lside Cctx. split.
     * search.
-    * intros. case H5. witness par P2 Q2. search.
-  + apply IH to H3 H4. case H5.
-    * left. left. witness par_r R1 CC. split.
+    * intros HatQQ0.
+      !Qproc HctxSub3 : case HatQQ0.
+      witness par Lside Qproc. search.
+  + HfaithDisj : apply IH to *HctxSub *HstepQ.
+    [!CC _ Hfaith1 | !CC !PBP !B _ _ Hfaith2 | HfaithLast]
+      : case HfaithDisj.
+    * left. left. witness par_r Rctx CC. split.
       -- search.
-      -- intros. case H8. apply H7 to H9. witness par R1 RR. search.
-    * left. right. witness par_r R1 CC. witness PBP. witness B. split.
-      -- search.
-      -- search.
-      -- intros. case H10. apply H8 to H9. apply H12 to H11. search.
-    * right. intros. case H7. apply H6 to H8. search.
-  + apply IH to H3 H5. case H6.
-    * left. left. witness par_r P2 CC. split.
-      -- search.
-      -- intros. case H9. apply H8 to H10. search.
-    * left. right. witness par_r P2 CC. witness PBP. witness B. split.
-      -- search.
-      -- search.
-      -- intros. case H11. apply H9 to H10. apply H13 to H12. search.
-    * right. intros. case H8. apply H7 to H9. search.
-  + apply IH to H3 H5. case H6.
-    * left. left. witness par_r P2 CC. split.
-      -- search.
-      -- intros. case H9. apply H8 to H10. search.
-    * left. right. witness par_r P2 CC. witness PBP. witness B. split.
+      -- intros HatQQ0.
+        HctxSub2 : case HatQQ0.
+        !RRside _ _ : apply *Hfaith1 to *HctxSub2.
+        witness par Rctx RRside. search.
+    * left. right. witness par_r Rctx CC. witness PBP.
+      witness B. split.
       -- search.
       -- search.
-      -- intros. case H11. apply H9 to H10. apply H13 to H12. search.
-    * right. intros. case H8. apply H7 to H9. search.
+      -- intros HstepB HatQBQ.
+        HfaithMid : apply *Hfaith2 to *HstepB.
+        HctxSub3 : case HatQBQ.
+        apply *HfaithMid to *HctxSub3. search.
+    * right. intros HatLast.
+      HctxSub2 : case HatLast.
+      apply *HfaithLast to *HctxSub2. search.
+  + HfaithDisj : apply IH to *HctxSub *HstepUpQ.
+    [!CC _ Hfaith1 | !CC !PBP !B _ _ Hfaith2 | HfaithLast]
+      : case HfaithDisj.
+    * left. left. witness par_r Psync CC. split.
+      -- search.
+      -- intros HatQQ0.
+        HctxSub2 : case HatQQ0.
+        apply *Hfaith1 to *HctxSub2. search.
+    * left. right. witness par_r Psync CC. witness PBP.
+      witness B. split.
+      -- search.
+      -- search.
+      -- intros HstepB HatQBQ.
+        HfaithMid : apply *Hfaith2 to *HstepB.
+        HctxSub3 : case HatQBQ.
+        apply *HfaithMid to *HctxSub3. search.
+    * right. intros HatLast.
+      HctxSub2 : case HatLast.
+      apply *HfaithLast to *HctxSub2. search.
+  + HfaithDisj : apply IH to *HctxSub *HstepDnQ.
+    [!CC _ Hfaith1 | !CC !PBP !B _ _ Hfaith2 | HfaithLast]
+      : case HfaithDisj.
+    * left. left. witness par_r Psync CC. split.
+      -- search.
+      -- intros HatQQ0.
+        HctxSub2 : case HatQQ0.
+        apply *Hfaith1 to *HctxSub2. search.
+    * left. right. witness par_r Psync CC. witness PBP.
+      witness B. split.
+      -- search.
+      -- search.
+      -- intros HstepB HatQBQ.
+        HfaithMid : apply *Hfaith2 to *HstepB.
+        HctxSub3 : case HatQBQ.
+        apply *HfaithMid to *HctxSub3. search.
+    * right. intros HatLast.
+      HctxSub2 : case HatLast.
+      apply *HfaithLast to *HctxSub2. search.
 % act_d
-- case H2. left. left. witness C1. split.
+- !_ !_ !Cctx HctxSub =>
+  case Hstep. left. left. witness Cctx. split.
   + search.
-  + intros. case H4. search.
+  + intros HatQQ0.
+    HctxSub2 : case HatQQ0.
+    search.
 

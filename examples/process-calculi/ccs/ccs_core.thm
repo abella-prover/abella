@@ -88,36 +88,50 @@ Define symmetric_rel : (proc -> proc -> prop) -> prop by
   symmetric_rel Rel := forall P Q, Rel P Q -> Rel Q P.
 
 Theorem bisim_symmetric : symmetric_rel (bisim_up_to refl_t).
-unfold. coinduction. intros. case H1. unfold.
-- intros. apply H3 to H4. case H6. exists P3. split.
+unfold. CH : coinduction. intros HbisimPQ.
+HbisimPToQ HbisimQToP : case HbisimPQ. unfold.
+- intros HstepQ.
+  !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimQToP to *HstepQ.
+  case Hrefl. exists Pproc. split.
   + search.
-  + witness Q3. witness P3. split.
+  + witness Qproc. witness Pproc. split.
     * search.
     * backchain CH.
-- intros. apply H2 to H4. case H6. exists Q3. split.
+- intros HstepP.
+  !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimPToQ to *HstepP.
+  case Hrefl. exists Qproc. split.
   + search.
-  + witness Q3. witness P3. split.
+  + witness Qproc. witness Pproc. split.
     * search.
     * backchain CH.
 
-Theorem bisim_symmetric_ : forall P Q, bisim_up_to refl_t P Q -> bisim_up_to refl_t Q P.
-apply bisim_symmetric. case H1. search.
+Theorem bisim_symmetric_ : forall P Q,
+  bisim_up_to refl_t P Q -> bisim_up_to refl_t Q P.
+Hsym : apply bisim_symmetric. case Hsym. search.
 
 Define transitive_rel : (proc -> proc -> prop) -> prop by
   transitive_rel Rel := forall P Q R, Rel P Q -> Rel Q R -> Rel P R.
 
 Theorem bisim_transitive : transitive_rel (bisim_up_to refl_t).
-unfold. coinduction. intros. case H1. case H2. unfold.
-- intros. apply H3 to H7. apply H5 to H8. case H9. case H12.
-  exists Q4. split.
+unfold. CH : coinduction. intros !P !Q !R HbisimPQ HbisimQR.
+HbisimPToQ HbisimQToP : case HbisimPQ.
+HbisimQToR HbisimRToQ : case HbisimQR. unfold.
+- intros HstepP.
+  !_ !Pleft !_ HstepQ HreflPQ _ : apply *HbisimPToQ to *HstepP.
+  case HreflPQ.
+  !_ !_ !Rproc _ HreflQR _ : apply *HbisimQToR to *HstepQ.
+  case HreflQR. exists Rproc. split.
   + search.
-  + witness P3. witness Q4. split.
+  + witness Pleft. witness Rproc. split.
     * search.
     * backchain CH.
-- intros. apply H6 to H7. apply H4 to H8. case H9. case H12.
-  exists P4. split.
+- intros HstepR.
+  !_ !_ !Rmid HstepQ HreflRQ _ : apply *HbisimRToQ to *HstepR.
+  case HreflRQ.
+  !_ !Pleft !_ _ HreflQP _ : apply *HbisimQToP to *HstepQ.
+  case HreflQP. exists Pleft. split.
   + search.
-  + witness P4. witness Q3. split.
+  + witness Pleft. witness Rmid. split.
     * search.
     * backchain CH.
 
@@ -125,26 +139,28 @@ Theorem bisim_transitive_ : forall P Q R,
   bisim_up_to refl_t P Q ->
   bisim_up_to refl_t Q R ->
   bisim_up_to refl_t P R.
-apply bisim_transitive. case H1. search.
+Htrans : apply bisim_transitive. case Htrans. search.
 
 Define reflexive_rel : (proc -> proc -> prop) -> prop by
   reflexive_rel Rel := forall P, Rel P P.
 
 Theorem bisim_reflexive : reflexive_rel (bisim_up_to refl_t).
-unfold. coinduction. intros. unfold.
-- intros. witness P1. split.
+unfold. CH : coinduction. intros. unfold.
+- intros !_ !Pproc _.
+  witness Pproc. split.
   + search.
-  + witness P1. witness P1. split.
+  + witness Pproc. witness Pproc. split.
     * search.
     * backchain CH.
-- intros. witness Q1. split.
+- intros !_ !Qproc _.
+  witness Qproc. split.
   + search.
-  + witness Q1. witness Q1. split.
+  + witness Qproc. witness Qproc. split.
     * search.
     * backchain CH.
 
 Theorem bisim_reflexive_ : forall P, bisim_up_to refl_t P P.
-apply bisim_reflexive. case H1. search.
+HreflAll : apply bisim_reflexive. case HreflAll. search.
 
 Define equiv_rel : (proc -> proc -> prop) -> prop by
   equiv_rel R := reflexive_rel R /\ symmetric_rel R /\ transitive_rel R.

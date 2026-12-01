@@ -6,36 +6,52 @@ Specification "pcf".
 
 Theorem subject_reduction : forall E V T,
   {eval E V} -> {of E T} -> {of V T}.
-induction on 1. intros. case H1.
+IH : induction on 1. intros !E !V !T Heval Hof.
+case Heval.
 - search.
 - search.
 - search.
-- case H2. apply IH to H3 H4. search.
-- case H2. search.
-- case H2. apply IH to H3 H4. case H5. search.
-- case H2. search.
-- case H2. search.
-- case H2. apply IH to H4 H6. search.
-- case H2. apply IH to H4 H7. search.
+- HevalM =>
+  HofM : case Hof.
+  apply IH to *HevalM *HofM. search.
+- case Hof. search.
+- HevalM =>
+  HofM : case Hof.
+  HofSucc : apply IH to *HevalM *HofM.
+  HofV : case HofSucc.
+  search.
+- case Hof. search.
+- case Hof. search.
+- HevalM HevalN1 =>
+  HofM HofN1 HofN2 : case Hof.
+  apply IH to *HevalN1 *HofN1. search.
+- HevalM HevalN2 =>
+  HofM HofN1 HofN2 : case Hof.
+  apply IH to *HevalN2 *HofN2. search.
 - search.
 % P = app M N
-- case H2. apply IH to H3 H5. case H7.
-  inst H8 with n1 = N. cut H9 with H6.
-  apply IH to H4 H10. search.
+- !N HevalAbs HevalApp =>
+  HofM HofN : case Hof.
+  HofAbs : apply IH to *HevalAbs *HofM.
+  HofR : case HofAbs.
+  HofRInst : inst *HofR with n1 = N.
+  HofApp : cut *HofRInst with *HofN.
+  apply IH to *HevalApp *HofApp. search.
 % P = rec T1 R
-- case H2 (keep).
-  inst H4 with n1 = rec T R.
-  cut H5 with H2.
-  apply IH to H3 H6. search.
+- !R HevalRec =>
+  HofR : case Hof (keep).
+  HofRInst : inst *HofR with n1 = rec T R.
+  HofUnfold : cut *HofRInst with *Hof.
+  apply IH to *HevalRec *HofUnfold. search.
 
 
 %% Type uniqueness
 
 Theorem member_prune : forall (L:olist) E, nabla (x:tm),
   member (E x) L -> exists F, E = x\F.
-induction on 1. intros. case H1.
+IH : induction on 1. intros Hmem. case Hmem.
 - search.
-- apply IH to H2. search.
+- HmemTail => apply IH to *HmemTail. search.
 
 Define ctx : olist -> prop by
   ctx nil ;
@@ -46,80 +62,105 @@ Define name : tm -> prop by
 
 Theorem ctx_member : forall E L,
   ctx L -> member E L -> exists X A, E = of X A /\ name X.
-induction on 1. intros. case H1.
-- case H2.
-- case H2.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
+- case Hmem.
+- HctxTail => case Hmem.
   + search.
-  + apply IH to H3 H4. search.
+  + HmemTail => apply IH to *HctxTail *HmemTail. search.
 
 Theorem ctx_uniq : forall L E T1 T2,
   ctx L -> member (of E T1) L -> member (of E T2) L -> T1 = T2.
-induction on 1. intros. case H1.
-- case H2.
-- case H2.
-  + case H3.
+IH : induction on 1. intros Hctx HmemT1 HmemT2. case Hctx.
+- case HmemT1.
+- HctxTail => case HmemT1.
+  + case HmemT2.
     * search.
-    * apply member_prune to H5.
-  + case H3.
-    * apply member_prune to H5.
-    * apply IH to H4 H5 H6. search.
+    * HmemT2Tail => apply member_prune to *HmemT2Tail.
+  + HmemT1Tail => case HmemT2.
+    * apply member_prune to *HmemT1Tail.
+    * HmemT2Tail =>
+      apply IH to *HctxTail *HmemT1Tail *HmemT2Tail. search.
 
 % Some basic automation with regards to ctx_member would be great here
 
 Theorem type_uniq : forall L E T1 T2,
   ctx L -> {L |- of E T1} -> {L |- of E T2} -> T1 = T2.
-induction on 2. intros. case H2.
+IH : induction on 2. intros Hctx Hof1 Hof2. case Hof1.
 % E = zero
-- case H3.
+- case Hof2.
   + search.
-  + apply ctx_member to H1 H5. case H4. case H6.
+  + HofLookup Hmem =>
+    Hname : apply ctx_member to *Hctx *Hmem.
+    case HofLookup. case Hname.
 % E = tt
-- case H3.
+- case Hof2.
   + search.
-  + apply ctx_member to H1 H5. case H4. case H6.
+  + HofLookup Hmem =>
+    Hname : apply ctx_member to *Hctx *Hmem.
+    case HofLookup. case Hname.
 % E = ff
-- case H3.
+- case Hof2.
   + search.
-  + apply ctx_member to H1 H5. case H4. case H6.
+  + HofLookup Hmem =>
+    Hname : apply ctx_member to *Hctx *Hmem.
+    case HofLookup. case Hname.
 % E = succ M
-- case H3.
+- case Hof2.
   + search.
-  + apply ctx_member to H1 H6. case H5. case H7.
+  + HofLookup Hmem =>
+    Hname : apply ctx_member to *Hctx *Hmem.
+    case HofLookup. case Hname.
 % E = pred M
-- case H3.
+- case Hof2.
   + search.
-  + apply ctx_member to H1 H6. case H5. case H7.
+  + HofLookup Hmem =>
+    Hname : apply ctx_member to *Hctx *Hmem.
+    case HofLookup. case Hname.
 % E = is_zero M
-- case H3.
+- case Hof2.
   + search.
-  + apply ctx_member to H1 H6. case H5. case H7.
+  + HofLookup Hmem =>
+    Hname : apply ctx_member to *Hctx *Hmem.
+    case HofLookup. case Hname.
 % E = if M N1 N2
-- case H3.
-  + apply IH to H1 H5 H8. search.
-  + apply ctx_member to H1 H8. case H7. case H9.
+- _ HofN1 _ => case Hof2.
+  + _ HofN12 _ =>
+    apply IH to *Hctx *HofN1 *HofN12. search.
+  + HofLookup Hmem =>
+    Hname : apply ctx_member to *Hctx *Hmem.
+    case HofLookup. case Hname.
 % E = abs T R
-- case H3.
-  + apply IH to _ H4 H5. search.
-  + apply ctx_member to H1 H6. case H5. case H7.
+- HofR => case Hof2.
+  + HofR2 => apply IH to _ *HofR *HofR2. search.
+  + HofLookup Hmem =>
+    Hname : apply ctx_member to *Hctx *Hmem.
+    case HofLookup. case Hname.
 % E = app M N
-- case H3.
-  + apply IH to H1 H4 H6. search.
-  + apply ctx_member to H1 H7. case H6. case H8.
+- HofM HofN => case Hof2.
+  + HofM2 _ => apply IH to *Hctx *HofM *HofM2. search.
+  + HofLookup Hmem =>
+    Hname : apply ctx_member to *Hctx *Hmem.
+    case HofLookup. case Hname.
 % E = rec T1 R
-- case H3.
+- HofR => case Hof2.
   + search.
-  + apply ctx_member to H1 H6. case H5. case H7.
+  + HofLookup Hmem =>
+    Hname : apply ctx_member to *Hctx *Hmem.
+    case HofLookup. case Hname.
 % E is variable
-- apply ctx_member to H1 H5. case H4. case H6.
-  case H3.
-  apply ctx_member to H1 H8. case H7.
-  apply ctx_uniq to H1 H5 H8. search.
+- HofLookup1 Hmem1 =>
+  Hname1 : apply ctx_member to Hctx Hmem1.
+  case HofLookup1. case Hname1.
+  HofLookup2 Hmem2 : case Hof2.
+  Hname2 : apply ctx_member to Hctx Hmem2.
+  case HofLookup2.
+  apply ctx_uniq to *Hctx *Hmem1 *Hmem2. search.
 
 Set search_depth 30.
 Query
   Add = (rec (arr num (arr num num))
-             (add\ abs num x\ abs num y\
-                     if (is_zero x) y (succ (app (app add (pred x)) y))))
+              (add\ abs num x\ abs num y\
+                      if (is_zero x) y (succ (app (app Add (pred x)) y))))
     /\
   Two = succ (succ zero) /\
   Three = succ (succ (succ zero)) /\

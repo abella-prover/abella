@@ -29,30 +29,38 @@ Define ty : ty -> prop by
 
 Theorem sub_refl : forall L T,
   cty L T -> {L |- sub T T}.
-induction on 1. intros. case H1.
+IH : induction on 1. intros Hcty. case Hcty.
 - search.
 - search.
-- apply IH to H2. apply IH to H3. search.
-- apply IH to H2. apply IH to H3. search.
+- HctyT1 HctyT2 =>
+  apply IH to *HctyT1. apply IH to *HctyT2. search.
+- HctyT1 HctyBody =>
+  apply IH to *HctyT1. apply IH to *HctyBody. search.
 
 Theorem ctx_member : forall E L,
   ctx L -> member E L -> exists X U, E = bound X U /\ name X.
-induction on 2. intros. case H2.
-- case H1. search.
-- case H1. apply IH to H5 H3. search.
+IH : induction on 2. intros Hctx Hmem. case Hmem.
+- case Hctx. search.
+- HmemTail =>
+  _ HctxTail : case Hctx.
+  apply IH to *HctxTail *HmemTail. search.
 
 Theorem bound_name : forall L X U,
   ctx L -> {L |- bound X U} -> name X.
-intros. case H2.
-apply ctx_member to H1 H4. case H3. search.
+intros Hctx Hbound. HboundHyp Hmem : case Hbound.
+apply ctx_member to *Hctx *Hmem. case HboundHyp. search.
 
 Theorem sub_top : forall L T,
   ctx L -> {L |- sub top T} -> T = top.
-intros. case H2.
+intros Hctx Hsub. case Hsub.
 - search.
 - search.
-- apply bound_name to H1 H3. case H5.
-- apply ctx_member to H1 H4. case H3.
+- Hbound _ =>
+  Hname : apply bound_name to *Hctx *Hbound.
+  case Hname.
+- HsubHyp Hmem =>
+  apply ctx_member to *Hctx *Hmem.
+  case HsubHyp.
 
 Theorem dual_theorem : forall Q, ty Q ->
   (forall L S T, ctx L ->
@@ -66,52 +74,94 @@ Theorem dual_theorem : forall Q, ty Q ->
 %   For transitivity there is a nested induction on {L |- sub S Q}
 %   For narrowing there is a nested induction on {L, bound X Q |- sub TM TN}
 
-induction on 1. intros. split*.
-- induction on 2. intros. case H3.
-  + apply sub_top to H2 H4. search.
+IH : induction on 1. intros !Q Hty. split*.
+- IHtrans : induction on 2. intros Hctx HsubSQ HsubQT. case HsubSQ.
+  + apply sub_top to Hctx HsubQT. search.
   + search.
-  + apply IH1 to H2 H6 H4. search.
-  + case H4.
+  + Hbound HsubUQ =>
+    apply IHtrans to *Hctx *HsubUQ *HsubQT. search.
+  + HsubT1S1 HsubS2T2 =>
+    case HsubQT.
     * search.
-    * apply bound_name to H2 H7. case H8.
-    * apply bound_name to H2 H7. case H9.
-    * case H1. apply IH to H9.
-      apply IH to H10.
-      apply H11 to H2 H7 H5.
-      apply H13 to H2 H6 H8.
+    * Hbound =>
+      Hname : apply bound_name to *Hctx *Hbound.
+      case Hname.
+    * Hbound _ =>
+      Hname : apply bound_name to *Hctx *Hbound.
+      case Hname.
+    * HsubT4T1 HsubT2T3 =>
+      HtyT1 HtyT2 : case Hty.
+      HtransT1 _ : apply IH to *HtyT1.
+      HtransT2 _ : apply IH to *HtyT2.
+      apply HtransT1 to Hctx *HsubT4T1 *HsubT1S1.
+      apply HtransT2 to *Hctx *HsubS2T2 *HsubT2T3.
       search.
-    * apply ctx_member to H2 H8. case H7.
-  + case H4.
+    * HsubHyp Hmem =>
+      apply ctx_member to *Hctx *Hmem.
+      case HsubHyp.
+  + HsubT1S1 HsubBody =>
+    case HsubQT.
     * search.
-    * apply bound_name to H2 H7. case H8.
-    * apply bound_name to H2 H7. case H9.
-    * case H1. apply IH to H9.
-      apply IH to H10.
-      apply H11 to H2 H7 H5.
-      apply H12 to _ H7 H6 with X = n1.
-      apply H13 to _ H16 H8.
+    * Hbound =>
+      Hname : apply bound_name to *Hctx *Hbound.
+      case Hname.
+    * Hbound _ =>
+      Hname : apply bound_name to *Hctx *Hbound.
+      case Hname.
+    * HsubT4T1 HsubBT =>
+      HtyT1 HtyBody : case Hty.
+      HtransT1 HnarrowT1 : apply IH to *HtyT1.
+      HtransB _ : apply IH to *HtyBody.
+      apply HtransT1 to Hctx HsubT4T1 HsubT1S1.
+      HsubMid : apply HnarrowT1 to _ HsubT4T1 HsubBody
+        with X = n1.
+      apply HtransB to _ HsubMid HsubBT.
       search.
-    * apply ctx_member to H2 H8. case H7.
-  + apply ctx_member to H2 H6. case H5.
-- induction on 3. intros. case H5 (keep).
+    * HsubHyp Hmem =>
+      apply ctx_member to *Hctx *Hmem.
+      case HsubHyp.
+  + HsubHyp Hmem =>
+    apply ctx_member to *Hctx *Hmem.
+    case HsubHyp.
+- Htrans =>
+  IHnarrow : induction on 3.
+  intros !L !_ !X HctxExt HsubPQ HsubTM.
+  case HsubTM (keep).
   + search.
-  + case H6. case H8.
-    * case H7. search.
-    * case H3. apply ctx_member to H11 H9. case H7. search.
-  + case H6. case H9. case H8.
-    * apply IH1 to H3 H4 H7.
-      case H3.
-      apply H2 to _ H4 H10. search.
-    * apply IH1 to H3 H4 H7.
-      case H3. apply ctx_member to H13 H10. case H8. search.
-  + apply IH1 to H3 H4 H6. apply IH1 to H3 H4 H7. search.
-  + apply IH1 to H3 H4 H6.
-    assert ctx (bound X Q :: bound n1 T1 :: L). case H3. search.
-    apply IH1 to H9 H4 H7. search.
-  + apply ctx_member to H3 H7. case H6.
+  + Hbound =>
+    HboundHyp HmemExt : case Hbound.
+    case HmemExt.
+    * case HboundHyp. search.
+    * Hmem =>
+      _ HctxBase : case HctxExt.
+      apply ctx_member to HctxBase Hmem.
+      case HboundHyp. search.
+  + HboundTM HsubUTN =>
+    HboundHyp HmemExt : case HboundTM.
+    case HmemExt. case HboundHyp.
+    * HsubMid : apply IHnarrow to HctxExt HsubPQ *HsubUTN.
+      case HctxExt.
+      apply Htrans to _ HsubPQ HsubMid. search.
+    * Hmem =>
+      apply IHnarrow to HctxExt HsubPQ *HsubUTN.
+      _ HctxBase : case HctxExt.
+      apply ctx_member to HctxBase Hmem.
+      case HboundHyp. search.
+  + HsubT1S1 HsubS2T2 =>
+    apply IHnarrow to HctxExt HsubPQ HsubT1S1.
+    apply IHnarrow to *HctxExt *HsubPQ *HsubS2T2. search.
+  + !_ !_ !T1 HsubT1S1 HsubBody =>
+    apply IHnarrow to HctxExt HsubPQ HsubT1S1.
+    HctxMid : assert ctx (bound X Q :: bound n1 T1 :: L).
+    * case HctxExt. search.
+    * apply IHnarrow to *HctxMid *HsubPQ *HsubBody. search.
+  + HsubHyp Hmem =>
+    apply ctx_member to *HctxExt *Hmem.
+    case HsubHyp.
 
 % We can extract the transitivity result from the generalized theorem
 Theorem transitivity : forall L Q S T,
   ctx L -> ty Q -> {L |- sub S Q} -> {L |- sub Q T} -> {L |- sub S T}.
-intros. apply dual_theorem to H2.
-  apply H5 to H1 H3 H4. search.
+intros Hctx Hty HsubSQ HsubQT.
+Htrans : apply dual_theorem to *Hty.
+apply Htrans to *Hctx *HsubSQ *HsubQT. search.

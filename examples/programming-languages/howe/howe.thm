@@ -228,7 +228,7 @@ case HmemD.
   case HcpExt.
   apply member_prune to HmemD1.
   HmemSS1 => HofM HofsubSS1 : case HofsubSS.
-  HmemD2 _ _ : apply ofsub_mem_sub to HofsubSS1 HmemSS1.
+  HmemD2 : apply ofsub_mem_sub to HofsubSS1 HmemSS1.
   apply member_prune to HmemD2.
 - HmemD1 => !_ !_ !TT1 Hhowe Hhowesub1 : case Hhowesub.
   HofM HofsubSS1 : case HofsubSS.

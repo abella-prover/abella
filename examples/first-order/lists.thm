@@ -31,7 +31,7 @@ Theorem rev_lemma : forall A A' B X,
  {rev A A'} -> {append A (cons X nl) B} -> {rev B (cons X A')}.
 IH : induction on 1. intros Hrev HappCons. case Hrev.
 - case HappCons. search.
-- HrevTail _ => HappTail : case HappCons.
+- HrevTail => HappTail : case HappCons.
   apply IH to HrevTail HappTail. search.
 
 % Reverse is its own inverse

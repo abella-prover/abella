@@ -19,7 +19,7 @@ Theorem ctx_lemma :
 IH : induction on 1.
 intros !E !L Hctx Hmem. case Hctx.
 - case Hmem.
-- HctxSub _ =>
+- HctxSub =>
   case Hmem.
   + search.
   + HmemSub =>
@@ -228,7 +228,7 @@ intros !L !K !C HformK Hctx HseqK HseqCut. case HseqCut.
         apply IHor to _ HseqAndOr HseqAOr HseqBOr.
         search.
       * HseqAOr1 =>
-        HformA _ : case HformK.
+        HformA : case HformK.
         apply IHform to HformA _ HseqAOr1 HseqAOr.
         search.
       * HseqBOr1 =>
@@ -278,7 +278,7 @@ intros !L !K !C HformK Hctx HseqK HseqCut. case HseqCut.
 - HseqAllR =>
   apply IHheight to HformK _ HseqK HseqAllR.
   search.
-- !T !_ HhypAll HseqAllL =>
+- !T HhypAll HseqAllL =>
   HseqCutAllL : apply IHheight to HformK _ HseqK HseqAllL.
   HfocusAll HmemAll : case HhypAll.
   case HmemAll.
@@ -296,7 +296,7 @@ intros !L !K !C HformK Hctx HseqK HseqCut. case HseqCut.
 - HseqExR =>
   apply IHheight to HformK Hctx HseqK HseqExR.
   search.
-- !A !_ HhypEx HseqExL =>
+- !A HhypEx HseqExL =>
   HseqCutExA : apply IHheight to HformK _ HseqK HseqExL.
   HfocusEx HmemEx : case HhypEx.
   case HmemEx.

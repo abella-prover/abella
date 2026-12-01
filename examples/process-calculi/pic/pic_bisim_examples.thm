@@ -10,7 +10,7 @@ Type a,b,c,d name.
 Theorem bisim_par_null : forall P, bisim_up_to refl_t (par P null) P.
 CH : coinduction. intros !P. unfold.
 - intros !L !Pstep Hstep. case Hstep.
-  + !R _ => witness R. split.
+  + !R => witness R. split.
     * search.
     * witness par R null. witness R. split.
       -- search.
@@ -23,14 +23,14 @@ CH : coinduction. intros !P. unfold.
     * _ HnullC => case HnullC.
     * _ HnullD => case HnullD.
 - intros !X !Pdn Hstep. case Hstep.
-  + !Rdn _ => witness Rdn. split.
+  + !Rdn => witness Rdn. split.
     * search.
     * witness x\ par (Rdn x) null. witness Rdn. intros. split.
       -- search.
       -- backchain *CH.
   + HstepNullB => case HstepNullB.
 - intros !X !Pup Hstep. case Hstep.
-  + !Rup _ => witness Rup. split.
+  + !Rup => witness Rup. split.
     * search.
     * witness x\ par (Rup x) null. witness Rup. intros. split.
       -- search.
@@ -106,12 +106,12 @@ CH : coinduction. unfold.
 - intros !L !Qone HonePar. case HonePar.
   + HoneReplA => case HoneReplA.
     * HoneInpA => case HoneInpA.
-    * HoneInpAUp _ => case HoneInpAUp.
-    * HonebInpAUp _ => case HonebInpAUp.
+    * HoneInpAUp => case HoneInpAUp.
+    * HonebInpAUp => case HonebInpAUp.
   + HoneReplB => case HoneReplB.
     * HoneInpB => case HoneInpB.
-    * HoneInpBUp _ => case HoneInpBUp.
-    * HonebInpBUp _ => case HonebInpBUp.
+    * HoneInpBUp => case HoneInpBUp.
+    * HonebInpBUp => case HonebInpBUp.
 
   + HdisjComm => case HdisjComm.
     * HonebReplA HoneReplB =>
@@ -125,7 +125,7 @@ CH : coinduction. unfold.
     * _ HonebReplBUp =>
       HonebReplBUp : case HonebReplBUp.
       case HonebReplBUp.
-    * HonebReplAUp _ =>
+    * HonebReplAUp =>
       HonebReplAUp : case HonebReplAUp.
       case HonebReplAUp.
 
@@ -178,8 +178,8 @@ CH : coinduction. unfold.
 - intros !L !Pone HoneRepl2. case HoneRepl2.
   + HoneReplA => case HoneReplA.
     * HoneInpA => case HoneInpA.
-    * HoneInpAUp _ => case HoneInpAUp.
-    * HonebInpAUp _ => case HonebInpAUp.
+    * HoneInpAUp => case HoneInpAUp.
+    * HonebInpAUp => case HonebInpAUp.
 
   + HoneReplAUp HonebReplADn =>
     HoneReplAUp : case HoneReplAUp.
@@ -210,8 +210,8 @@ CH : coinduction. unfold.
 
 - intros !L !Qone HoneReplA. case HoneReplA.
   + HoneInpA => case HoneInpA.
-  + HoneInpAUp _ => case HoneInpAUp.
-  + HonebInpAUp _ => case HonebInpAUp.
+  + HoneInpAUp => case HoneInpAUp.
+  + HonebInpAUp => case HonebInpAUp.
 
 - intros !X !Qdn HonebReplA. HonebReplA : case HonebReplA.
   case HonebReplA.

@@ -123,8 +123,8 @@ IH : induction on 2. intros Hctx Hof1 Hof2. case Hof1.
     Hname : apply ctx_member to *Hctx *Hmem.
     case HofLookup. case Hname.
 % E = if M N1 N2
-- _ HofN1 _ => case Hof2.
-  + _ HofN12 _ =>
+- _ HofN1 => case Hof2.
+  + _ HofN12 =>
     apply IH to *Hctx *HofN1 *HofN12. search.
   + HofLookup Hmem =>
     Hname : apply ctx_member to *Hctx *Hmem.
@@ -137,7 +137,7 @@ IH : induction on 2. intros Hctx Hof1 Hof2. case Hof1.
     case HofLookup. case Hname.
 % E = app M N
 - HofM HofN => case Hof2.
-  + HofM2 _ => apply IH to *Hctx *HofM *HofM2. search.
+  + HofM2 => apply IH to *Hctx *HofM *HofM2. search.
   + HofLookup Hmem =>
     Hname : apply ctx_member to *Hctx *Hmem.
     case HofLookup. case Hname.

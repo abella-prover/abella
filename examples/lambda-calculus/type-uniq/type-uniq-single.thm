@@ -44,7 +44,7 @@ Theorem type_uniq : forall L E T1 T2,
 IH : induction on 2. intros Hctx Hof1 Hof2. case Hof1.
 - Hmem1 => Hmem2 : case Hof2.
   apply ctx_uniq to Hctx Hmem1 Hmem2. search.
-- HseqApp1 _ => HseqApp3 _ : case Hof2.
+- HseqApp1 => HseqApp3 _ : case Hof2.
   apply IH to Hctx HseqApp1 HseqApp3. search.
 - HseqAbs => HseqAbs2 : case Hof2.
   apply IH to _ HseqAbs HseqAbs2. search.

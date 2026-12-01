@@ -57,19 +57,19 @@ intros !P1 !P2 !C !Q1 !Q2 Hctx1 Hctx2 HbisimPQ. unfold.
   HfaithDisj : apply ctx_faithful to Hctx1 *Hstep.
   [!_ _ Hfaith1 | !_ !_ !_ HstepB HatMid Hfaith2 | HfaithLast]
     : case HfaithDisj.
-  + !RRside _ _ : apply Hfaith1 to Hctx2.
+  + !RRside : apply Hfaith1 to Hctx2.
     witness RRside. split.
     * search.
     * witness P1. witness P2. split.
       -- search.
       -- backchain CH.
   + HbisimFwd HbisimBwd : case HbisimPQ.
-    !_ !Pmid !Qmid HstepB2 HctxMid _ : apply HbisimFwd to HstepB.
+    !_ !Pmid !Qmid HstepB2 HctxMid : apply HbisimFwd to HstepB.
     HfaithQ : apply Hfaith2 to HstepB2.
     !RRside _ HatCC2 : apply HfaithQ to Hctx2.
     witness RRside. split.
     * search.
-    * !_ HctxA HctxB : case HctxMid.
+    * HctxA HctxB : case HctxMid.
       apply concat_ctx2 to HctxA HatMid HctxB HatCC2.
       witness Pmid. witness Qmid. split.
       -- search.
@@ -85,19 +85,19 @@ intros !P1 !P2 !C !Q1 !Q2 Hctx1 Hctx2 HbisimPQ. unfold.
   HfaithDisj : apply ctx_faithful to Hctx2 *Hstep.
   [!_ _ Hfaith1 | !_ !_ !_ HstepB HatMid Hfaith2 | HfaithLast]
     : case HfaithDisj.
-  + !RRside _ _ : apply Hfaith1 to Hctx1.
+  + !RRside : apply Hfaith1 to Hctx1.
     witness RRside. split.
     * search.
     * witness P1. witness P2. split.
       -- search.
       -- backchain CH.
   + HbisimFwd HbisimBwd : case HbisimPQ.
-    !_ !Pmid !Qmid HstepB2 HctxMid _ : apply HbisimBwd to HstepB.
+    !_ !Pmid !Qmid HstepB2 HctxMid : apply HbisimBwd to HstepB.
     HfaithQ : apply Hfaith2 to HstepB2.
     !RRside _ HatCC2 : apply HfaithQ to Hctx1.
     witness RRside. split.
     * search.
-    * !_ HctxA HctxB : case HctxMid.
+    * HctxA HctxB : case HctxMid.
       apply concat_ctx2 to HctxA HatCC2 HctxB HatMid.
       witness Pmid. witness Qmid. split.
       -- search.
@@ -121,7 +121,7 @@ HbisimFwd HbisimBwd : case HbisimPQ. unfold.
   + search.
   + witness Pproc. witness Qproc. split.
     * search.
-    * !_ HctxA HctxB : case HctxT.
+    * HctxA HctxB : case HctxT.
       apply HcsLemma to HctxA HctxB HbisMid. backchain CH.
   % from Q
 - intros !_ !Qproc Hstep.
@@ -130,5 +130,5 @@ HbisimFwd HbisimBwd : case HbisimPQ. unfold.
   + search.
   + witness Pproc. witness Qproc. split.
     * search.
-    * !_ HctxA HctxB : case HctxT.
+    * HctxA HctxB : case HctxT.
       apply HcsLemma to HctxA HctxB HbisMid. backchain CH.

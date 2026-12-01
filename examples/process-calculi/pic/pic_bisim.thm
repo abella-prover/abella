@@ -35,7 +35,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
   Middle1 : case Hmid. Sstep : apply *Middle1 to *Rstep.
   clear Middle2 Middle3 Middle4 Middle5 Middle6.
   Right1 : case Hright.
-  !QstepFinal !_ !_ Qstep : apply *Right1 to *Sstep.
+  !QstepFinal Qstep : apply *Right1 to *Sstep.
   clear Right2 Right3 Right4 Right5 Right6.
   witness QstepFinal. split.
   + search.
@@ -54,7 +54,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
   Middle1 : case Hmid. Sstep : apply *Middle2 to *Rstep.
   clear Middle1 Middle3 Middle4 Middle5 Middle6.
   Right1 : case Hright.
-  !QdnFinal !_ !_ Qstep : apply *Right2 to *Sstep.
+  !QdnFinal Qstep : apply *Right2 to *Sstep.
   clear Right1 Right3 Right4 Right5 Right6.
   witness QdnFinal. split.
   + search.
@@ -79,7 +79,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
   Middle1 : case Hmid. Sstep : apply *Middle3 to *Rstep.
   clear Middle1 Middle2 Middle4 Middle5 Middle6.
   Right1 : case Hright.
-  !QupFinal !_ !_ Qstep : apply *Right3 to *Sstep.
+  !QupFinal Qstep : apply *Right3 to *Sstep.
   clear Right1 Right2 Right4 Right5 Right6.
   witness QupFinal. split.
   + search.
@@ -98,7 +98,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
   Middle1 : case Hmid. Rstep : apply *Middle4 to *Sstep.
   clear Middle1 Middle2 Middle3 Middle5 Middle6.
   Left1 : case Hleft.
-  !PstepFinal !_ !_ Pstep : apply *Left4 to *Rstep.
+  !PstepFinal Pstep : apply *Left4 to *Rstep.
   clear Left1 Left2 Left3 Left5 Left6.
   witness PstepFinal. split.
   + search.
@@ -117,7 +117,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
   Middle1 : case Hmid. Rstep : apply *Middle5 to *Sstep.
   clear Middle1 Middle2 Middle3 Middle4 Middle6.
   Left1 : case Hleft.
-  !PdnFinal !_ !_ Pstep : apply *Left5 to *Rstep.
+  !PdnFinal Pstep : apply *Left5 to *Rstep.
   clear Left1 Left2 Left3 Left4 Left6.
   witness PdnFinal. split.
   + search.
@@ -142,7 +142,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
   Middle1 : case Hmid. Rstep : apply *Middle6 to *Sstep.
   clear Middle1 Middle2 Middle3 Middle4 Middle5.
   Left1 : case Hleft.
-  !PupFinal !_ !_ Pstep : apply *Left6 to *Rstep.
+  !PupFinal Pstep : apply *Left6 to *Rstep.
   clear Left1 Left2 Left3 Left4 Left5.
   witness PupFinal. split.
   + search.

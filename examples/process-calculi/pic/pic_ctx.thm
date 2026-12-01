@@ -33,10 +33,10 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
 - Hbisim =>
   Bis1 : case Hbisim. unfold.
   + intros !L !Pstep HoneP.
-    !_ !_ !_ _ Hrefl _ : apply *Bis1 to *HoneP.
+    _ Hrefl : apply *Bis1 to *HoneP.
     case Hrefl. search.
   + intros !X !Pdn HoneP.
-    !Qdn !_ !_ _ Hforall : apply *Bis2 to *HoneP.
+    !Qdn _ Hforall : apply *Bis2 to *HoneP.
     witness Qdn. split.
     * search.
     * intros !Nmsg.
@@ -45,15 +45,15 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
       Hmid : apply bisim_eq_2R to *HbisimN *HeqQ.
       apply bisim_eq_1R to *Hmid *HeqP. search.
   + intros !X !Pup HoneP.
-    !Qup !_ !_ _ Hrefl _ : apply *Bis3 to *HoneP.
+    !Qup _ Hrefl : apply *Bis3 to *HoneP.
     witness Qup. split.
     * search.
     * intros. case Hrefl. search.
   + intros !L !Qstep HoneQ.
-    !_ !_ !_ _ Hrefl _ : apply *Bis4 to *HoneQ.
+    _ Hrefl : apply *Bis4 to *HoneQ.
     case Hrefl. search.
   + intros !X !Qdn HoneQ.
-    !Pdn !_ !_ _ Hforall : apply *Bis5 to *HoneQ.
+    !Pdn _ Hforall : apply *Bis5 to *HoneQ.
     witness Pdn. split.
     * search.
     * intros !Nmsg.
@@ -62,7 +62,7 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
       Hmid : apply bisim_eq_2R to *HbisimN *HeqQ.
       apply bisim_eq_1R to *Hmid *HeqP. search.
   + intros !X !Qup HoneQ.
-    !Pup !_ !_ _ Hrefl _ : apply *Bis6 to *HoneQ.
+    !Pup _ Hrefl : apply *Bis6 to *HoneQ.
     witness Pup. split.
     * search.
     * intros. case Hrefl. search.
@@ -72,11 +72,11 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
   PPInv1 : case HbisimParL. QQInv1 : case HbisimParR. unfold.
   + intros !L !PstepPar HonePar.
     case HonePar.
-    * HstepLeft => !Qmid _ _ : apply *PPInv1 to *HstepLeft.
+    * HstepLeft => !Qmid : apply *PPInv1 to *HstepLeft.
       witness par Qmid QparR. split.
       -- search.
       -- search.
-    * HstepRight => !Qmid _ _ : apply *QQInv1 to *HstepRight.
+    * HstepRight => !Qmid : apply *QQInv1 to *HstepRight.
       witness par PparR Qmid. split.
       -- search.
       -- search.
@@ -84,12 +84,12 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
       case HstepComm.
       -- !_ !Ymsg HstepCompL HstepCompR =>
          !QmidL _ HforallL : apply *PPInv2 to *HstepCompL.
-         !QmidR _ _ : apply *QQInv1 to *HstepCompR.
+         !QmidR : apply *QQInv1 to *HstepCompR.
          witness par (QmidL Ymsg) QmidR. split.
          ++ search.
          ++ apply *HforallL with N = Ymsg. search.
       -- !_ !Ymsg HstepCompL HstepCompR =>
-         !QmidL _ _ : apply *PPInv1 to *HstepCompL.
+         !QmidL : apply *PPInv1 to *HstepCompL.
          !QmidR _ HforallR : apply *QQInv2 to *HstepCompR.
          witness par QmidL (QmidR Ymsg). split.
          ++ search.
@@ -98,12 +98,12 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
       case HstepCommB.
       -- HstepCompL HstepCompR =>
          !QmidL _ HforallL : apply *PPInv2 to *HstepCompL.
-         !QmidR _ _ : apply *QQInv3 to *HstepCompR.
+         !QmidR : apply *QQInv3 to *HstepCompR.
          witness nu y\ par (QmidL y) (QmidR y). split.
          ++ search.
          ++ apply *HforallL with N = n1. search.
       -- HstepCompL HstepCompR =>
-         !QmidL _ _ : apply *PPInv3 to *HstepCompL.
+         !QmidL : apply *PPInv3 to *HstepCompL.
          !QmidR _ HforallR : apply *QQInv2 to *HstepCompR.
          witness nu y\ par (QmidL y) (QmidR y). split.
          ++ search.
@@ -120,30 +120,30 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
       -- intros !Nmsg. apply *HforallBq with N = Nmsg. search.
   + intros !X !PupPar HoneParU.
     case HoneParU.
-    * HstepLeftU => !QmidU _ _ : apply *PPInv3 to *HstepLeftU.
+    * HstepLeftU => !QmidU : apply *PPInv3 to *HstepLeftU.
       witness y\ par (QmidU y) QparR. split.
       -- search.
       -- intros. search.
-    * HstepRightU => !QmidU _ _ : apply *QQInv3 to *HstepRightU.
+    * HstepRightU => !QmidU : apply *QQInv3 to *HstepRightU.
       witness y\ par PparR (QmidU y). split.
       -- search.
       -- intros. search.
   + intros !L !QstepPar HoneParQ.
     case HoneParQ.
-    * HstepLeftQ => !PmidLQ _ _ : apply *PPInv4 to *HstepLeftQ.
+    * HstepLeftQ => !PmidLQ : apply *PPInv4 to *HstepLeftQ.
       search.
-    * HstepRightQ => !PmidRQ _ _ : apply *QQInv4 to *HstepRightQ.
+    * HstepRightQ => !PmidRQ : apply *QQInv4 to *HstepRightQ.
       search.
     * HstepCommQ =>
       case HstepCommQ.
       -- !_ !YmsgQ HstepCompLQ HstepCompRQ =>
          !PmidL _ HforallLQ : apply *PPInv5 to *HstepCompLQ.
-         !PmidR _ _ : apply *QQInv4 to *HstepCompRQ.
+         !PmidR : apply *QQInv4 to *HstepCompRQ.
          witness par (PmidL YmsgQ) PmidR. split.
          ++ search.
          ++ apply *HforallLQ with N = YmsgQ. search.
       -- !_ !YmsgQ HstepCompLQ HstepCompRQ =>
-         !PmidL _ _ : apply *PPInv4 to *HstepCompLQ.
+         !PmidL : apply *PPInv4 to *HstepCompLQ.
          !PmidR _ HforallRQ : apply *QQInv5 to *HstepCompRQ.
          witness par PmidL (PmidR YmsgQ). split.
          ++ search.
@@ -152,12 +152,12 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
       case HstepCommQB.
       -- HstepCompLQB HstepCompRQB =>
          !PmidL _ HforallLQB : apply *PPInv5 to *HstepCompLQB.
-         !PmidR _ _ : apply *QQInv6 to *HstepCompRQB.
+         !PmidR : apply *QQInv6 to *HstepCompRQB.
          witness nu y\ par (PmidL y) (PmidR y). split.
          ++ search.
          ++ apply *HforallLQB with N = n1. search.
       -- HstepCompLQB HstepCompRQB =>
-         !PmidL _ _ : apply *PPInv6 to *HstepCompLQB.
+         !PmidL : apply *PPInv6 to *HstepCompLQB.
          !PmidR _ HforallRQB : apply *QQInv5 to *HstepCompRQB.
          witness nu y\ par (PmidL y) (PmidR y). split.
          ++ search.
@@ -174,11 +174,11 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
       -- intros !Nmsg. apply *HforallBqR with N = Nmsg. search.
   + intros !X !QupPar HoneParUq.
     case HoneParUq.
-    * HstepLeftUq => !PmidUq _ _ : apply *PPInv6 to *HstepLeftUq.
+    * HstepLeftUq => !PmidUq : apply *PPInv6 to *HstepLeftUq.
       witness y\ par (PmidUq y) QparL. split.
       -- search.
       -- search.
-    * HstepRightUq => !PmidUq _ _ : apply *QQInv6 to *HstepRightUq.
+    * HstepRightUq => !PmidUq : apply *QQInv6 to *HstepRightUq.
       witness y\ par PparL (PmidUq y). split.
       -- search.
       -- search.
@@ -196,9 +196,9 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
     * intros !Nmsg. apply *HforallNu with N = Nmsg. search.
   + intros !X !PupNu HoneNuU.
     case HoneNuU.
-    * HstepNuU1 => !QmidU _ _ : apply *Inv1 to *HstepNuU1.
+    * HstepNuU1 => !QmidU : apply *Inv1 to *HstepNuU1.
       witness QmidU. search.
-    * HstepNuU2 => !QmidU _ _ : apply *Inv3 to *HstepNuU2.
+    * HstepNuU2 => !QmidU : apply *Inv3 to *HstepNuU2.
       witness y\ nu x\ QmidU x y. split.
       -- search.
       -- search.
@@ -213,15 +213,15 @@ IHinv : induction on 1. intros !P !Q Hinv. case Hinv.
     * intros !Nmsg. apply *HforallNuQ with N = Nmsg. search.
   + intros !X !QupNu HoneNuUq.
     case HoneNuUq.
-    * HstepNuUq1 => !PmidQ _ _ : apply *Inv4 to *HstepNuUq1.
+    * HstepNuUq1 => !PmidQ : apply *Inv4 to *HstepNuUq1.
       witness PmidQ. search.
-    * HstepNuUq2 => !PmidQ _ _ : apply *Inv6 to *HstepNuUq2.
+    * HstepNuUq2 => !PmidQ : apply *Inv6 to *HstepNuUq2.
       witness y\ nu x\ PmidQ x y. search.
 
 Theorem bisim_inv_bisim : forall P Q, bisim_inv P Q -> bisim_up_to refl_t P Q.
 CH : coinduction. intros HbisimInv. BInv1 : case HbisimInv. unfold.
 - intros !L !Pstep Hstep.
-  !Qstep _ _ : apply *BInv1 to *Hstep.
+  !Qstep : apply *BInv1 to *Hstep.
   witness Qstep. split.
   + search.
   + witness Pstep. witness Qstep. split.
@@ -235,14 +235,14 @@ CH : coinduction. intros HbisimInv. BInv1 : case HbisimInv. unfold.
     * search.
     * backchain *CH. backchain inv_bisim_inv. backchain *Hforall.
 - intros !X !Pup Hstep.
-  !Qup _ _ : apply *BInv3 to *Hstep.
+  !Qup : apply *BInv3 to *Hstep.
   witness Qup. split.
   + search.
   + witness Pup. witness Qup. intros. split.
     * search.
     * backchain *CH. backchain inv_bisim_inv.
 - intros !L !Qstep Hstep.
-  !Pstep _ _ : apply *BInv4 to *Hstep.
+  !Pstep : apply *BInv4 to *Hstep.
   witness Pstep. split.
   + search.
   + witness Pstep. witness Qstep. split.
@@ -256,7 +256,7 @@ CH : coinduction. intros HbisimInv. BInv1 : case HbisimInv. unfold.
     * search.
     * backchain *CH. backchain inv_bisim_inv. backchain *Hforall.
 - intros !X !Qup Hstep.
-  !Pup _ _ : apply *BInv6 to *Hstep.
+  !Pup : apply *BInv6 to *Hstep.
   witness Pup. split.
   + search.
   + witness Pup. witness Qup. intros. split.

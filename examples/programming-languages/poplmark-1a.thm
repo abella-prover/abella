@@ -55,7 +55,7 @@ Theorem sub_top : forall L T,
 intros Hctx Hsub. case Hsub.
 - search.
 - search.
-- Hbound _ =>
+- Hbound =>
   Hname : apply bound_name to *Hctx *Hbound.
   case Hname.
 - HsubHyp Hmem =>
@@ -86,13 +86,13 @@ IH : induction on 1. intros !Q Hty. split*.
     * Hbound =>
       Hname : apply bound_name to *Hctx *Hbound.
       case Hname.
-    * Hbound _ =>
+    * Hbound =>
       Hname : apply bound_name to *Hctx *Hbound.
       case Hname.
     * HsubT4T1 HsubT2T3 =>
       HtyT1 HtyT2 : case Hty.
       HtransT1 _ : apply IH to *HtyT1.
-      HtransT2 _ : apply IH to *HtyT2.
+      HtransT2 : apply IH to *HtyT2.
       apply HtransT1 to Hctx *HsubT4T1 *HsubT1S1.
       apply HtransT2 to *Hctx *HsubS2T2 *HsubT2T3.
       search.
@@ -105,13 +105,13 @@ IH : induction on 1. intros !Q Hty. split*.
     * Hbound =>
       Hname : apply bound_name to *Hctx *Hbound.
       case Hname.
-    * Hbound _ =>
+    * Hbound =>
       Hname : apply bound_name to *Hctx *Hbound.
       case Hname.
     * HsubT4T1 HsubBT =>
       HtyT1 HtyBody : case Hty.
       HtransT1 HnarrowT1 : apply IH to *HtyT1.
-      HtransB _ : apply IH to *HtyBody.
+      HtransB : apply IH to *HtyBody.
       apply HtransT1 to Hctx HsubT4T1 HsubT1S1.
       HsubMid : apply HnarrowT1 to _ HsubT4T1 HsubBody
         with X = n1.

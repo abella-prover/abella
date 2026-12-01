@@ -70,7 +70,7 @@ intros Hctx Hseq. HseqBack Hmem : case Hseq.
 Hdisj : apply cd_worlds to *Hctx *Hmem.
 case Hdisj.
 - case HseqBack.
-- Hname _ _ _ =>
+- Hname =>
   case HseqBack.
   case Hname.
 
@@ -136,7 +136,7 @@ case Htrm (keep).
   + HseqBack Hmem =>
     Hdisj : apply cd_worlds to *Hctx *Hmem.
     case Hdisj.
-    * Hname _ _ _ =>
+    * Hname =>
       case Hname.
       case HseqBack.
     * case HseqBack.
@@ -148,12 +148,12 @@ case Htrm (keep).
   + HseqBack Hmem =>
     Hdisj : apply cd_worlds to *Hctx *Hmem.
     case Hdisj.
-    * Hname _ _ _ =>
+    * Hname =>
       case Hname.
       case HseqBack.
     * case HseqBack.
 - HtrmBack HmemTrm =>
-  Hname _ _ _ : apply trm_worlds to Hctx *HmemTrm.
+  Hname : apply trm_worlds to Hctx *HmemTrm.
   case HtrmBack.
   case Hname.
   HseqBackCd HmemCd : case Hseq.
@@ -182,7 +182,7 @@ IH : induction on 2. intros Hctx Hseq. case Hseq.
   apply *IH to _ *HtrmBody.
   search.
 - HtrmBack Hmem =>
-  Hname _ _ _ : apply trm_worlds to *Hctx *Hmem.
+  Hname : apply trm_worlds to *Hctx *Hmem.
   case Hname.
   case HtrmBack.
   search.
@@ -202,10 +202,10 @@ case Hseq1.
   + HseqBack Hmem =>
     Hdisj : apply cd_worlds to *Hctx *Hmem.
     case Hdisj.
-    * Hname _ _ _ =>
+    * Hname =>
       case Hname.
       case HseqBack.
-    * Hname _ _ _ =>
+    * Hname =>
       case Hname.
       case HseqBack.
 - HseqBody =>
@@ -216,13 +216,13 @@ case Hseq1.
   + HseqBack Hmem =>
     Hdisj : apply cd_worlds to *Hctx *Hmem.
     case Hdisj.
-    * Hname _ _ _ =>
+    * Hname =>
       case Hname.
       case HseqBack.
     * case HseqBack.
 - HseqAbs HseqApp =>
   case Hseq2.
-  + HseqNotabs2 _ _ =>
+  + HseqNotabs2 =>
     apply notabs_abs_absurd to *Hctx *HseqNotabs2.
   + HseqAbs2 HseqApp2 =>
     apply IH to Hctx *HseqAbs *HseqAbs2.
@@ -231,14 +231,14 @@ case Hseq1.
   + HseqBack Hmem =>
     Hdisj : apply cd_worlds to *Hctx *Hmem.
     case Hdisj.
-    * Hname _ _ _ =>
+    * Hname =>
       case Hname.
       case HseqBack.
     * case HseqBack.
 - HseqBack Hmem =>
   Hdisj : apply cd_worlds to Hctx *Hmem.
   case Hdisj.
-  + Hname _ _ _ =>
+  + Hname =>
     case Hname.
     case HseqBack.
     HseqBackCd HmemCd : case Hseq2.
@@ -264,7 +264,7 @@ IH : induction on 2. intros Hctx Hseq. case Hseq.
     apply *IH to _ *HtrmBody.
     search.
   + HtrmBack Hmem =>
-    Hname _ _ _ : apply trm_worlds to *Hctx *Hmem.
+    Hname : apply trm_worlds to *Hctx *Hmem.
     case HtrmBack.
     search.
 % abs
@@ -273,7 +273,7 @@ IH : induction on 2. intros Hctx Hseq. case Hseq.
   search.
 % variable
 - HtrmBack Hmem =>
-  Hname _ _ _ : apply trm_worlds to *Hctx *Hmem.
+  Hname : apply trm_worlds to *Hctx *Hmem.
   case HtrmBack.
   search.
 
@@ -291,7 +291,7 @@ Theorem pr1_abs: forall R B L K J,
 intros Hctx Hseq. case Hseq.
 - search.
 - HseqBack Hmem =>
-  Hname _ _ _ : apply pr1_worlds to *Hctx *Hmem.
+  Hname : apply pr1_worlds to *Hctx *Hmem.
   case Hname.
   case HseqBack.
 
@@ -316,7 +316,7 @@ case Hseq1.
   + case HseqBack.
     search.
   + HmemTail =>
-    Hname _ _ _ : apply pr1_worlds to Hctx HmemTail.
+    Hname : apply pr1_worlds to Hctx HmemTail.
     case HseqBack.
     case Hname.
     * search.
@@ -331,7 +331,7 @@ intros Hctx Hseq1 Hseq2. case Hseq1.
   apply pre_pr1_subst_lem to *Hctx *HseqBody *Hseq2.
   search.
 - HseqBack Hmem =>
-  Hname _ _ _ : apply pr1_worlds to *Hctx *Hmem.
+  Hname : apply pr1_worlds to *Hctx *Hmem.
   case HseqBack.
   case Hname.
 
@@ -349,7 +349,7 @@ case HseqCd.
     search.
   + apply notabs_abs_absurd to *Hctx *HseqNotabs.
   + HseqBackPr HmemPr =>
-    Hname _ _ _ : apply pr1_worlds to *Hctx *HmemPr.
+    Hname : apply pr1_worlds to *Hctx *HmemPr.
     case Hname.
     case HseqBackPr.
 - HseqBody =>
@@ -358,7 +358,7 @@ case HseqCd.
     apply *IH to _ *HseqPrBody *HseqBody.
     search.
   + HseqBackPr HmemPr =>
-    Hname _ _ _ : apply pr1_worlds to *Hctx *HmemPr.
+    Hname : apply pr1_worlds to *Hctx *HmemPr.
     case Hname.
     case HseqBackPr.
 - HseqAbs HseqApp =>
@@ -370,7 +370,7 @@ case HseqCd.
       apply *IH to *Hctx _ *HseqAbs.
       search.
     * HseqBackPr HmemPr =>
-      Hname _ _ _ : apply pr1_worlds to *Hctx *HmemPr.
+      Hname : apply pr1_worlds to *Hctx *HmemPr.
       case Hname.
       case HseqBackPr.
   + HseqPrAbs2 HseqPrApp2 =>
@@ -379,13 +379,13 @@ case HseqCd.
     apply pr1_subst_lem to *Hctx *HprAbs *HprApp.
     search.
   + HseqBackPr HmemPr =>
-    Hname _ _ _ : apply pr1_worlds to *Hctx *HmemPr.
+    Hname : apply pr1_worlds to *Hctx *HmemPr.
     case Hname.
     case HseqBackPr.
 - HseqBackCd HmemCd =>
   Hdisj : apply cd_worlds to Hctx *HmemCd.
   case Hdisj.
-  + Hname _ _ _ =>
+  + Hname =>
     case HseqBackCd.
     apply pr1_name to *Hctx *HseqPr *Hname.
     search.

@@ -29,7 +29,7 @@ HbisimLeft HbisimMid HbisimRight : case HbisimFst. unfold.
   !_ !Pproc !QprocL HstepR HreflL HbisL : apply HleftFwd to HstepP.
   HmidFwd HmidBwd : case HbisimMid.
   clear HmidBwd.
-  !_ !_ !_ HstepS HbisT HbisBT : apply HmidFwd to HstepR.
+  HstepS HbisT HbisBT : apply HmidFwd to HstepR.
   HrightFwd HrightBwd : case HbisimRight.
   clear HrightBwd.
   !_ !_ !QprocR _ HreflR HbisR : apply HrightFwd to HstepS.
@@ -49,10 +49,10 @@ HbisimLeft HbisimMid HbisimRight : case HbisimFst. unfold.
   !_ !_ !Qproc HstepP HreflR HbisR : apply HrightBwd to HstepQ.
   HmidFwd HmidBwd : case HbisimMid.
   clear HmidFwd.
-  !_ !_ !_ HstepP2 HbisT HbisBT : apply HmidBwd to HstepP.
+  HstepP2 HbisT HbisBT : apply HmidBwd to HstepP.
   HleftFwd HleftBwd : case HbisimLeft.
   clear HleftFwd.
-  !_ !Pproc !_ _ HreflL HbisL : apply HleftBwd to HstepP2.
+  !_ !Pproc _ HreflL HbisL : apply HleftBwd to HstepP2.
   case HreflR. case HreflL.
   witness Pproc. split.
   + search.

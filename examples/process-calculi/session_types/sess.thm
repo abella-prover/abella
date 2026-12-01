@@ -240,15 +240,15 @@ Theorem wtp_cong1 : forall G P Q, ctx G ->
   {G |- cong1 P Q} -> {G |- wtp P} -> {G |- wtp Q}.
 IH : induction on 2. intros Hctx Hcong1 Hwtp. case Hcong1.
 - HdualA => case Hwtp.
-  + HdualB _ _ _ _ => HdualA2 : apply str_dual to _ *HdualA.
+  + HdualB _ => HdualA2 : apply str_dual to _ *HdualA.
     HdualB2 : apply str_dual to _ *HdualB.
     apply dual_det to HdualA2 HdualB2. apply dual_sym to *HdualB2. search.
   + HwtpSeq Hmem => apply ctx_mem to _ Hmem. case HwtpSeq.
 - case Hwtp.
-  + HdualA HlinInner _ HwtpInner _ => case HlinInner.
+  + HdualA HlinInner _ HwtpInner => case HlinInner.
     * HlinInner2 => apply lin_relevant to _ *HlinInner2.
     * case HwtpInner.
-      -- HdualB2 HlinP HlinQ HwtpP _ => apply str_dual to _ *HdualA.
+      -- HdualB2 HlinP HlinQ HwtpP => apply str_dual to _ *HdualA.
         apply str_dual to _ *HdualB2. apply str_wtp to _ *HwtpP.
         apply str_lin to _ *HlinP. apply str_lin to _ *HlinQ. search.
       -- HwtpCtx HmemCons => case HmemCons.
@@ -276,7 +276,7 @@ IH : induction on 2. intros Hctx Hstep Hwtp Hlin. case Hstep.
 - case Hlin.
   + HlinFwd => case HlinFwd.
     * case Hwtp.
-      -- _ _ HlinQ _ _ => apply str_lin to _ *HlinQ. search.
+      -- _ _ HlinQ => apply str_lin to _ *HlinQ. search.
       -- HwtpCtx HmemCons => case HmemCons.
         ++ case HwtpCtx.
         ++ Hmem => apply ctx_mem to _ Hmem. case HwtpCtx.
@@ -286,7 +286,7 @@ IH : induction on 2. intros Hctx Hstep Hwtp Hlin. case Hstep.
 - case Hlin.
   + HlinFwd => case HlinFwd.
     * case Hwtp.
-      -- _ _ HlinQ _ _ => apply str_lin to _ *HlinQ. search.
+      -- _ _ HlinQ => apply str_lin to _ *HlinQ. search.
       -- HwtpCtx HmemCons => case HmemCons.
         ++ case HwtpCtx.
         ++ Hmem => apply ctx_mem to _ Hmem. case HwtpCtx.
@@ -346,7 +346,7 @@ IH : induction on 2. intros Hctx Hstep Hwtp Hlin. case Hstep.
   + HlinCtx Hmem => apply ctx_mem to _ Hmem. case HlinCtx.
 - HstepInner => case Hlin.
   + HlinP => case Hwtp.
-    * _ _ _ HwtpP _ => permute (n1 n2) HlinP.
+    * _ _ _ HwtpP => permute (n1 n2) HlinP.
       HlinR : apply IH to _ *HstepInner *HwtpP *HlinP.
       apply str_lin to _ *HlinR. search.
     * HwtpCtx HmemCons => case HmemCons.
@@ -541,7 +541,7 @@ IH : induction on 2. intros !Gctx Hctx Hstep Hwtp. case Hstep.
   + HdualAB HlinChoice _ HwtpChoice HwtpQ =>
      HdualAB2 : apply str_dual to _ *HdualAB. case HlinChoice.
     * case HwtpChoice.
-      -- Hhyp _ _ => apply str_hyp to _ *Hhyp. search.
+      -- Hhyp => apply str_hyp to _ *Hhyp. search.
       -- HwtpCtx HmemCons => case HmemCons.
         ++ case HwtpCtx.
         ++ Hmem => apply ctx_mem to _ Hmem. case HwtpCtx.

@@ -240,7 +240,7 @@ split.
          ++ HbchL1 =>
             HbchK1 : apply IHbch to HisFm HseqK Hrem HbchL1.
             case HseqK.
-            HseqK1 _ =>
+            HseqK1 =>
             apply IHcutPrin to HisFm1 HseqK1 HbchK1. search.
          ++ HbchL1 =>
             HbchK1 : apply IHbch to HisFm HseqK Hrem HbchL1.
@@ -302,9 +302,9 @@ split.
     case HbchDisj2.
     * HbchL1 =>
       case HisFm (keep).
-      HisFm1 _ =>
+      HisFm1 =>
       case HseqL (keep).
-      HseqL1 _ =>
+      HseqL1 =>
       apply IHcutPrin to HisFm1 HseqL1 HbchL1. search.
     * HbchL1 =>
       case HisFm (keep).

@@ -91,14 +91,14 @@ Theorem bisim_symmetric : symmetric_rel (bisim_up_to refl_t).
 unfold. CH : coinduction. intros HbisimPQ.
 HbisimPToQ HbisimQToP : case HbisimPQ. unfold.
 - intros HstepQ.
-  !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimQToP to *HstepQ.
+  !_ !Pproc !Qproc _ Hrefl : apply *HbisimQToP to *HstepQ.
   case Hrefl. exists Pproc. split.
   + search.
   + witness Qproc. witness Pproc. split.
     * search.
     * backchain CH.
 - intros HstepP.
-  !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimPToQ to *HstepP.
+  !_ !Pproc !Qproc _ Hrefl : apply *HbisimPToQ to *HstepP.
   case Hrefl. exists Qproc. split.
   + search.
   + witness Qproc. witness Pproc. split.
@@ -117,18 +117,18 @@ unfold. CH : coinduction. intros !P !Q !R HbisimPQ HbisimQR.
 HbisimPToQ HbisimQToP : case HbisimPQ.
 HbisimQToR HbisimRToQ : case HbisimQR. unfold.
 - intros HstepP.
-  !_ !Pleft !_ HstepQ HreflPQ _ : apply *HbisimPToQ to *HstepP.
+  !_ !Pleft HstepQ HreflPQ : apply *HbisimPToQ to *HstepP.
   case HreflPQ.
-  !_ !_ !Rproc _ HreflQR _ : apply *HbisimQToR to *HstepQ.
+  !_ !_ !Rproc _ HreflQR : apply *HbisimQToR to *HstepQ.
   case HreflQR. exists Rproc. split.
   + search.
   + witness Pleft. witness Rproc. split.
     * search.
     * backchain CH.
 - intros HstepR.
-  !_ !_ !Rmid HstepQ HreflRQ _ : apply *HbisimRToQ to *HstepR.
+  !_ !_ !Rmid HstepQ HreflRQ : apply *HbisimRToQ to *HstepR.
   case HreflRQ.
-  !_ !Pleft !_ _ HreflQP _ : apply *HbisimQToP to *HstepQ.
+  !_ !Pleft _ HreflQP : apply *HbisimQToP to *HstepQ.
   case HreflQP. exists Pleft. split.
   + search.
   + witness Pleft. witness Rmid. split.

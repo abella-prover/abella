@@ -18,7 +18,7 @@ Theorem member_fresh : forall X L E,
   member E L -> freshlist X L -> fresh X E.
 IH : induction on 1. intros !X Hmem Hfresh. case Hmem.
 - case Hfresh. search.
-- !L1 !_ HmemTail => HfreshTail : assert freshlist X L1.
+- !L1 HmemTail => HfreshTail : assert freshlist X L1.
   + case Hfresh. search.
   + apply IH to *HmemTail *HfreshTail. search.
 

@@ -164,7 +164,7 @@ case HtransU.
       exists nu (z2\par (Pbody n1 n2) (in n2 R)). split.
       -- backchain str_eq_sym.
       -- backchain 0 str_eq_sym. backchain nu_gen.
-- !HclauseQ !_ !HclauseV !_ HtransUbody _ => HredPar : case HredComm.
+- !HclauseQ !_ !HclauseV HtransUbody => HredPar : case HredComm.
   case HredPar.
   + !Sbody HredBody => permute (n1 n4) HtransUbody.
     !Wnew !Qnew : apply IHredDb to *HtransUbody *HtransV *HredBody _.
@@ -259,7 +259,7 @@ intros !P !Q !R1 !U !V HtransU HtransV HredExp.
 case HtransU.
 - case HredExp.
 - case HredExp. search.
-- !HclauseQ !_ !HclauseV !_ HtransUbody HtransVbody => HredNu : case HredExp.
+- !HclauseQ !_ !HclauseV HtransUbody HtransVbody => HredNu : case HredExp.
   HredPar : case HredNu.
   case HredPar.
   + HredOut2 => apply red_ker_exp_no_new_names to HredOut2.
@@ -297,7 +297,7 @@ case HtransU.
     * HredInA => case HredInA.
     * HredInB => case HredInB.
 - case HredExp.
-- !HclauseQ !_ !HclauseV !_ HtransUbody HtransVbody => HredNu : case HredExp.
+- !HclauseQ !_ !HclauseV HtransUbody HtransVbody => HredNu : case HredExp.
   case HredNu.
   + !Wnew !Rnew : apply IHredExp to HtransUbody HtransV _.
     exists z1\subex (z2\Wnew z2 z1) (HclauseV z1).
@@ -340,8 +340,8 @@ case Htrans.
   + HredKer => HredKerSym : apply red_ker_exp_par_sym to *HredKer.
     Hcases : apply red_ker_exp_par_cases to *HredKerSym.
     case Hcases.
-    * HredOut2 _ => apply red_ker_exp_out2_case to HredOut2.
-    * HredIn _ => apply red_ker_exp_in_no_com_case to HredIn.
+    * HredOut2 => apply red_ker_exp_out2_case to HredOut2.
+    * HredIn => apply red_ker_exp_in_no_com_case to HredIn.
   + HredLeft => apply red_exp_no_new_names to HredLeft.
     apply red_exp_no_new_names to HredLeft.
     apply IHtrans to *HtransFun *HredLeft. search.

@@ -226,7 +226,7 @@ IH : induction on 1. intros !A Hty. split*.
 Theorem reduce_sn : forall A M,
   {ty A} -> reduce M A -> sn M.
 intros Hty Hred.
-Hcr _ : apply cr1_cr3 to Hty.
+Hcr : apply cr1_cr3 to Hty.
 apply Hcr to Hred.
 search.
 
@@ -243,7 +243,7 @@ search.
 Theorem of_ty_ext : forall L M A,
   ctx L -> {L |- of M A} -> {ty A}.
 IH : induction on 2. intros Hctx Hof. case Hof.
-- HofM _ => HtyArrow : apply IH to Hctx HofM.
+- HofM => HtyArrow : apply IH to Hctx HofM.
   case HtyArrow.
   search.
 - HtyA HofR => apply ty_ignores_ctx to Hctx HtyA.

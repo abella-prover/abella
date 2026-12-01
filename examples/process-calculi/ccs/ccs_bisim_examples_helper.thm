@@ -10,7 +10,7 @@ Theorem bisim_par_null : forall P, bisim_up_to refl_t (par P null) P.
 CH : coinduction. intros. unfold.
 - intros !_ !_ HonePar.
   case HonePar.
-  + !Pnext _ =>
+  + !Pnext =>
     witness Pnext. split.
     * search.
     * witness par Pnext null. witness Pnext. split.
@@ -33,25 +33,25 @@ Theorem bisim_par_comm : forall P Q, bisim_up_to refl_t (par P Q) (par Q P).
 CH : coinduction. intros !P !Q. unfold.
 - intros !_ !_ HonePar.
   case HonePar.
-  + !Pnext _ =>
+  + !Pnext =>
     witness (par Q Pnext). split.
     * search.
     * witness (par Pnext Q). witness (par Q Pnext). split.
       -- search.
       -- backchain *CH.
-  + !Qnext _ =>
+  + !Qnext =>
     witness (par Qnext P). split.
     * search.
     * witness (par P Qnext). witness (par Qnext P). split.
       -- search.
       -- backchain *CH.
-  + !_ !Qnext !Pnext _ _ =>
+  + !_ !Qnext !Pnext =>
     witness (par Qnext Pnext). split.
     * search.
     * witness (par Pnext Qnext). witness (par Qnext Pnext). split.
       -- search.
       -- backchain *CH.
-  + !_ !Qnext !Pnext _ _ =>
+  + !_ !Qnext !Pnext =>
     witness (par Qnext Pnext). split.
     * search.
     * witness (par Pnext Qnext). witness (par Qnext Pnext). split.
@@ -59,25 +59,25 @@ CH : coinduction. intros !P !Q. unfold.
       -- backchain *CH.
 - intros !_ !_ HonePar.
   case HonePar.
-  + !Qnext _ =>
+  + !Qnext =>
     witness (par P Qnext). split.
     * search.
     * witness (par P Qnext). witness (par Qnext P). split.
       -- search.
       -- backchain *CH.
-  + !Pnext _ =>
+  + !Pnext =>
     witness (par Pnext Q). split.
     * search.
     * witness (par Pnext Q). witness (par Q Pnext). split.
       -- search.
       -- backchain *CH.
-  + !_ !Pnext !Qnext _ _ =>
+  + !_ !Pnext !Qnext =>
     witness (par Pnext Qnext). split.
     * search.
     * witness (par Pnext Qnext). witness (par Qnext Pnext). split.
       -- search.
       -- backchain *CH.
-  + !_ !Pnext !Qnext _ _ =>
+  + !_ !Pnext !Qnext =>
     witness (par Pnext Qnext). split.
     * search.
     * witness (par Pnext Qnext). witness (par Qnext Pnext). split.
@@ -91,67 +91,67 @@ CH : coinduction. intros !P !Q !R. unfold.
   case HonePar.
   + HoneMid =>
     case HoneMid.
-    * !Pnext _ =>
+    * !Pnext =>
       witness par Pnext (par Q R). split.
       -- search.
       -- witness par (par Pnext Q) R.
         witness par Pnext (par Q R). split.
         ++ search.
         ++ backchain *CH.
-    * !Qnext _ =>
+    * !Qnext =>
       witness par P (par Qnext R). split.
       -- search.
       -- witness par (par P Qnext) R.
         witness par P (par Qnext R). split.
         ++ search.
         ++ backchain *CH.
-    * !_ !Qnext !Pnext _ _ =>
+    * !_ !Qnext !Pnext =>
       witness par Pnext (par Qnext R). split.
       -- search.
       -- witness par (par Pnext Qnext) R.
         witness par Pnext (par Qnext R). split.
         ++ search.
         ++ backchain *CH.
-    * !_ !Qnext !Pnext _ _ =>
+    * !_ !Qnext !Pnext =>
       witness par Pnext (par Qnext R). split.
       -- search.
       -- witness par (par Pnext Qnext) R.
         witness par Pnext (par Qnext R). split.
         ++ search.
         ++ backchain *CH.
-  + !Rnext _ =>
+  + !Rnext =>
     witness par P (par Q Rnext). split.
     * search.
     * witness par (par P Q) Rnext.
       witness par P (par Q Rnext). split.
       -- search.
       -- backchain *CH.
-  + !_ !Rnext HoneMid _ =>
+  + !_ !Rnext HoneMid =>
     case HoneMid.
-    * !Pnext _ =>
+    * !Pnext =>
       witness par Pnext (par Q Rnext). split.
       -- search.
       -- witness par (par Pnext Q) Rnext.
         witness par Pnext (par Q Rnext). split.
         ++ search.
         ++ backchain *CH.
-    * !Qnext _ =>
+    * !Qnext =>
       witness par P (par Qnext Rnext). split.
       -- search.
       -- witness par (par P Qnext) Rnext.
         witness par P (par Qnext Rnext). split.
         ++ search.
         ++ backchain *CH.
-  + !_ !Rnext HoneMid _ =>
+  + !_ !Rnext HoneMid =>
     case HoneMid.
-    * !Pnext _ =>
+    * !Pnext =>
       witness par Pnext (par Q Rnext). split.
       -- search.
       -- witness par (par Pnext Q) Rnext.
         witness par Pnext (par Q Rnext). split.
         ++ search.
         ++ backchain *CH.
-    * !Qnext _ =>
+    * !Qnext =>
       witness par P (par Qnext Rnext). split.
       -- search.
       -- witness par (par P Qnext) Rnext.
@@ -160,7 +160,7 @@ CH : coinduction. intros !P !Q !R. unfold.
         ++ backchain *CH.
 - intros !_ !_ HonePar.
   case HonePar.
-  + !Pnext _ =>
+  + !Pnext =>
     witness par (par Pnext Q) R. split.
     * search.
     * witness par (par Pnext Q) R.
@@ -169,28 +169,28 @@ CH : coinduction. intros !P !Q !R. unfold.
       -- backchain *CH.
   + HoneMid =>
     case HoneMid.
-    * !Qnext _ =>
+    * !Qnext =>
       witness par (par P Qnext) R. split.
       -- search.
       -- witness par (par P Qnext) R.
         witness par P (par Qnext R). split.
         ++ search.
         ++ backchain *CH.
-    * !Rnext _ =>
+    * !Rnext =>
       witness par (par P Q) Rnext. split.
       -- search.
       -- witness par (par P Q) Rnext.
         witness par P (par Q Rnext). split.
         ++ search.
         ++ backchain *CH.
-    * !_ !Rnext !Qnext _ _ =>
+    * !_ !Rnext !Qnext =>
       witness par (par P Qnext) Rnext. split.
       -- search.
       -- witness par (par P Qnext) Rnext.
         witness par P (par Qnext Rnext). split.
         ++ search.
         ++ backchain *CH.
-    * !_ !Rnext !Qnext _ _ =>
+    * !_ !Rnext !Qnext =>
       witness par (par P Qnext) Rnext. split.
       -- search.
       -- witness par (par P Qnext) Rnext.
@@ -199,14 +199,14 @@ CH : coinduction. intros !P !Q !R. unfold.
         ++ backchain *CH.
   + !_ !_ !Pnext _ HoneMid =>
     case HoneMid.
-    * !Qnext _ =>
+    * !Qnext =>
       witness par (par Pnext Qnext) R. split.
       -- search.
       -- witness par (par Pnext Qnext) R.
         witness par Pnext (par Qnext R). split.
         ++ search.
         ++ backchain *CH.
-    * !Rnext _ =>
+    * !Rnext =>
       witness par (par Pnext Q) Rnext. split.
       -- search.
       -- witness par (par Pnext Q) Rnext.
@@ -215,14 +215,14 @@ CH : coinduction. intros !P !Q !R. unfold.
         ++ backchain *CH.
   + !_ !_ !Pnext _ HoneMid =>
     case HoneMid.
-    * !Qnext _ =>
+    * !Qnext =>
       witness par (par Pnext Qnext) R. split.
       -- search.
       -- witness par (par Pnext Qnext) R.
         witness par Pnext (par Qnext R). split.
         ++ search.
         ++ backchain *CH.
-    * !Rnext _ =>
+    * !Rnext =>
       witness par (par Pnext Q) Rnext. split.
       -- search.
       -- witness par (par Pnext Q) Rnext.

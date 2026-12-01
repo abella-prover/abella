@@ -74,7 +74,7 @@ unfold.
   Hfaith : apply ctx_faithful to *HatCtxP1 *Hone.
   case Hfaith.
   + _ HfaithAll =>
-    !RR _ _ : apply *HfaithAll to *HatCtxP2.
+    !RR : apply *HfaithAll to *HatCtxP2.
     witness RR. split.
     * search.
     * witness P1. witness P2. split.
@@ -82,16 +82,16 @@ unfold.
       -- backchain *CH.
   + HoneP1 HatCtx HctxAll =>
     HbisimFwd HbisimBwd : case HbisimCtx.
-    !_ !Pmid !Qmid HoneP2 HbisimCtx2 _ : apply *HbisimFwd to *HoneP1.
+    !_ !Pmid !Qmid HoneP2 HbisimCtx2 : apply *HbisimFwd to *HoneP1.
     HctxAll2 : apply *HctxAll to *HoneP2.
     !RR _ HatCtxQ3 : apply *HctxAll2 to *HatCtxP2.
     witness RR. split.
     * search.
     * !Psub !Qsub HbisimT HctxT : case HbisimCtx2.
-      !_ HatCtxP4 HatCtxQ4 : case HctxT.
+      HatCtxP4 HatCtxQ4 : case HctxT.
       HbisimReflP HbisimReflQ : case HbisimT.
-      !_ HatCtxPsub : apply ctx_mirror to HatCtx with Q1 = Psub.
-      !_ HatCtxQsub : apply ctx_mirror to HatCtxQ3 with Q1 = Qsub.
+      HatCtxPsub : apply ctx_mirror to HatCtx with Q1 = Psub.
+      HatCtxQsub : apply ctx_mirror to HatCtxQ3 with Q1 = Qsub.
       apply bisim_substitutive_ to *HatCtx HatCtxPsub *HbisimReflP.
       apply bisim_substitutive_ to *HatCtxQ3 HatCtxQsub *HbisimReflQ.
       apply concat_ctx2 to *HatCtxP4 *HatCtxPsub *HatCtxQ4 *HatCtxQsub.
@@ -110,7 +110,7 @@ unfold.
   Hfaith : apply ctx_faithful to *HatCtxP2 *Hone.
   case Hfaith.
   + _ HfaithAll =>
-    !RR _ _ : apply *HfaithAll to *HatCtxP1.
+    !RR : apply *HfaithAll to *HatCtxP1.
     witness RR. split.
     * search.
     * witness P1. witness P2. split.
@@ -118,16 +118,16 @@ unfold.
       -- backchain *CH.
   + HoneP2 HatCtx HctxAll =>
     HbisimFwd HbisimBwd : case HbisimCtx.
-    !_ !Pmid !Qmid HoneP1 HbisimCtx2 _ : apply *HbisimBwd to *HoneP2.
+    !_ !Pmid !Qmid HoneP1 HbisimCtx2 : apply *HbisimBwd to *HoneP2.
     HctxAll2 : apply *HctxAll to *HoneP1.
     !RR _ HatCtxP3 : apply *HctxAll2 to *HatCtxP1.
     witness RR. split.
     * search.
     * !Psub !Qsub HbisimT HctxT : case HbisimCtx2.
-      !_ HatCtxP4 HatCtxQ4 : case HctxT.
+      HatCtxP4 HatCtxQ4 : case HctxT.
       HbisimReflP HbisimReflQ : case HbisimT.
-      !_ HatCtxPsub : apply ctx_mirror to HatCtx with Q1 = Psub.
-      !_ HatCtxQsub : apply ctx_mirror to HatCtxP3 with Q1 = Qsub.
+      HatCtxPsub : apply ctx_mirror to HatCtx with Q1 = Psub.
+      HatCtxQsub : apply ctx_mirror to HatCtxP3 with Q1 = Qsub.
       apply bisim_substitutive_ to *HatCtx HatCtxQsub *HbisimReflQ.
       apply bisim_substitutive_ to *HatCtxP3 HatCtxPsub *HbisimReflP.
       apply concat_ctx2 to *HatCtxP4 *HatCtxPsub *HatCtxQ4 *HatCtxQsub.
@@ -144,22 +144,22 @@ unfold.
 
 Theorem bisim_context_sound_fst : is_sound_fst bisim_context_t.
 unfold. CH : coinduction. intros !P !Q Hbis.
-!_ !_ HbisimPR HbisimCtx HbisimSQ : case Hbis.
+HbisimPR HbisimCtx HbisimSQ : case Hbis.
 unfold.
   % from P
 - intros !_ !_ Hone.
   HbisimPFwd HbisimPBwd : case HbisimPR.
   clear HbisimPBwd.
-  !_ !Pnext !_ HoneR Hrefl HbisimMid : apply HbisimPFwd to *Hone.
+  !_ !Pnext HoneR Hrefl HbisimMid : apply HbisimPFwd to *Hone.
   clear HbisimPFwd.
   case Hrefl.
   HbisimRFwd HbisimRBwd : case HbisimCtx.
   clear HbisimRBwd.
-  !_ !_ !_ HoneS HbisimCtx2 HbisimUp2 : apply HbisimRFwd to *HoneR.
+  HoneS HbisimCtx2 HbisimUp2 : apply HbisimRFwd to *HoneR.
   clear HbisimRFwd.
   HbisimSFwd HbisimSBwd : case HbisimSQ.
   clear HbisimSBwd.
-  !_ !_ !Qnext _ HreflQ _ : apply HbisimSFwd to *HoneS.
+  !_ !_ !Qnext _ HreflQ : apply HbisimSFwd to *HoneS.
   clear HbisimSFwd.
   case HreflQ.
   witness Qnext. split.
@@ -180,11 +180,11 @@ unfold.
   % from Q
 - intros !_ !_ Hone.
   HbisimSFwd HbisimSBwd : case HbisimSQ.
-  !_ !_ !Qnext HoneS Hrefl _ : apply HbisimSBwd to *Hone.
+  !_ !_ !Qnext HoneS Hrefl : apply HbisimSBwd to *Hone.
   HbisimRFwd HbisimRBwd : case HbisimCtx.
-  !_ !_ !_ HoneR HbisimCtx2 HbisimUp2 : apply HbisimRBwd to *HoneS.
+  HoneR HbisimCtx2 HbisimUp2 : apply HbisimRBwd to *HoneS.
   HbisimPFwd HbisimPBwd : case HbisimPR.
-  !_ !Pnext !_ _ HreflP HbisimFin : apply HbisimPBwd to *HoneR.
+  !_ !Pnext _ HreflP HbisimFin : apply HbisimPBwd to *HoneR.
   clear HbisimSFwd HbisimSBwd HbisimRFwd HbisimRBwd HbisimPFwd HbisimPBwd.
   case Hrefl.
   case HreflP.

@@ -22,10 +22,10 @@ IH : induction on 1. intros !P !Q Hinv.
 [HbisBase | HinvLeft HinvRight] : case Hinv.
 - HbisFwd HbisBwd : case HbisBase. unfold.
   + intros HstepP.
-    !_ !_ !Qproc _ Hrefl _ : apply *HbisFwd to *HstepP.
+    !_ !_ !Qproc _ Hrefl : apply *HbisFwd to *HstepP.
     case Hrefl. witness Qproc. search.
   + intros HstepQ.
-    !_ !Pproc !_ _ Hrefl _ : apply *HbisBwd to *HstepQ.
+    !_ !Pproc _ Hrefl : apply *HbisBwd to *HstepQ.
     case Hrefl. witness Pproc. search.
 - HinvL : apply IH to HinvLeft.
   HinvR : apply IH to HinvRight.
@@ -88,7 +88,7 @@ intros !P !Q !R HbisimPQ.
 HbisimFwd HbisimBwd : case HbisimPQ. unfold.
 - intros !_ !Pstep Hstep.
   [HstepP | HstepR] : case Hstep.
-  + !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimFwd to *HstepP.
+  + !_ !Pproc !Qproc _ Hrefl : apply *HbisimFwd to *HstepP.
     case Hrefl. witness Qproc. split.
     * search.
     * witness Pproc. witness Qproc. search.
@@ -98,7 +98,7 @@ HbisimFwd HbisimBwd : case HbisimPQ. unfold.
       apply bisim_reflexive_ with P = Pstep. search.
 - intros !_ !Qstep Hstep.
   [HstepQ | HstepR] : case Hstep.
-  + !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimBwd to *HstepQ.
+  + !_ !Pproc !Qproc _ Hrefl : apply *HbisimBwd to *HstepQ.
     case Hrefl. witness Pproc. split.
     * search.
     * witness Pproc. witness Qproc. search.
@@ -117,7 +117,7 @@ HbisimFwd HbisimBwd : case HbisimPQ. unfold.
     * search.
     * witness Pstep. witness Pstep.
       apply bisim_reflexive_ with P = Pstep. search.
-  + !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimFwd to *HstepP.
+  + !_ !Pproc !Qproc _ Hrefl : apply *HbisimFwd to *HstepP.
     case Hrefl. witness Qproc. split.
     * search.
     * witness Pproc. witness Qproc. search.
@@ -127,7 +127,7 @@ HbisimFwd HbisimBwd : case HbisimPQ. unfold.
     * search.
     * witness Qstep. witness Qstep.
       apply bisim_reflexive_ with P = Qstep. search.
-  + !_ !Pproc !Qproc _ Hrefl _ : apply *HbisimBwd to *HstepQ.
+  + !_ !Pproc !Qproc _ Hrefl : apply *HbisimBwd to *HstepQ.
     case Hrefl. witness Pproc. split.
     * search.
     * witness Pproc. witness Qproc. search.
@@ -327,7 +327,7 @@ case Hctx (keep).
       -- search.
       -- intros HatQQ0.
         HctxSub2 : case HatQQ0.
-        !RRside _ _ : apply *Hfaith1 to *HctxSub2.
+        !RRside : apply *Hfaith1 to *HctxSub2.
         witness par RRside Rctx. search.
     * left. right. witness par_l CC Rctx. witness PBP.
       witness B. split.
@@ -336,7 +336,7 @@ case Hctx (keep).
       -- intros HstepB HatQBQ.
         HfaithMid : apply *Hfaith2 to *HstepB.
         HctxSub3 : case HatQBQ.
-        !RRside _ _ : apply *HfaithMid to *HctxSub3.
+        !RRside : apply *HfaithMid to *HctxSub3.
         witness par RRside Rctx. search.
     * right. intros HatLast.
       HctxSub2 : case HatLast.
@@ -353,7 +353,7 @@ case Hctx (keep).
       -- search.
       -- intros HatQQ0.
         HctxSub2 : case HatQQ0.
-        !RRside _ _ : apply *Hfaith1 to *HctxSub2.
+        !RRside : apply *Hfaith1 to *HctxSub2.
         witness par RRside Qsync. search.
     * left. right. witness par_l CC Qsync. witness PBP.
       witness B. split.
@@ -362,7 +362,7 @@ case Hctx (keep).
       -- intros HstepB HatQBQ.
         HfaithMid : apply *Hfaith2 to *HstepB.
         HctxSub3 : case HatQBQ.
-        !RRside _ _ : apply *HfaithMid to *HctxSub3.
+        !RRside : apply *HfaithMid to *HctxSub3.
         witness par RRside Qsync. search.
     * right. intros HatLast.
       HctxSub2 : case HatLast.
@@ -374,7 +374,7 @@ case Hctx (keep).
       -- search.
       -- intros HatQQ0.
         HctxSub2 : case HatQQ0.
-        !RRside _ _ : apply *Hfaith1 to *HctxSub2.
+        !RRside : apply *Hfaith1 to *HctxSub2.
         witness par RRside Qsync. search.
     * left. right. witness par_l CC Qsync. witness PBP.
       witness B. split.
@@ -383,7 +383,7 @@ case Hctx (keep).
       -- intros HstepB HatQBQ.
         HfaithMid : apply *Hfaith2 to *HstepB.
         HctxSub3 : case HatQBQ.
-        !RRside _ _ : apply *HfaithMid to *HctxSub3.
+        !RRside : apply *HfaithMid to *HctxSub3.
         witness par RRside Qsync. search.
     * right. intros HatLast.
       HctxSub2 : case HatLast.
@@ -404,7 +404,7 @@ case Hctx (keep).
       -- search.
       -- intros HatQQ0.
         HctxSub2 : case HatQQ0.
-        !RRside _ _ : apply *Hfaith1 to *HctxSub2.
+        !RRside : apply *Hfaith1 to *HctxSub2.
         witness par Rctx RRside. search.
     * left. right. witness par_r Rctx CC. witness PBP.
       witness B. split.

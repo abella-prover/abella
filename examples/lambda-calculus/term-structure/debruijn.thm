@@ -194,7 +194,7 @@ IH : induction on 2. intros Hctx Hdb1 Hdb2. case Hdb1.
   + HdbM2 HdbN2 =>
     apply IH to Hctx *HdbM *HdbM2.
     apply IH to *Hctx *HdbN *HdbN2. search.
-  + HdepthApp _ =>
+  + HdepthApp =>
     HnameAbsurd : apply depth_name to *Hctx *HdepthApp.
     case HnameAbsurd.
   + HdbBack HmemBack => apply ctx_world to *Hctx *HmemBack.
@@ -203,7 +203,7 @@ IH : induction on 2. intros Hctx Hdb1 Hdb2. case Hdb1.
   + HdbR2 =>
     apply ctx_nat to Hctx.
     apply IH to _ *HdbR *HdbR2. search.
-  + HdepthLam _ =>
+  + HdepthLam =>
     HnameAbsurd : apply depth_name to *Hctx *HdepthLam.
     case HnameAbsurd.
   + HdbBack HmemBack => apply ctx_world to *Hctx *HmemBack.

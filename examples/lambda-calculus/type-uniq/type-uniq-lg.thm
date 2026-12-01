@@ -78,14 +78,14 @@ IH : induction on 2. intros Hctx Hseq1 Hseq2. case Hseq1.
   + HseqBack Hmem => _ HnoAbs : apply ctx_member to Hctx Hmem.
     case HseqBack. apply HnoAbs to _.
 - HseqApp1 _ => case Hseq2.
-  + HseqApp3 _ => apply IH to _ HseqApp1 HseqApp3.
+  + HseqApp3 => apply IH to _ HseqApp1 HseqApp3.
     search.
-  + HseqBack Hmem => HnoApp _ : apply ctx_member to Hctx Hmem.
+  + HseqBack Hmem => HnoApp : apply ctx_member to Hctx Hmem.
     case HseqBack. apply HnoApp to _.
 - HseqBack Hmem => HnoApp HnoAbs : apply ctx_member to Hctx Hmem.
   case HseqBack. case Hseq2.
-  + _ => apply HnoAbs to _.
-  + _ _ => apply HnoApp to _.
+  + apply HnoAbs to _.
+  + apply HnoApp to _.
   + HseqBack2 Hmem2 => apply ctx_member to Hctx Hmem2.
     case HseqBack2. apply uniq to Hctx Hmem Hmem2.
     search.

@@ -115,10 +115,10 @@ IH : induction on 1. intros Hsexp. case Hsexp.
 - search.
 - search.
 - search.
-- Hsexp1 _ => apply IH to *Hsexp1. search.
-- _ HsexpLam => HvalsCons _ : apply IH to *HsexpLam.
+- Hsexp1 => apply IH to *Hsexp1. search.
+- _ HsexpLam => HvalsCons : apply IH to *HsexpLam.
   case HvalsCons. search.
-- Hsexp1 _ => apply IH to *Hsexp1. search.
+- Hsexp1 => apply IH to *Hsexp1. search.
 
 Theorem sexp_abs : forall H H' S E V, nabla x,
   insert (val x) H' (H x) -> sexp (H x) (sb S (E x)) -> xval V ->
@@ -127,10 +127,10 @@ IH : induction on 2. intros Hinsert Hsexp Hxval. case Hsexp.
 - Hvals _ Hmem => HmemOr : apply member_insert to Hinsert *Hmem.
   case HmemOr.
   apply insert_vals to *Hinsert *Hvals. search.
-- Hvals _ _ => apply insert_vals to *Hinsert *Hvals. search.
-- Hvals _ _ => apply insert_vals to *Hinsert *Hvals. search.
+- Hvals => apply insert_vals to *Hinsert *Hvals. search.
+- Hvals => apply insert_vals to *Hinsert *Hvals. search.
 - _ _ HmemRep => apply member_prune to HmemRep.
-- Hvals _ _ => apply insert_vals to *Hinsert *Hvals. search.
+- Hvals => apply insert_vals to *Hinsert *Hvals. search.
 - Hsexp1 Hsexp2 => apply IH to Hinsert *Hsexp1 Hxval.
   apply IH to *Hinsert *Hsexp2 *Hxval. search.
 - _ HsexpLam => apply IH to _ *HsexpLam *Hxval. search.
@@ -283,16 +283,16 @@ IH : induction on 3. intros Hsexp Hforce Hees. case Hees.
   Hsexp1 Hsexp2 : case Hsexp.
   HforceNum1 _ : apply IH to *Hsexp1 *Hforce1 *Hees1.
   case HforceNum1.
-  HforceNum2 _ : apply IH to *Hsexp2 *Hforce2 *Hees2.
+  HforceNum2 : apply IH to *Hsexp2 *Hforce2 *Hees2.
   case HforceNum2. search.
 - case Hforce. search.
 - HeesLam HeesArg HeesApp => Hforce1 Hforce2 : case Hforce.
   Hsexp1 Hsexp2 : case Hsexp.
   apply force_prune to Hforce1.
   apply force_prune to Hforce2.
-  HforceLam _ : apply IH to Hsexp1 *Hforce1 HeesLam.
+  HforceLam : apply IH to Hsexp1 *Hforce1 HeesLam.
   HforceBody : case HforceLam.
-  HforceArg _ : apply IH to Hsexp2 *Hforce2 HeesArg.
+  HforceArg : apply IH to Hsexp2 *Hforce2 HeesArg.
   HxvalLam : apply ees_type to *Hsexp1 HeesLam.
   HsexpLam : case HxvalLam.
   _ HsexpBody : case HsexpLam.
@@ -313,7 +313,7 @@ _ Hsub : apply sexp_type to Hsexp. case Heval.
 - case Hforce.
   + search.
   + search.
-- Heval1 Heval2 _ => case Hforce.
+- Heval1 Heval2 => case Hforce.
   + HmemRep HforcePlus => Hxval : apply sub_xval to *Hsub *HmemRep.
     HforceInv : apply force_inv to *HforcePlus *Hxval.
     case HforceInv.
@@ -371,8 +371,8 @@ Theorem force_bij_uniq : forall H E E1 E2,
 IH : induction on 2. intros Hsexp Hforce1 Hforce2. case Hforce1.
 - case Hforce2.
   + search.
-  + HmemNil _ => case HmemNil.
-- HmemNil _ => case HmemNil.
+  + HmemNil => case HmemNil.
+- HmemNil => case HmemNil.
 - case Hforce2. search.
 - Hforce1a Hforce1b => Hforce2a Hforce2b : case Hforce2.
   Hsexp1 Hsexp2 : case Hsexp.
@@ -392,22 +392,22 @@ Theorem force_bij_uniq' : forall H E E1 E2,
 IH : induction on 2. intros Hsexp Hforce1 Hforce2. case Hforce1.
 - case Hforce2.
   + search.
-  + HmemNil _ => case HmemNil.
-- HmemNil _ => case HmemNil.
+  + HmemNil => case HmemNil.
+- HmemNil => case HmemNil.
 - case Hforce2.
-  + HmemNil _ => case HmemNil.
+  + HmemNil => case HmemNil.
   + search.
 - Hforce1a Hforce1b => case Hforce2.
-  + HmemNil _ => case HmemNil.
+  + HmemNil => case HmemNil.
   + Hforce2a Hforce2b => Hsexp1 Hsexp2 : case Hsexp.
     apply IH to *Hsexp1 *Hforce1a *Hforce2a.
     apply IH to *Hsexp2 *Hforce1b *Hforce2b. search.
 - HforceBody1 => case Hforce2.
-  + HmemNil _ => case HmemNil.
+  + HmemNil => case HmemNil.
   + HforceBody2 => _ HsexpBody : case Hsexp.
     apply IH to *HsexpBody *HforceBody1 *HforceBody2. search.
 - Hforce1a Hforce1b => case Hforce2.
-  + HmemNil _ => case HmemNil.
+  + HmemNil => case HmemNil.
   + Hforce2a Hforce2b => Hsexp1 Hsexp2 : case Hsexp.
     apply IH to *Hsexp1 *Hforce1a *Hforce2a.
     apply IH to *Hsexp2 *Hforce1b *Hforce2b. search.

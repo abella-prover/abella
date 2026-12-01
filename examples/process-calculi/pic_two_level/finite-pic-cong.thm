@@ -31,12 +31,12 @@ Theorem sim_cong_plus :
 intros !P !Q !R !S HsimPQ HsimRS. unfold.
   % Case 1: free action; left/right plus subcases
 - intros !A !P1 HstepPlus. Hstep : case HstepPlus.
-  + HsimPQFree _ _ : case HsimPQ. apply HsimPQFree to Hstep. search.
-  + HsimRSFree _ _ : case HsimRS. apply HsimRSFree to Hstep. search.
+  + HsimPQFree : case HsimPQ. apply HsimPQFree to Hstep. search.
+  + HsimRSFree : case HsimRS. apply HsimRSFree to Hstep. search.
   % Case 2: bound input action; left/right plus subcases
 - intros !X !M HstepPlus. HstepDn : case HstepPlus.
-  + _ HsimPQDn _ : case HsimPQ. apply HsimPQDn to HstepDn. search.
-  + _ HsimRSDn _ : case HsimRS. apply HsimRSDn to HstepDn. search.
+  + _ HsimPQDn : case HsimPQ. apply HsimPQDn to HstepDn. search.
+  + _ HsimRSDn : case HsimRS. apply HsimRSDn to HstepDn. search.
   % Case 3: bound output action; left/right plus subcases
 - intros !X !M HstepPlus. HstepUp : case HstepPlus.
   + _ _ HsimPQUp : case HsimPQ. apply HsimPQUp to HstepUp. search.
@@ -135,34 +135,34 @@ IHinv : induction on 1. intros !P !Q HinvPQ. case HinvPQ.
       !N HonebQ2Dn HinvMWNW : apply HsimInvP2Q2Dn to HstepDn.
       exists (par Q3 (N Y)). apply HinvMWNW with W = Y. search.
   + intros !X !M HstepPar. case HstepPar.
-    * !_ !_ HstepDn =>
+    * HstepDn =>
       !N HonebQ1Dn HsimM1N : apply HsimInvP1Q1Dn to HstepDn.
       exists (x\ par (N x) Q2). split.
       -- search.
       -- intros !W. apply HsimM1N with W = W. search.
-    * !_ !_ HstepDn =>
+    * HstepDn =>
       !N1 HonebQ2Dn HsimNN1 : apply HsimInvP2Q2Dn to HstepDn.
       exists (x\ par Q1 (N1 x)). split.
       -- search.
       -- intros !W. apply HsimNN1 with W = W. search.
   + intros !X !M HstepPar. case HstepPar.
-    * !_ !_ HstepUp => apply HsimInvP1Q1Up to HstepUp. search.
-    * !_ !_ HstepUp => apply HsimInvP2Q2Up to HstepUp. search.
+    * HstepUp => apply HsimInvP1Q1Up to HstepUp. search.
+    * HstepUp => apply HsimInvP2Q2Up to HstepUp. search.
 
   % Subgoal 3: P = nu P1, Q = nu Q1, inv (P1 n1), inv (Q1 n1)
 - !Q1 !P1 HinvNu =>
   HsimInvNu : apply IHinv to HinvNu.
   HsimInvNuFree HsimInvNuDn HsimInvNuUp : case HsimInvNu. unfold.
-  + intros !A !P3 HstepNu. !_ !_ Hstep : case HstepNu.
+  + intros !A !P3 HstepNu. Hstep : case HstepNu.
     apply HsimInvNuFree to Hstep. search.
-  + intros !X !M HonebNu. !_ !_ HstepDn : case HonebNu.
+  + intros !X !M HonebNu. HstepDn : case HonebNu.
     !N HonebQ HinvQ2N : apply HsimInvNuDn to HstepDn.
     exists (x\ nu (y\ N y x)). split.
     * search.
     * intros !W. apply HinvQ2N with W = W. search.
   + intros !X !M HonebNu. case HonebNu.
-    * !_ !_ HstepUp => apply HsimInvNuUp to HstepUp. search.
-    * !_ HstepNu => apply HsimInvNuFree to HstepNu. search.
+    * HstepUp => apply HsimInvNuUp to HstepUp. search.
+    * HstepNu => apply HsimInvNuFree to HstepNu. search.
 
 % We can now conclude that inv is a simulation.
 

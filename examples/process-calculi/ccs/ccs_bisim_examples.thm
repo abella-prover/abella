@@ -67,7 +67,7 @@ CH : coinduction. intros. unfold.
           ** backchain bisim_par_null.
           ** backchain bisim_par_subst_1. backchain bisim_par_null.
         ++ backchain *CH.
-    * HoneActA _ =>
+    * HoneActA =>
       case HoneActA.
   + HoneReplB =>
     case HoneReplB.
@@ -83,9 +83,9 @@ CH : coinduction. intros. unfold.
           ** backchain bisim_par_null.
           ** backchain bisim_par_subst_2. backchain bisim_par_null.
         ++ backchain *CH.
-    * HoneActB _ =>
+    * HoneActB =>
       case HoneActB.
-  + HoneReplA _ =>
+  + HoneReplA =>
     HoneActA : case HoneReplA.
     case HoneActA.
   + _ HoneReplB =>
@@ -124,9 +124,9 @@ CH : coinduction. intros. unfold.
             backchain bisim_transitive_.
           ** backchain bisim_par_null.
         ++ backchain *CH.
-    * HoneAct _ =>
+    * HoneAct =>
       case HoneAct.
-  + HoneReplUp _ =>
+  + HoneReplUp =>
     HoneActUp : case HoneReplUp.
     case HoneActUp.
 - intros !_ !_ HonePar.
@@ -148,5 +148,5 @@ CH : coinduction. intros. unfold.
           backchain bisim_transitive_.
         ++ backchain bisim_par_null.
       -- backchain *CH.
-  + HoneActUp _ =>
+  + HoneActUp =>
     case HoneActUp.

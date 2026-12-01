@@ -37,7 +37,7 @@ CH : coinduction. intros. unfold.
   case Hone.
   + HoneRepl =>
     case HoneRepl.
-    * !Qnext _ =>
+    * !Qnext =>
       witness (par (repl P) Qnext). split.
       -- search.
       -- witness (par (repl P) P).
@@ -50,7 +50,7 @@ CH : coinduction. intros. unfold.
             --- backchain bisim_reflexive_.
           ** search.
         ++ backchain *CH.
-    * !_ !Qdn !Qup _ _ =>
+    * !_ !Qdn !Qup =>
       witness (par (repl P) (par Qup Qdn)). split.
       -- search.
       -- witness (par (repl P) P).
@@ -63,7 +63,7 @@ CH : coinduction. intros. unfold.
             --- backchain bisim_reflexive_.
           ** search.
         ++ backchain *CH.
-  + !Qnext _ =>
+  + !Qnext =>
     witness (par (repl P) Qnext). split.
     * search.
     * witness (par (repl P) Qnext).
@@ -76,7 +76,7 @@ CH : coinduction. intros. unfold.
           ** backchain bisim_reflexive_.
         ++ search.
       -- backchain bisim_context_reflexive_.
-  + !_ !Qdn HoneReplUp _ =>
+  + !_ !Qdn HoneReplUp =>
     !Qup HoneActUp : case HoneReplUp.
     witness (par (repl P) (par Qup Qdn)). split.
     * search.
@@ -90,7 +90,7 @@ CH : coinduction. intros. unfold.
           ** backchain bisim_reflexive_.
         ++ search.
       -- backchain bisim_context_reflexive_.
-  + !_ !Qup HoneReplDn _ =>
+  + !_ !Qup HoneReplDn =>
     !Qdn HoneActDn : case HoneReplDn.
     witness (par (repl P) (par Qup Qdn)). split.
     * search.
@@ -112,7 +112,7 @@ CH : coinduction. intros. unfold.
       -- backchain bisim_context_reflexive_.
 - intros !_ !_ Hone.
   case Hone.
-  + !Qnext _ =>
+  + !Qnext =>
     witness (par (par (repl P) Qnext) P). split.
     * search.
     * witness (par (repl P) P).
@@ -125,7 +125,7 @@ CH : coinduction. intros. unfold.
           ** backchain bisim_reflexive_.
         ++ search.
       -- backchain *CH.
-  + !_ !Qdn !Qup _ _ =>
+  + !_ !Qdn !Qup =>
     witness (par (par (repl P) (par Qup Qdn)) P). split.
     * search.
     * witness (par (repl P) P).
@@ -207,7 +207,7 @@ CH : coinduction. intros. unfold.
               backchain bisim_symmetric_.
           ** search.
         ++ backchain *CH.
-  + HonePlus _ =>
+  + HonePlus =>
     case HonePlus.
     * HoneActA =>
       case HoneActA.
@@ -250,7 +250,7 @@ CH : coinduction. intros. unfold.
               search.
           ** search.
         ++ backchain *CH.
-    * HoneActA _ =>
+    * HoneActA =>
       case HoneActA.
   + HoneReplB =>
     case HoneReplB.
@@ -276,9 +276,9 @@ CH : coinduction. intros. unfold.
               backchain bisim_symmetric_.
           ** search.
         ++ backchain *CH.
-    * HoneActB _ =>
+    * HoneActB =>
       case HoneActB.
-  + HoneReplA _ =>
+  + HoneReplA =>
     HoneActA : case HoneReplA.
     case HoneActA.
   + _ HoneReplB =>
@@ -321,9 +321,9 @@ CH : coinduction. intros. unfold.
             --- backchain bisim_reflexive_.
           ** search.
         ++ backchain *CH.
-    * HoneAct _ =>
+    * HoneAct =>
       case HoneAct.
-  + HoneReplUp _ =>
+  + HoneReplUp =>
     HoneActUp : case HoneReplUp.
     case HoneActUp.
 
@@ -354,5 +354,5 @@ CH : coinduction. intros. unfold.
           ** backchain bisim_reflexive_.
         ++ search.
       -- backchain *CH.
-  + HoneActUp _ =>
+  + HoneActUp =>
     case HoneActUp.

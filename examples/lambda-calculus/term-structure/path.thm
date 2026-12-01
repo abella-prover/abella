@@ -82,7 +82,7 @@ intros !L !K !M !N !Y Hctxs HseqApp HpathAll. case HseqApp.
   + search.
   + HseqYBack HmemK => _ HpathVar : apply ctxs_member2 to *Hctxs *HmemK.
     case HpathVar. case HseqYBack.
-- HseqBack HmemL => HtmVar _ _ : apply ctxs_member1 to *Hctxs *HmemL.
+- HseqBack HmemL => HtmVar : apply ctxs_member1 to *Hctxs *HmemL.
   case HseqBack. case HtmVar.
 
 Theorem path_abs : forall L K R Y,
@@ -98,7 +98,7 @@ intros !L !K !R !Y Hctxs HseqAbs HpathAll. case HseqAbs.
   + search.
   + HseqYBack HmemK => _ HpathVar : apply ctxs_member2 to *Hctxs *HmemK.
     case HpathVar. case HseqYBack.
-- HseqBack HmemL => HtmVar _ _ : apply ctxs_member1 to *Hctxs *HmemL.
+- HseqBack HmemL => HtmVar : apply ctxs_member1 to *Hctxs *HmemL.
   case HseqBack. case HtmVar.
 
 Theorem path_equal : forall L K X Y,

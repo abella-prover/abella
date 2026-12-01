@@ -112,5 +112,5 @@ examples/make.stamp: $(wildcard _build/default/bin/abella*.exe)
 examples/make.stamp: $(wildcard $(patsubst %.thm,%.thc,$(wildcard examples/**/*.thm)))
 examples/make.stamp:
 	git clean -fxd examples
-	$(DUNE) exec bin/abella_doc.exe -- -r examples
+	$(DUNE) exec bin/abella_doc.exe -- --strict-names -r examples
 	touch examples/make.stamp

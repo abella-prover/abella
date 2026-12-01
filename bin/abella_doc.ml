@@ -135,17 +135,24 @@ open Extensions
 type conf = {
   abella : string ;
   recursive : bool ;
-  strict : bool ;
+  strict_stratification : bool ;
+  strict_names : bool ;
   web : string ;
   share : string ;
 }
 
-let mk_conf abella recursive verbosity verbose strict_stratification web share =
+let mk_conf abella recursive verbosity verbose
+    strict_stratification strict_names strict web share =
   let verbosity = if verbose then max verbosity 2 else verbosity in
   Ppx_abella_lib.verbosity := verbosity ;
-  { abella ; recursive ; strict = strict_stratification ; web ; share }
+  { abella ; recursive ;
+    strict_stratification = strict_stratification || strict ;
+    strict_names = strict_names || strict ;
+    web ; share }
 
-let strict_flag conf = if conf.strict then " --strict-stratification" else ""
+let strict_flag conf =
+  (if conf.strict_stratification then " --strict-stratification" else "") ^
+  (if conf.strict_names then " --strict-names" else "")
 
 let vprintf _conf =
   if !Ppx_abella_lib.verbosity >= 1
@@ -402,6 +409,14 @@ let () =
       let doc = "Stratification failures are errors." in
       Arg.(value @@ flag @@ info ["strict-stratification"] ~doc)
     in
+    let strict_names =
+      let doc = "Treat references to system-generated names as errors." in
+      Arg.(value @@ flag @@ info ["strict-names"] ~doc)
+    in
+    let strict =
+      let doc = "Synonym for --strict-names --strict-stratification." in
+      Arg.(value @@ flag @@ info ["strict"] ~doc)
+    in
     let web =
       let doc =
         "Link theorem pages to the Abella Web app at $(docv). \
@@ -419,7 +434,7 @@ let () =
            info ["share"] ~doc ~docv:"URL")
     in
     Term.(const mk_conf $ abella $ recursive $ verbosity $ verbose $
-          strict_stratification $ web $ share)
+          strict_stratification $ strict_names $ strict $ web $ share)
   in
   let files =
     let doc = "An Abella $(b,.thm) or $(b,.thmod) file or a directory" in

@@ -57,7 +57,9 @@ Changes in 2.1.0-dev from 2.0.8
 
 * Added `--strict-stratification` to `abella` and `abella_doc` to treat
   stratification failures as errors. Abella Web exposes the same option as
-  a saved preference.
+  a saved preference. `abella_doc` also accepts `--strict-names` and
+  `--strict`, forwarded to its `abella` runs; `make publish-doc` uses
+  `--strict-names` so only name-clean proofs are published.
 * Added `--warn-names` to `abella` to warn when a proof refers to a
   hypothesis or variable whose name came from the system rather than a
   user-supplied name hint. Added `--strict-names` to make those

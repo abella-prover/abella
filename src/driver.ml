@@ -323,14 +323,17 @@ let query q =
           ~retype:(fun t -> type_uterm ~sr:!sr ~sign:!sign ~ctx t)
           ~sr:!sr
           ~sc:(fun _w ->
-              Output.msg_printf "Found solution:" ;
-              List.iter
-                (fun (n, v) ->
-                   Output.msg_printf "%s = %s" n (term_to_string v))
-                ctx ;
-              Output.blank_line ())
+              if not !Setup.quiet then begin
+                Output.msg_printf "Found solution:" ;
+                List.iter
+                  (fun (n, v) ->
+                     Output.msg_printf "%s = %s" n (term_to_string v))
+                  ctx ;
+                Output.blank_line ()
+              end)
       in
-      Output.msg_printf "No more solutions."
+      if not !Setup.quiet then
+        Output.msg_printf "No more solutions."
   | _ -> [%bug] "query: expected an existential binding"
 let on_or_off = {|"on" or "off"|}
 

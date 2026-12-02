@@ -872,6 +872,19 @@ Buries the `*abella-goal*' buffer."
   (when (derived-mode-p 'abella-mode)
     (abella--ensure-session (current-buffer))))
 
+(defun abella-set-name-mode (mode)
+  "Set hypothesis naming discipline to MODE.
+MODE is `relaxed', `warn', or `strict'.  Changing it resets
+the prover session."
+  (interactive
+   (list (intern (completing-read "Name mode: "
+                                  '("relaxed" "warn" "strict")
+                                  nil t))))
+  (unless (memq mode '(relaxed warn strict))
+    (user-error "Invalid name mode: %s" mode))
+  (customize-set-variable 'abella-name-mode mode)
+  (message "Abella name mode: %s" mode))
+
 ;;;; Phase 3: Bullet-driven indentation
 
 (defconst abella--top-command-regexp

@@ -1055,12 +1055,20 @@ Module AxiomMismatch.
   Import Module E = "Eq5"[u] with eq := eq_u, refl := wrong.
 End AxiomMismatch.
 |} "same statement" ;
-      expect_thmod_error dir "DuplicateImport" {|
-Module DuplicateImport.
+      ignore (native_compile_thmod dir "DuplicateImportMerge" {|
+Module DuplicateImportMerge.
   Kind u type.
   Import Module "Box5"[u].
   Import Module "Box5"[u].
-End DuplicateImport.
+End DuplicateImportMerge.
+|}) ;
+      expect_thmod_error dir "DuplicateImportMismatch" {|
+Module DuplicateImportMismatch.
+  Kind u type.
+  Kind v type.
+  Import Module "Box5"[u].
+  Import Module "Box5"[v].
+End DuplicateImportMismatch.
 |} "already exists in this module" ;
       ignore (native_compile_thmod dir "EarlierInstance" {|
 Module EarlierInstance.
@@ -1397,33 +1405,122 @@ Module ColThm.
   search.
 End ColThm.
 |}) ;
-      (* Top-level Kind collision (identical kind) *)
-      expect_thm_error dir "TopKind" {|
-Kind u type.
-Import Module "ColKind".
-|} "Type constructor u already exists" ;
-      (* Top-level Constant collision (identical type) *)
-      expect_thm_error dir "TopConst" {|
+      (* Top-level identical Kind and Type merge cleanly *)
+      begin match run_thm dir "TopMergeIdentical" {|
 Kind u type.
 Type c u.
+Import Module "ColKind".
+Import Module "ColConst"[u].
+Theorem check : c = c.
+search.
+|} with
+      | `Ok _ -> ()
+      | `Error msg -> Alcotest.fail msg
+      end ;
+      (* Diamond undotted import inside a module merges shared Kind and Type *)
+      ignore (native_compile_thmod dir "DiaA" {|
+Module DiaA.
+  Import Module "ColKind".
+  Type f u -> u.
+End DiaA.
+|}) ;
+      ignore (native_compile_thmod dir "DiaB" {|
+Module DiaB.
+  Import Module "ColKind".
+  Type g u -> u.
+End DiaB.
+|}) ;
+      begin match run_thmod dir "DiaC" {|
+Module DiaC.
+  Import Module "DiaA".
+  Import Module "DiaB".
+  Theorem check : f c = f c /\ g c = g c.
+  search.
+End DiaC.
+|} with
+      | `Ok _ -> ()
+      | `Error msg -> Alcotest.fail msg
+      end ;
+      (* Top-level Kind collision (inconsistent kind) *)
+      expect_thm_error dir "TopKindMismatch" {|
+Kind u type -> type.
+Import Module "ColKind".
+|} "Type constructor u already exists" ;
+      (* Top-level Constant collision (inconsistent type) *)
+      expect_thm_error dir "TopConstMismatch" {|
+Kind u type.
+Kind v type.
+Type c v.
 Import Module "ColConst"[u].
 |} "Constant c already exists" ;
-      (* Top-level Define collision *)
-      expect_thm_error dir "TopDef" {|
+      (* Top-level identical Define merges cleanly *)
+      begin match run_thm dir "TopDefMerge" {|
 Kind u type.
 Define p : u -> prop by
   p X.
 Import Module "ColDef"[u].
+Theorem check : forall (x:u), p x.
+intros. search.
+|} with
+      | `Ok _ -> ()
+      | `Error msg -> Alcotest.fail msg
+      end ;
+      (* Diamond undotted import with shared Define and Theorem merges cleanly *)
+      ignore (native_compile_thmod dir "DiaDefBase" {|
+Module DiaDefBase[El].
+  Type is_el El -> prop.
+  Define is_list : list El -> prop by
+  ; is_list nil
+  ; is_list (A :: L) := is_el A /\ is_list L.
+  Theorem nil_ok : is_list nil.
+  search.
+End DiaDefBase.
+|}) ;
+      ignore (native_compile_thmod dir "DiaDefMid" {|
+Module DiaDefMid[El].
+  Import Module "DiaDefBase"[El].
+  Define nonempty : list El -> prop by
+    nonempty (A :: L) := is_el A /\ is_list L.
+End DiaDefMid.
+|}) ;
+      begin match run_thmod dir "DiaDefTop" {|
+Module DiaDefTop[El].
+  Import Module "DiaDefBase"[El].
+  Import Module "DiaDefMid"[El].
+  Theorem check : forall A L, nonempty (A :: L) -> is_list (A :: L).
+  intros H. case H. search.
+End DiaDefTop.
+|} with
+      | `Ok _ -> ()
+      | `Error msg -> Alcotest.fail msg
+      end ;
+      (* Top-level Define collision (different clauses) *)
+      expect_thm_error dir "TopDefMismatch" {|
+Kind u type.
+Define p : u -> prop by
+  p X := false.
+Import Module "ColDef"[u].
 |} "Predicate p already exists" ;
-      (* Top-level Theorem collision fails instead of overriding *)
-      expect_thm_error dir "TopThm" {|
+      (* Top-level identical Theorem merges cleanly *)
+      begin match run_thm dir "TopThmMerge" {|
 Theorem t : true.
+search.
+Import Module "ColThm".
+Theorem check : true.
+apply t. search.
+|} with
+      | `Ok _ -> ()
+      | `Error msg -> Alcotest.fail msg
+      end ;
+      (* Top-level Theorem collision (different statement) fails *)
+      expect_thm_error dir "TopThmMismatch" {|
+Theorem t : true /\ true.
 search.
 Import Module "ColThm".
 |} "Theorem t already exists" ;
       (* Atomicity: collision on second item leaves first item uninstalled *)
       begin match run_thm dir "AtomicFail" {|
-Theorem t : true.
+Theorem t : true /\ true.
 search.
 Import Module "ColThm".
 |} with
@@ -1432,6 +1529,77 @@ Import Module "ColThm".
           Alcotest.check Alcotest.bool "first item not installed" false
             (Term.Itab.mem "fresh" (fst !Typing.sign))
       end ;
+      (* Theorem/Axiom/Unfinished merge lattice:
+         Unfinished < Finished, Axiomatic < Finished, Unfinished || Axiomatic *)
+      ignore (native_compile_thmod dir "LatAx" {|
+Module LatAx.
+  Axiom lem : true.
+End LatAx.
+|}) ;
+      ignore (native_compile_thmod dir "LatUnfin" {|
+Module LatUnfin.
+  Theorem lem : true.
+  skip.
+End LatUnfin.
+|}) ;
+      ignore (native_compile_thmod dir "LatFin" {|
+Module LatFin.
+  Theorem lem : true.
+  search.
+End LatFin.
+|}) ;
+      let check_merged_tag name source expected_tag =
+        let bytes = native_compile_thmod dir name source in
+        let (_, _, content, _, _) = read_thmod_values bytes in
+        let tag =
+          List.find_some begin function
+            | CTheorem ("lem", _, _, fin) -> Some fin
+            | _ -> None
+          end content
+        in
+        Alcotest.check Alcotest.bool (name ^ " merged tag") true
+          (tag = Some expected_tag)
+      in
+      check_merged_tag "LatAxFin" {|
+Module LatAxFin.
+  Import Module "LatAx".
+  Import Module "LatFin".
+End LatAxFin.
+|} Finished ;
+      Alcotest.check Alcotest.bool "ax upgraded not in axioms" false
+        (List.mem "lem" !(D.Setup.axioms)) ;
+      check_merged_tag "LatFinAx" {|
+Module LatFinAx.
+  Import Module "LatFin".
+  Import Module "LatAx".
+End LatFinAx.
+|} Finished ;
+      check_merged_tag "LatUnfinFin" {|
+Module LatUnfinFin.
+  Import Module "LatUnfin".
+  Import Module "LatFin".
+End LatUnfinFin.
+|} Finished ;
+      Alcotest.check Alcotest.bool "unfin upgraded not in unfinished" false
+        (List.mem "lem" !(D.Setup.unfinished)) ;
+      check_merged_tag "LatFinUnfin" {|
+Module LatFinUnfin.
+  Import Module "LatFin".
+  Import Module "LatUnfin".
+End LatFinUnfin.
+|} Finished ;
+      expect_thmod_error dir "LatUnfinAx" {|
+Module LatUnfinAx.
+  Import Module "LatUnfin".
+  Import Module "LatAx".
+End LatUnfinAx.
+|} "already exists in this module" ;
+      expect_thmod_error dir "LatAxUnfin" {|
+Module LatAxUnfin.
+  Import Module "LatAx".
+  Import Module "LatUnfin".
+End LatAxUnfin.
+|} "already exists in this module" ;
       (* Shadowing an enclosing module item *)
       expect_thmod_error dir "ShadowEnclosing" {|
 Module ShadowEnclosing.

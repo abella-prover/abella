@@ -1606,6 +1606,194 @@ let replay_imported_decls ~record decls =
   in
   List.iter replay decls
 
+let can_merge_kind ktable id knd =
+  let in_scope_ok =
+    match current_scope () with
+    | None -> true
+    | Some sc ->
+        match lookup_item_in sc.Scope.items (relative_to_current_scope id) with
+        | Some it -> it.Item.sort = Item.Kind && it.name = id
+        | None -> false
+  in
+  in_scope_ok &&
+  match Itab.find_opt id ktable with
+  | Some knd' -> knd = knd'
+  | None -> false
+
+let can_merge_const ctable id pty =
+  let in_scope_ok =
+    match current_scope () with
+    | None -> true
+    | Some sc ->
+        match lookup_item_in sc.Scope.items (relative_to_current_scope id) with
+        | Some it ->
+            (it.Item.sort = Item.Type || it.sort = Item.Predicate) &&
+            it.name = id
+        | None -> false
+  in
+  in_scope_ok &&
+  match Itab.find_opt id ctable with
+  | Some centry -> centry.how = `declared && eq_pty pty centry.pty
+  | None -> false
+
+let rec metaterm_eq m1 m2 =
+  match m1, m2 with
+  | True, True | False, False -> true
+  | Eq (a1, b1), Eq (a2, b2) -> Term.eq a1 a2 && Term.eq b1 b2
+  | Obj (o1, r1), Obj (o2, r2) -> r1 = r2 && obj_eq o1 o2
+  | Arrow (a1, b1), Arrow (a2, b2)
+  | Or (a1, b1), Or (a2, b2)
+  | And (a1, b1), And (a2, b2) ->
+      metaterm_eq a1 a2 && metaterm_eq b1 b2
+  | Pred (p1, r1), Pred (p2, r2) -> r1 = r2 && Term.eq p1 p2
+  | Binding (b1, bs1, body1), Binding (b2, bs2, body2) ->
+      b1 = b2 &&
+      List.length bs1 = List.length bs2 &&
+      List.for_all2
+        (fun (id1, ty1) (id2, ty2) -> id1 = id2 && eq_ty ty1 ty2)
+        bs1 bs2 &&
+      metaterm_eq body1 body2
+  | _ -> false
+
+let can_merge_define flavor typarams idtys clauses =
+  match idtys with
+  | [] -> false
+  | (first_id, _) :: _ ->
+      let in_scope_ok =
+        match current_scope () with
+        | None -> true
+        | Some sc ->
+            List.for_all begin fun (id, _) ->
+              match
+                lookup_item_in sc.Scope.items (relative_to_current_scope id)
+              with
+              | Some it -> it.Item.sort = Item.Define && it.name = id
+              | None -> false
+            end idtys
+      in
+      in_scope_ok &&
+      match Prover.find_def_opt first_id with
+      | None -> false
+      | Some def ->
+          flavor = def.flavor &&
+          List.length typarams = List.length def.typarams &&
+          List.length clauses = List.length def.clauses &&
+          Itab.cardinal def.mutual = List.length idtys &&
+          List.for_all (fun (id, _) -> Itab.mem id def.mutual) idtys &&
+          List.exists begin fun perm ->
+            let subst =
+              List.map2
+                (fun param value -> (param, tybase (Tygenvar value)))
+                typarams perm
+            in
+            List.for_all begin fun (id, ty) ->
+              eq_ty (apply_sub_ty subst ty) (Itab.find id def.mutual)
+            end idtys &&
+            List.for_all2 begin fun cl1 cl2 ->
+              let head1 = map_on_tys (apply_sub_ty subst) cl1.head in
+              let body1 = map_on_tys (apply_sub_ty subst) cl1.body in
+              metaterm_eq (normalize head1) (normalize cl2.head) &&
+              metaterm_eq (normalize body1) (normalize cl2.body)
+            end clauses def.clauses
+          end (List.permute (List.length def.typarams) def.typarams)
+
+(* Lattice: Unfinished < Finished and Axiomatic < Finished;
+   Unfinished and Axiomatic are incomparable. *)
+let fin_lub a b =
+  match a, b with
+  | Finished, _ | _, Finished -> Some Finished
+  | Unfinished, Unfinished -> Some Unfinished
+  | Axiomatic, Axiomatic -> Some Axiomatic
+  | Unfinished, Axiomatic | Axiomatic, Unfinished -> None
+
+let can_merge_theorem id tys stmt fin =
+  let in_scope_ok =
+    match current_scope () with
+    | None -> true
+    | Some sc ->
+        match lookup_item_in sc.Scope.items (relative_to_current_scope id) with
+        | Some it ->
+            (it.Item.sort = Item.Theorem || it.Item.sort = Item.Axiom) &&
+            it.name = id
+        | None -> false
+  in
+  if not (in_scope_ok && Prover.has_lemma id) then None
+  else
+    let (existing_tys, existing_stmt) = Prover.get_generic_lemma id in
+    let existing_tag = Prover.get_lemma_tag id in
+    match fin_lub existing_tag fin with
+    | None -> None
+    | Some lub ->
+        if statements_match
+             ~key_params:tys ~key_stmt:stmt
+             ~value_params:existing_tys ~value_stmt:existing_stmt
+        then
+          Some (if lub <> existing_tag then Some lub else None)
+        else
+          None
+
+let upgrade_lemma_tag id fin =
+  Prover.set_lemma_tag id fin ;
+  if fin = Finished then begin
+    Setup.axioms := List.filter (fun n -> n <> id) !Setup.axioms ;
+    Setup.unfinished := List.filter (fun n -> n <> id) !Setup.unfinished
+  end ;
+  match !env.stack with
+  | [] ->
+      Thm.comp_content :=
+        List.map begin function
+          | CTheorem (n, tys, stmt, _) when n = id ->
+              CTheorem (n, tys, stmt, fin)
+          | decl -> decl
+        end !Thm.comp_content
+  | sc :: rest ->
+      let sort = if fin = Axiomatic then Item.Axiom else Item.Theorem in
+      let items =
+        List.map (fun it ->
+            if it.Item.name = id then Item.{ it with sort } else it)
+          sc.Scope.items
+      in
+      let content =
+        List.map begin function
+          | CTheorem (n, tys, stmt, _) when n = id ->
+              CTheorem (n, tys, stmt, fin)
+          | decl -> decl
+        end sc.Scope.content
+      in
+      let sc = Scope.{ sc with items ; content } in
+      env := { !env with stack = sc :: rest }
+
+let merge_undotted_decls decls =
+  let (ktable, ctable) = !sign in
+  let upgrades = ref [] in
+  let decls =
+    List.filter_map begin function
+      | CKind (ids, knd) ->
+          let ids =
+            List.filter (fun id -> not (can_merge_kind ktable id knd)) ids
+          in
+          if ids = [] then None else Some (CKind (ids, knd))
+      | CType (ids, typarams, ty) ->
+          let pty = { vars = typarams ; ty } in
+          let ids =
+            List.filter (fun id -> not (can_merge_const ctable id pty)) ids
+          in
+          if ids = [] then None else Some (CType (ids, typarams, ty))
+      | CDefine (flavor, typarams, idtys, clauses) as decl ->
+          if can_merge_define flavor typarams idtys clauses then None
+          else Some decl
+      | CTheorem (id, tys, stmt, fin) as decl ->
+          begin match can_merge_theorem id tys stmt fin with
+          | None -> Some decl
+          | Some upgrade ->
+              Option.iter (fun lub -> upgrades := (id, lub) :: !upgrades) upgrade ;
+              None
+          end
+      | decl -> Some decl
+    end decls
+  in
+  (decls, List.rev !upgrades)
+
 let check_import_collisions decls =
   let (ktable, ctable) = !sign in
   let check_decl decl =
@@ -1855,7 +2043,11 @@ let import_module
           failwith "Unexpected declaration in a reasoning module"
     end materialized
   in
+  let final, tag_upgrades =
+    if mi.alias = None then merge_undotted_decls final else (final, [])
+  in
   check_import_collisions final ;
+  List.iter (fun (id, fin) -> upgrade_lemma_tag id fin) tag_upgrades ;
   replay_imported_decls ~record final ;
   begin match mi.alias with
   | Some alias ->

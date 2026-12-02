@@ -94,6 +94,7 @@ let add_clauses new_clauses =
   clauses := !clauses @ new_clauses
 
 let defs_table : defs_table = State.table ()
+let find_def_opt name = H.find_opt defs_table name
 
 let add_defs
     ?(strat_errors = !stratification_warnings_are_errors)
@@ -250,6 +251,8 @@ let get_lemma_tag name =
   try H.find lemma_tags name with
   | Not_found ->
       failwithf "Could not find theorem named %S" name
+let set_lemma_tag name fin =
+  H.replace lemma_tags name fin
 let remove_globals names =
   List.iter begin fun name ->
     H.remove lemmas name ;

@@ -36,11 +36,11 @@ an Abella developer.
 More Information
 ================
 
-Use the following walkthrough for an introduction to using Abella:
+Abella is fully documented at:
 
-  https://abella-prover.org/walkthrough.html
+  https://docs.abella-prover.org/
 
-More information on Abella is available at
+Additional information on Abella is available at:
 
   https://abella-prover.org/
 

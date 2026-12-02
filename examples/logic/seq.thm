@@ -61,7 +61,7 @@ Define seq : nat -> atmlist -> o -> prop by
 
 Theorem seq_subset : forall L1 L2 G N,
   seq N L1 G -> (forall X, mem X L1 -> mem X L2) -> seq N L2 G.
-IH : induction on 1. intros !L1 !L2 !G !N Hseq HmemSub. case Hseq.
+IH : induction on 1. intros Hseq HmemSub. case Hseq.
 - search.
 - HmemA => apply HmemSub to HmemA. search.
 - HseqA => apply IH to HseqA HmemSub. search.
@@ -80,7 +80,7 @@ IH : induction on 1. intros !L1 !L2 !G !N Hseq HmemSub. case Hseq.
 
 Theorem seq_lt : forall L G N M,
   lt M N -> seq M L G -> seq N L G.
-IH : induction on 1. intros !L !G !N !M Hlt Hseq. case Hlt.
+IH : induction on 1. intros Hlt Hseq. case Hlt.
 - case Hseq.
 - HltSub => case Hseq.
   + search.
@@ -96,7 +96,7 @@ IH : induction on 1. intros !L !G !N !M Hlt Hseq. case Hlt.
 
 Theorem nat_lt : forall A B,
   nat A -> nat B -> lt A B \/ A = B \/ lt B A.
-IH : induction on 1. intros !A !B HnatA HnatB. case HnatA.
+IH : induction on 1. intros HnatA HnatB. case HnatA.
 - case HnatB.
   + search.
   + search.
@@ -112,7 +112,7 @@ Theorem seq_cut : forall K L G N M,
   nat N -> seq N (cons K L) G -> nat M -> seq M L (atom K) ->
     exists P, nat P /\ seq P L G.
 IH : induction on 1.
-intros !K !L !G !N !M Hnat HseqN HnatM HseqM. case Hnat.
+intros Hnat HseqN HnatM HseqM. case Hnat.
 - case HseqN.
 - HnatPred => case HseqN.
   + search.
@@ -151,7 +151,7 @@ intros !K !L !G !N !M Hnat HseqN HnatM HseqM. case Hnat.
 
 Theorem mem_inst : forall L A T, nabla (x:tm),
   mem (A x) (L x) -> mem (A T) (L T).
-IH : induction on 1. intros !L !A !T !n1 Hmem. case Hmem.
+IH : induction on 1. intros Hmem. case Hmem.
 - search.
 - HmemSub => apply IH to HmemSub with T = T. search.
 
@@ -165,7 +165,7 @@ intros Hprog. case Hprog.
 
 Theorem seq_inst : forall N L G T, nabla (x:tm),
   seq N (L x) (G x) -> seq N (L T) (G T).
-IH : induction on 1. intros !N !L !G !T !n1 Hseq. case Hseq.
+IH : induction on 1. intros Hseq. case Hseq.
 - search.
 - HmemA => apply mem_inst to HmemA with T = T. search.
 - HseqA => apply IH to HseqA with T = T. search.
@@ -181,7 +181,7 @@ IH : induction on 1. intros !N !L !G !T !n1 Hseq. case Hseq.
 
 Theorem lt_s : forall A B,
   lt A B -> lt A (s B).
-IH : induction on 1. intros !A !B Hlt. case Hlt.
+IH : induction on 1. intros Hlt. case Hlt.
 - search.
 - HltSub => apply IH to HltSub. search.
 
@@ -190,7 +190,7 @@ Theorem sr : forall E V A M N N',
   nat M -> seq M nl (atom (of E A)) ->
   exists P, nat P /\ seq P nl (atom (of V A)).
 IH : induction on 1.
-intros !E !V !A !M !N !N' Hnat Hlt HseqEv HnatM HseqOf. case Hnat.
+intros Hnat Hlt HseqEv HnatM HseqOf. case Hnat.
 - case Hlt.
 - HnatPred => case HseqEv.
   + HmemEv => case HmemEv.

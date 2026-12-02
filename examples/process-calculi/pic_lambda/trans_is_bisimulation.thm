@@ -13,7 +13,7 @@ Theorem lemma_red_tensor_simulates_red_db : forall U V W P Q R2,
      /\ str_eq (nu (y\R1 y z)) (R2 z).
 
 IHredDb : induction on 1.
-intros !U !V !W !P !Q !R2 HredDb HtransU HtransV HtransW.
+intros HredDb HtransU HtransV HtransW.
 case HredDb.
 - HtransUbody : case HtransU. HtransWbody HtransVq : case HtransW.
   apply trans_fonc to *HtransVq *HtransV.
@@ -32,7 +32,7 @@ Theorem red_tensor_simulates_evc_red_db: forall U V P Q2,
    -> exists Q1, nabla a, red_tensor (P a) (Q1 a) /\ str_eq (Q2 a) (Q1 a).
 
 IHredEvc : induction on 1.
-intros !U !V !P !Q2 HredEvc HtransU HtransV.
+intros HredEvc HtransU HtransV.
 case HredEvc.
 - HredDb => HredDbKer : case HredDb.
   HtransFun HtransArg : case HtransU.
@@ -60,7 +60,7 @@ Theorem lemma_red_exp_simulates_red_ls : forall U W V P R Q2, nabla y,
       /\ str_eq (Q1 y a)(par (Q2 y a) (in y R)).
 
 IHredLs : induction on 1.
-intros !U !W !V !P !R !Q2 HredLs HtransW HtransU HtransV.
+intros HredLs HtransW HtransU HtransV.
 case HredLs.
 - case HtransU. apply trans_fonc to *HtransW *HtransV. search.
 - HredLsSub => HtransUfun HtransUarg : case HtransU.
@@ -116,7 +116,7 @@ Theorem red_exp_simulates_red_ls : forall U V P Q2,
    -> exists Q1, nabla a, red_exp (P a) (Q1 a) /\ str_eq (Q1 a) (Q2 a).
 
 IHredEvc : induction on 1.
-intros !U !V !P !Q2 HredEvc HtransU HtransV.
+intros HredEvc HtransU HtransV.
 case HredEvc.
 - HredLs => HredLsKer : case HredLs.
   HtransUfun HtransUarg : case HtransU.
@@ -142,7 +142,7 @@ Theorem lemma_red_db_simulates_red_tensor : forall U V P Q R Q1, nabla a b c,
       /\ trans W Q2 /\ str_eq (nu (z2\ nu (Q1 z2 a))) (Q2 a).
 
 IHredDb : induction on 1.
-intros !U !V !P !Q !R !Q1 HtransU HtransV HredComm HstrEqComm.
+intros HtransU HtransV HredComm HstrEqComm.
 case HtransU.
 - case HredComm.
 - HredNu : case HredComm.
@@ -218,7 +218,7 @@ Theorem red_db_simulates_red_tensor : forall U P Q1, nabla a, trans U P
       /\ str_eq (Q1 a) (Q2 a).
 
 IHtrans : induction on 1.
-intros !U !P !Q1 Htrans HredTensor.
+intros Htrans HredTensor.
 case Htrans.
 - case HredTensor.
 - HtransFun HtransV => HredNu : case HredTensor.
@@ -255,7 +255,7 @@ Theorem lemma_red_ls_simulates_red_exp : forall P Q R1 U V, nabla x y,
       /\ str_eq (R1 y x) (par (R2 y x) (in y Q)).
 
 IHredExp : induction on 1.
-intros !P !Q !R1 !U !V HtransU HtransV HredExp.
+intros HtransU HtransV HredExp.
 case HtransU.
 - case HredExp.
 - case HredExp. search.
@@ -330,7 +330,7 @@ Theorem red_ls_simulates_red_exp : forall U P Q1, nabla a, trans U P
       /\ str_eq (Q1 a) (Q2 a).
 
 IHtrans : induction on 1.
-intros !U !P !Q1 Htrans HredExp.
+intros Htrans HredExp.
 case Htrans.
 - case HredExp.
 - HtransFun HtransV =>

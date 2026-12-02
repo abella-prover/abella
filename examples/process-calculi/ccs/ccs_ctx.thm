@@ -18,7 +18,7 @@ Define bisim_inv : proc -> proc -> prop by
            inv P1 Q1).
 
 Theorem inv_bisim_inv : forall P Q, inv P Q -> bisim_inv P Q.
-IH : induction on 1. intros !P !Q Hinv.
+IH : induction on 1. intros Hinv.
 [HbisBase | HinvLeft HinvRight] : case Hinv.
 - HbisFwd HbisBwd : case HbisBase. unfold.
   + intros HstepP.
@@ -51,7 +51,7 @@ IH : induction on 1. intros !P !Q Hinv.
       apply HinvRBwd to *HstepDnR. search.
 
 Theorem bisim_inv_bisim : forall P Q, bisim_inv P Q -> bisim_up_to refl_t P Q.
-CH : coinduction. intros !P !Q HbisimInv.
+CH : coinduction. intros HbisimInv.
 HbisimInvFwd HbisimInvBwd : case HbisimInv. unfold.
 - intros !_ !Pproc HstepP.
   !Qproc _ Hinv : apply *HbisimInvFwd to *HstepP.
@@ -70,21 +70,21 @@ HbisimInvFwd HbisimInvBwd : case HbisimInv. unfold.
 
 Theorem bisim_par_subst_1 : forall P Q R,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t (par P R) (par Q R).
-intros !_ !_ !R HbisimPQ.
+intros HbisimPQ.
 apply bisim_reflexive_ with P = R.
 backchain bisim_inv_bisim.
 backchain inv_bisim_inv.
 
 Theorem bisim_par_subst_2 : forall P Q R,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t (par R P) (par R Q).
-intros !_ !_ !R HbisimPQ.
+intros HbisimPQ.
 apply bisim_reflexive_ with P = R.
 backchain bisim_inv_bisim.
 backchain inv_bisim_inv.
 
 Theorem bisim_plus_subst_1 : forall P Q R,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t (plus P R) (plus Q R).
-intros !P !Q !R HbisimPQ.
+intros HbisimPQ.
 HbisimFwd HbisimBwd : case HbisimPQ. unfold.
 - intros !_ !Pstep Hstep.
   [HstepP | HstepR] : case Hstep.
@@ -109,7 +109,7 @@ HbisimFwd HbisimBwd : case HbisimPQ. unfold.
 
 Theorem bisim_plus_subst_2 : forall P Q R,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t (plus R P) (plus R Q).
-intros !P !Q !R HbisimPQ.
+intros HbisimPQ.
 HbisimFwd HbisimBwd : case HbisimPQ. unfold.
 - intros !_ !Pstep Hstep.
   [HstepR | HstepP] : case Hstep.
@@ -134,7 +134,7 @@ HbisimFwd HbisimBwd : case HbisimPQ. unfold.
 
 Theorem bisim_act_subst : forall P Q A,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t (act A P) (act A Q).
-intros !P !Q !A HbisimPQ. unfold.
+intros HbisimPQ. unfold.
 - intros !_ !Pproc Hstep. case Hstep.
   witness Q. split.
   + search.
@@ -170,7 +170,7 @@ Define substitutive_rel : (proc -> proc -> prop) -> prop by
 
 Theorem bisim_substitutive : substitutive_rel (bisim_up_to refl_t).
 unfold. IH : induction on 1.
-intros !P1 !P2 !C !Q1 !Q2 Hctx1 Hctx2 Hbisim.
+intros Hctx1 Hctx2 Hbisim.
 case Hctx1.
 - case Hctx2. search.
 - HctxSub =>
@@ -196,7 +196,7 @@ case Hctx1.
 
 Theorem at_det3 : forall C P Q1 Q2,
   at C P Q1 -> at C P Q2 -> Q1 = Q2.
-IH : induction on 1. intros !C !P !Q1 !Q2 Hctx1 Hctx2.
+IH : induction on 1. intros Hctx1 Hctx2.
 case Hctx1.
 - case Hctx2. search.
 - HctxSub =>
@@ -217,7 +217,7 @@ case Hctx1.
 
 Theorem at_det2 : forall C P1 P2 Q,
   at C P1 Q -> at C P2 Q -> P1 = P2.
-IH : induction on 1. intros !C !P1 !P2 !Q Hctx1 Hctx2.
+IH : induction on 1. intros Hctx1 Hctx2.
 case Hctx1.
 - case Hctx2. search.
 - HctxSub =>
@@ -240,7 +240,7 @@ case Hctx1.
 
 Theorem concat_ctx : forall C1 P1 C2 P2 P3,
   at C1 P1 P2 -> at C2 P2 P3 -> exists C3, at C3 P1 P3.
-IH : induction on 2. intros !C1 !P1 !C2 !P2 !P3 Hctx1 Hctx2.
+IH : induction on 2. intros Hctx1 Hctx2.
 case Hctx2.
 - search.
 - HctxSub =>
@@ -264,7 +264,7 @@ Theorem ctx_faithful : forall C P P0 A R,
         (forall Q QBQ, one Q B QBQ ->
           (forall Q0, at C Q Q0 -> exists RR, one Q0 A RR /\ at CC QBQ RR)))
   \/ (forall Q Q0, at C Q Q0 -> one Q0 A R).
-IH : induction on 1. intros !C !P !P0 !A !R Hctx Hstep.
+IH : induction on 1. intros Hctx Hstep.
 case Hctx (keep).
 % empty context
 - left. right. witness hole. witness R. witness A. split.

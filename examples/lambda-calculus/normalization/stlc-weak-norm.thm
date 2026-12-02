@@ -30,13 +30,13 @@ Define reduce : tm -> ty -> prop by
                           (forall N, reduce N A -> reduce (app M N) B).
 
 Theorem reduce_halts : forall A M, reduce M A -> halts M.
-intros !A !M Hreduce.
+intros Hreduce.
 case Hreduce.
 - search.
 - search.
 
 Theorem reduce_of : forall A M, reduce M A -> {of M A}.
-intros !A !M Hreduce.
+intros Hreduce.
 case Hreduce.
 - search.
 - search.
@@ -46,14 +46,14 @@ case Hreduce.
 
 Theorem absurd_step_value : forall V M,
   {step V M} -> {value V} -> false.
-intros !V !M Hstep Hvalue.
+intros Hstep Hvalue.
 case Hvalue.
 case Hstep.
 
 Theorem step_det : forall M N P,
   {step M N} -> {step M P} -> N = P.
 IHstep : induction on 1.
-intros !M !N !P HstepMN HstepMP.
+intros HstepMN HstepMP.
 case HstepMN.
 - HstepM1 => case HstepMP.
   + HstepM1b => apply IHstep to *HstepM1 *HstepM1b.
@@ -72,7 +72,7 @@ case HstepMN.
 
 Theorem step_follows_steps : forall M N V,
   {step M N} -> {steps M V} -> {value V} -> {steps N V}.
-intros !M !N !V Hstep Hsteps Hvalue.
+intros Hstep Hsteps Hvalue.
 case Hsteps.
 - apply absurd_step_value to *Hstep *Hvalue.
 - HstepP HstepsP => apply step_det to *Hstep *HstepP.
@@ -81,7 +81,7 @@ case Hsteps.
 Theorem steps_right : forall M N R,
   {steps M N} -> {step N R} -> {steps M R}.
 IHsteps : induction on 1.
-intros !M !N !R Hsteps Hstep.
+intros Hsteps Hstep.
 case Hsteps.
 - search.
 - HstepM HstepsP => apply IHsteps to *HstepsP *Hstep.
@@ -90,7 +90,7 @@ case Hsteps.
 Theorem steps_app_value : forall M N R,
   {value M} -> {steps N R} -> {steps (app M N) (app M R)}.
 IHsteps : induction on 2.
-intros !M !N !R Hvalue Hsteps.
+intros Hvalue Hsteps.
 case Hsteps.
 - search.
 - HstepN HstepsP => apply IHsteps to Hvalue *HstepsP.
@@ -98,21 +98,21 @@ case Hsteps.
 
 Theorem halt_step_forward : forall M N,
   halts M -> {step M N} -> halts N.
-intros !M !N Hhalts Hstep.
+intros Hhalts Hstep.
 HstepsV HvalueV : case Hhalts.
 apply step_follows_steps to *Hstep *HstepsV HvalueV.
 search.
 
 Theorem halt_step_backward : forall M N,
   halts N -> {step M N} -> halts M.
-intros !M !N Hhalts Hstep.
+intros Hhalts Hstep.
 HstepsV HvalueV : case Hhalts.
 search.
 
 Theorem of_step_forward : forall M N A,
   {of M A} -> {step M N} -> {of N A}.
 IHof : induction on 2.
-intros !M !N !A Hof Hstep.
+intros Hof Hstep.
 case Hstep.
 - HstepM1 => !A2 HofM HofN : case Hof.
   apply IHof to *HofM *HstepM1.
@@ -129,7 +129,7 @@ case Hstep.
 Theorem reduce_step_forward : forall M N A,
   reduce M A -> {step M N} -> reduce N A.
 IHreduce : induction on 1.
-intros !M !N !A Hreduce Hstep.
+intros Hreduce Hstep.
 case Hreduce.
 - Hof Hhalts => apply of_step_forward to *Hof Hstep.
   apply halt_step_forward to *Hhalts *Hstep.
@@ -139,7 +139,7 @@ case Hreduce.
     search.
   + apply halt_step_forward to *Hhalts *Hstep.
     search.
-  + intros !Narg HreduceNarg.
+  + intros HreduceNarg.
     HreduceApp : apply *Hgen to *HreduceNarg.
     apply IHreduce to *HreduceApp _.
     search.
@@ -147,7 +147,7 @@ case Hreduce.
 Theorem reduce_steps_forward : forall M N A,
   reduce M A -> {steps M N} -> reduce N A.
 IHreduce : induction on 2.
-intros !M !N !A Hreduce Hsteps.
+intros Hreduce Hsteps.
 case Hsteps.
 - search.
 - HstepM HstepsP => HreduceP : apply reduce_step_forward to *Hreduce *HstepM.
@@ -157,7 +157,7 @@ case Hsteps.
 Theorem reduce_step_backward : forall M N A,
   reduce N A -> {step M N} -> {of M A} -> reduce M A.
 IHreduce : induction on 1.
-intros !M !N !A Hreduce Hstep Hof.
+intros Hreduce Hstep Hof.
 case Hreduce.
 - HofN HhaltsN => apply halt_step_backward to *HhaltsN *Hstep.
   search.
@@ -165,7 +165,7 @@ case Hreduce.
   + search.
   + apply halt_step_backward to *HhaltsN *Hstep.
     search.
-  + intros !Narg HreduceNarg.
+  + intros HreduceNarg.
     HreduceAppN : apply *Hgen to HreduceNarg.
     apply reduce_of to *HreduceNarg.
     apply IHreduce to *HreduceAppN _ _.
@@ -174,7 +174,7 @@ case Hreduce.
 Theorem reduce_steps_backward : forall M N A,
   reduce N A -> {steps M N} -> {of M A} -> reduce M A.
 IHreduce : induction on 2.
-intros !M !N !A Hreduce Hsteps Hof.
+intros Hreduce Hsteps Hof.
 case Hsteps.
 - search.
 - HstepM HstepsP => HofP : apply of_step_forward to Hof HstepM.
@@ -202,7 +202,7 @@ Theorem ctx_member :
   ctx L -> member E L ->
   exists X A, E = of X A /\ name X.
 IHctx : induction on 1.
-intros !L !E Hctx Hmem.
+intros Hctx Hmem.
 case Hctx.
 - case Hmem.
 - HctxTail => case Hmem.
@@ -224,7 +224,7 @@ case Hmem.
 Theorem prune_of : forall L R A, nabla (x:tm),
   ctx L -> {L |- of (R x) A} -> exists M, R = y\M.
 IHprune : induction on 2.
-intros !L !R !A Hctx Hof.
+intros Hctx Hof.
 case Hof.
 - HofM HofN => apply IHprune to Hctx *HofM.
   apply IHprune to Hctx *HofN.
@@ -239,19 +239,19 @@ case Hof.
 % Closed terms cannot contain any nominal constants
 Theorem prune_closed : forall R, nabla (x:tm),
   closed (R x) -> exists M, R = y\M.
-intros !R Hclosed.
+intros Hclosed.
 Hof : case Hclosed.
 apply prune_of to _ *Hof.
 search.
 
 Theorem reduce_closed : forall M A, reduce M A -> closed M.
-intros !M !A Hreduce.
+intros Hreduce.
 apply reduce_of to *Hreduce.
 search.
 
 Theorem prune_reduce : forall R A, nabla (x:tm),
   reduce (R x) A -> exists M, R = y\M.
-intros !R !A Hreduce.
+intros Hreduce.
 Hclosed : apply reduce_closed to *Hreduce.
 apply prune_closed to *Hclosed.
 search.
@@ -276,7 +276,7 @@ Define subst : olist -> tm -> tm -> prop by
 Theorem closed_subst : forall L M N,
   closed M -> subst L M N -> M = N.
 IHsubst : induction on 2.
-intros !L !M !N Hclosed Hsubst.
+intros Hclosed Hsubst.
 case Hsubst.
 - search.
 - HreduceV HvalueV HsubstV => apply prune_closed to Hclosed.
@@ -286,7 +286,7 @@ case Hsubst.
 Theorem subst_var : forall L M N A,
   ctx L -> member (of M A) L -> subst L M N -> reduce N A.
 IHsubst : induction on 1.
-intros !L !M !N !A Hctx Hmem Hsubst.
+intros Hctx Hmem Hsubst.
 case Hctx.
 - case Hmem.
 - HctxTail => case Hmem.
@@ -303,7 +303,7 @@ Theorem subst_app : forall L M N R,
   ctx L -> subst L (app M N) R ->
     exists MR NR, R = app MR NR /\ subst L M MR /\ subst L N NR.
 IHsubst : induction on 1.
-intros !L !M !N !R Hctx Hsubst.
+intros Hctx Hsubst.
 case Hctx.
 - case Hsubst.
   search.
@@ -317,20 +317,20 @@ Theorem subst_abs : forall L M R A,
         (forall V, reduce V A -> {value V} ->
                      nabla x, subst (of x A :: L) (M x) (MR V)).
 IHsubst : induction on 1.
-intros !L !M !R !A Hctx Hsubst.
+intros Hctx Hsubst.
 case Hctx.
 - case Hsubst.
   exists M.
   split.
   + search.
-  + intros !V HreduceV HvalueV.
+  + intros HreduceV HvalueV.
     search.
 - HctxTail => HreduceV HvalueV HsubstV : case Hsubst.
   !MR HsubstAbs : apply IHsubst to *HctxTail *HsubstV.
   exists MR.
   split.
   + search.
-  + intros !W HreduceW HvalueW.
+  + intros HreduceW HvalueW.
     apply prune_reduce to HreduceW.
     HsubstW : apply *HsubstAbs to *HreduceW *HvalueW.
     case HsubstW.
@@ -339,7 +339,7 @@ case Hctx.
 Theorem subst_preserves_ty : forall L M N A,
   ctx L -> subst L M N -> {L |- of M A} -> {of N A}.
 IHty : induction on 1.
-intros !L !M !N !A Hctx Hsubst Hof.
+intros Hctx Hsubst Hof.
 case Hctx.
 - case Hsubst.
   search.
@@ -353,7 +353,7 @@ case Hctx.
 Theorem weak_norm_ext : forall L M R A,
   ctx L -> {L |- of M A} -> subst L M R -> reduce R A.
 IHext : induction on 2.
-intros !L !M !R !A Hctx Hof Hsubst.
+intros Hctx Hof Hsubst.
 case Hof (keep).
 - HofM HofN => HsubstM HsubstN : apply subst_app to Hctx *Hsubst.
   HreduceM : apply IHext to Hctx *HofM *HsubstM.
@@ -366,7 +366,7 @@ case Hof (keep).
   unfold.
   + search.
   + search.
-  + intros !Narg HreduceNarg.
+  + intros HreduceNarg.
     HhaltsNarg : apply reduce_halts to HreduceNarg.
     !Varg HstepsV HvalueV : case HhaltsNarg.
     HreduceV : apply reduce_steps_forward to HreduceNarg HstepsV.
@@ -385,7 +385,7 @@ case Hof (keep).
   search.
 
 Theorem weak_norm : forall M A, {of M A} -> halts M.
-intros !M !A Hof.
+intros Hof.
 Hreduce : apply weak_norm_ext to _ *Hof _.
 apply reduce_halts to *Hreduce.
 search.

@@ -36,7 +36,7 @@ IH : induction on 2. intros Hctx Hcopy. case Hcopy.
 - Hcopy Hmem => apply ctx_member2 to Hctx Hmem. case Hcopy. search.
 
 Theorem subst : forall R T S, {term T} -> {subst R T S} -> R T = S.
-intros !_ !T Hterm Hsubst.
+intros Hterm Hsubst.
 HsubstBody : case Hsubst.
 HcopyT : apply copy_id to _ Hterm.
 HcopyInst : inst HsubstBody with n1 = T.

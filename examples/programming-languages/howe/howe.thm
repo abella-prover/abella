@@ -77,7 +77,7 @@ IH : induction on 1. intros Hhowe. case Hhowe.
 
 Theorem howe_refl : forall G M T, {ty T} -> ctx G ->
   {G |- of M T} -> howe G M M T.
-IH : induction on 3. intros !G !M !T Hty Hctx Hof.
+IH : induction on 3. intros Hty Hctx Hof.
 apply osim_refl to Hty Hctx Hof with M = M, T = T. case Hof.
 - search.
 - Hof1 => apply IH to Hty Hctx *Hof1. search.
@@ -103,7 +103,7 @@ Theorem howe_weak : forall GG G M N T,
   howe G M N T ->
   ctx GG -> (forall E, member E G -> member E GG) ->
   howe GG M N T.
-IH : induction on 1. intros !GG !G !M !N !T Hhowe Hctx Hsub.
+IH : induction on 1. intros Hhowe Hctx Hsub.
 case Hhowe.
 - Hmem Hosim => apply osim_weak to Hosim Hctx Hsub.
   apply *Hsub to *Hmem. search.
@@ -211,7 +211,7 @@ Theorem howe_substitutive_var : forall T G SS TT D SM N TN, nabla x,
   {TT x |- cp (N x) (TN x)} ->
   osim (D x) x (N x) T ->
   howe (G x) (SM x) (TN x) T.
-IH : induction on 4. intros !T Hty HofsubSS HofsubTT Hhowesub HmemD HmemSS
+IH : induction on 4. intros Hty HofsubSS HofsubTT Hhowesub HmemD HmemSS
   HcpTN Hosim.
 !SM1 HcpTM HofTM : apply subst to HofsubTT _ with M = n1, T = T.
 rename SM1 to TM.
@@ -256,7 +256,7 @@ Theorem howe_substitutive : forall G SS TT D M N T SM TN,
   ofsub G SS D -> ofsub G TT D -> howesub G SS TT D ->
   {SS |- cp M SM} -> {TT |- cp N TN} ->
   howe G SM TN T.
-IH : induction on 2. intros !G !SS !TT !D !M !N !T !SM !TN Hty HhoweD
+IH : induction on 2. intros Hty HhoweD
   HofsubSS HofsubTT Hhowesub HcpSM HcpTN.
 case HhoweD.
   % var

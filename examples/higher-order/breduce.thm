@@ -154,7 +154,7 @@ Theorem bred_ltr :
   { G |- bred M N } ->
   { D |- path M P } -> { D |- path N P }.
 IH : induction on 2.
-intros !G !D !M !N !P Hctx Hbred Hpath. case Hbred (keep).
+intros Hctx Hbred Hpath. case Hbred (keep).
 - HbredAbs => case Hpath.
   + HpathAbs => apply IH to _ *HbredAbs *HpathAbs. search.
   + HseqHyp HmemPath =>
@@ -205,7 +205,7 @@ Theorem bred_rtl :
   { G |- bred M N } ->
   { D |- path N P } -> { D |- path M P }.
 IH : induction on 2.
-intros !G !D !M !N !P Hctx Hbred Hpath. case Hbred (keep).
+intros Hctx Hbred Hpath. case Hbred (keep).
 - HbredAbs => case Hpath.
   + HpathAbs => apply IH to _ *HbredAbs *HpathAbs. search.
   + HseqHyp HmemPath =>
@@ -285,7 +285,7 @@ IH : induction on 2. intros Hctx HmemX HmemY. case HmemX.
 
 Theorem path_exists : forall L K M,
   bfctx L K -> {L |- bfree M} -> exists P, {K |- path M P}.
-IH : induction on 2. intros !L !K !M Hctx Hseq. case Hseq.
+IH : induction on 2. intros Hctx Hseq. case Hseq.
 - HseqAbs => HctxBfCons : assert bfctx (bfree n1 :: L) (path n1 n2 :: K).
   !P HpathAbs : apply IH to *HctxBfCons *HseqAbs. exists (bnd P). search.
 - HseqApp1 HseqApp2 => apply IH to *Hctx *HseqApp1. search.
@@ -302,7 +302,7 @@ Theorem path_app : forall L K M N Y,
   bfctx L K -> {L |- bfree (app M N)} -> {L |- bfree Y} ->
     (forall P, {K |- path (app M N) P} -> {K |- path Y P}) ->
       exists YM YN, Y = app YM YN.
-intros !L !K !M !N !Y Hctx HseqApp HseqY HpathAll. case HseqApp.
+intros Hctx HseqApp HseqY HpathAll. case HseqApp.
 - HseqM HseqN =>
   !P HpathM : apply path_exists to Hctx *HseqM.
   HpathApp : assert {K |- path (app M N) (left P)}.
@@ -320,7 +320,7 @@ Theorem path_abs : forall L K R Y,
   bfctx L K -> {L |- bfree (abs R)} -> {L |- bfree Y} ->
     (forall P, {K |- path (abs R) P} -> {K |- path Y P}) ->
       exists YR, Y = abs YR.
-intros !L !K !R !Y Hctx HseqAbs HseqY HpathAll. case HseqAbs.
+intros Hctx HseqAbs HseqY HpathAll. case HseqAbs.
 - HseqAbsBody => HctxBfCons : assert bfctx (bfree n1 :: L) (path n1 n2 :: K).
   !P HpathBody : apply path_exists to HctxBfCons HseqAbsBody.
   HpathAbsBnd : assert {K |- path (abs R) (bnd P)}.
@@ -342,14 +342,14 @@ Theorem bfree_sames :
   (forall p, {K |- path M p} -> {K |- path N p}) ->
   M = N.
 IH : induction on 2.
-intros !L !K !M !N Hctx HseqBfM HseqBfN HpathAll. case HseqBfM (keep).
+intros Hctx HseqBfM HseqBfN HpathAll. case HseqBfM (keep).
 - !M1 HseqAbs =>
   !YR : apply path_abs to Hctx HseqBfM HseqBfN HpathAll.
   case HseqBfN.
   + HseqYR =>
     HpathForall : assert forall p, {K, path n1 n2 |- path (M1 n1) p} ->
       {K, path n1 n2 |- path (YR n1) p}.
-    * intros !p HpathM1p.
+    * intros HpathM1p.
       HpathAbsBnd : assert {K |- path (abs M1) (bnd p)}.
       HpathAbsYR : apply HpathAll to HpathAbsBnd.
       case HpathAbsYR.
@@ -367,7 +367,7 @@ intros !L !K !M !N Hctx HseqBfM HseqBfN HpathAll. case HseqBfM (keep).
   + HseqYM HseqYN =>
     HpathForallMY : assert forall p, {K |- path M1 p} ->
       {K |- path YM p}.
-    * intros !p HpathM1p.
+    * intros HpathM1p.
       HpathAppLeft : assert {K |- path (app M1 N1) (left p)}.
       HpathYML : apply HpathAll to HpathAppLeft.
       case HpathYML.
@@ -378,7 +378,7 @@ intros !L !K !M !N Hctx HseqBfM HseqBfN HpathAll. case HseqBfM (keep).
     * apply IH to Hctx *HseqApp1 *HseqYM *HpathForallMY.
       HpathForallNY : assert forall p, {K |- path N1 p} ->
         {K |- path YN p}.
-      ** intros !p HpathN1p.
+      ** intros HpathN1p.
         HpathAppRight : assert {K |- path (app M1 N1) (right p)}.
         HpathYNR : apply HpathAll to HpathAppRight.
         case HpathYNR.

@@ -113,7 +113,7 @@ IH : induction on 1. intros Hnstep Hof. case Hnstep.
 Theorem type_subst : forall L E E' T T', nabla x,
   {L, of x T' |- of (E x) T} -> {L |- of E' T'} ->
     {L |- of (E E') T}.
-intros !_ !_ !E' Hseq1 Hseq2.
+intros Hseq1 Hseq2.
 HseqInst : inst Hseq1 with n1 = E'.
 cut HseqInst with Hseq2. search.
 

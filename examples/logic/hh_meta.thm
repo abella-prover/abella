@@ -86,7 +86,7 @@ Theorem $monotone :
     (forall L L' C, (forall E, member E L -> member E L') -> seq L C -> seq L' C)
 /\  (forall L L' F A, (forall E, member E L -> member E L') -> bch L F A -> bch L' F A).
 IHseq IHbch : induction on 2 2. split.
-- intros !L !L' Hsub Hseq.
+- intros Hsub Hseq.
   case Hseq (keep).
   + Hmem Hbch1 =>
     apply IHbch to Hsub Hbch1. apply Hsub to Hmem. search.
@@ -127,12 +127,12 @@ Theorem $weakening :
    (forall L L' B G, remove L' B L -> seq L G -> seq L' G)
 /\ (forall L L' B F A, remove L' B L -> bch L F A -> bch L' F A).
 split.
-- intros !L !L'.
+- intros.
   assert forall E, member E L -> member E L'.
   + intros.
     backchain remove_incl.
   + backchain monotone_seq.
-- intros !L !L'.
+- intros.
   assert forall E, member E L -> member E L'.
   + intros.
     backchain remove_incl.
@@ -143,7 +143,7 @@ Split $weakening as weakening_seq, weakening_bch.
 Theorem member_inst :
    forall F (L:tm -> list fm), nabla (n:tm), member (F n) (L n) -> forall t, member (F t) (L t).
 IH : induction on 1.
-intros !_ !_ !_ !t H1.
+intros H1.
 case H1.
 - search.
 - H3 =>
@@ -156,7 +156,7 @@ Theorem $inst :
    (forall L G, nabla (n:tm), seq (L n) (G n) -> forall t, seq (L t) (G t))
 /\ (forall L F A, nabla (n:tm), bch (L n) (F n) (A n) -> forall t, bch (L t) (F t) (A t)).
 IH IH1 : induction on 1 1. split.
-- intros !_ !_ !_ !t Hseq.
+- intros Hseq.
   case Hseq.
   + Hmem Hbch =>
     HbchI : apply IH1 to Hbch.
@@ -184,7 +184,7 @@ IH IH1 : induction on 1 1. split.
     HseqAllI : apply IH to HseqAll.
     apply HseqAllI with t = t.
     search.
-- intros !_ !_ !_ !_ !t Hbch.
+- intros Hbch.
   case Hbch.
   + search.
   + Hdisj =>
@@ -226,7 +226,7 @@ Theorem $cut :
 IHcut IHcutBch IHcutPrin : induction on 1 1 1.
 IHseq IHbch IHprin : induction on 4 4 3.
 split.
-- intros !L !K !F HisFm HseqK Hrem HseqL.
+- intros HisFm HseqK Hrem HseqL.
   case HseqL (keep).
   + HmemL HbchL =>
     HremDisj : apply remove_charac to Hrem HmemL.

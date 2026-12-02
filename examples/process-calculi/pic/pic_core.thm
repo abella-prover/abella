@@ -143,33 +143,33 @@ Define is_sound : (proc -> proc -> proc -> proc -> prop) -> prop by
     forall P Q, bisim_up_to Tech P Q -> bisim_up_to refl_t P Q.
 
 Theorem bisim_reflexive : forall P, bisim_up_to refl_t P P.
-CH : coinduction. intros !P. unfold.
-- intros !L !Pstep Hone. witness Pstep. split.
+CH : coinduction. intros. unfold.
+- intros !_ !Pstep Hone. witness Pstep. split.
   + search.
   + witness Pstep. witness Pstep. split.
     * search.
     * backchain *CH.
-- intros !X !Pdn HonebDn. witness Pdn. split.
+- intros !_ !Pdn HonebDn. witness Pdn. split.
   + search.
   + witness Pdn. witness Pdn. intros. split.
     * search.
     * backchain *CH.
-- intros !X !Pup HonebUp. witness Pup. split.
+- intros !_ !Pup HonebUp. witness Pup. split.
   + search.
   + witness Pup. witness Pup. intros. split.
     * search.
     * backchain *CH.
-- intros !L !Qstep HoneQ. witness Qstep. split.
+- intros !_ !Qstep HoneQ. witness Qstep. split.
   + search.
   + witness Qstep. witness Qstep. intros. split.
     * search.
     * backchain *CH.
-- intros !X !Qdn HonebDnQ. witness Qdn. split.
+- intros !_ !Qdn HonebDnQ. witness Qdn. split.
   + search.
   + witness Qdn. witness Qdn. intros. split.
     * search.
     * backchain *CH.
-- intros !X !Qup HonebUpQ. witness Qup. split.
+- intros !_ !Qup HonebUpQ. witness Qup. split.
   + search.
   + witness Qup. witness Qup. intros. split.
     * search.
@@ -193,7 +193,7 @@ Theorem bisim_symmetric : forall P Q,
   bisim_up_to refl_t Q P.
 CH : coinduction. intros Hbisim. Bis1* : case Hbisim. unfold.
 - clear Bis1 Bis2 Bis3 Bis5 Bis6.
-  intros !L !PstepQ HstepQ.
+  intros !_ !PstepQ HstepQ.
   !PstepP _ Hrefl : apply *Bis4 to *HstepQ.
   witness PstepP. split.
   + search.
@@ -201,7 +201,7 @@ CH : coinduction. intros Hbisim. Bis1* : case Hbisim. unfold.
     * search.
     * backchain *CH.
 - clear Bis1 Bis2 Bis3 Bis4 Bis6.
-  intros !X !PdnQ HstepQ.
+  intros !_ !PdnQ HstepQ.
   !PdnP _ Hforall : apply *Bis5 to *HstepQ.
   witness PdnP. split.
   + search.
@@ -213,7 +213,7 @@ CH : coinduction. intros Hbisim. Bis1* : case Hbisim. unfold.
       Hmid : apply bisim_eq_1R to *HbisimN *HeqP.
       apply bisim_eq_2R to *Hmid *HeqQ. search.
 - clear Bis1 Bis2 Bis3 Bis4 Bis5.
-  intros !X !PupQ HstepQ.
+  intros !_ !PupQ HstepQ.
   !PupP _ Hrefl : apply *Bis6 to *HstepQ.
   witness PupP. split.
   + search.
@@ -222,7 +222,7 @@ CH : coinduction. intros Hbisim. Bis1* : case Hbisim. unfold.
     * search.
     * backchain *CH.
 - clear Bis2 Bis3 Bis4 Bis5 Bis6.
-  intros !L !QstepP HstepP.
+  intros !_ !QstepP HstepP.
   !QstepQ _ Hrefl : apply *Bis1 to *HstepP.
   witness QstepQ. split.
   + search.
@@ -230,7 +230,7 @@ CH : coinduction. intros Hbisim. Bis1* : case Hbisim. unfold.
     * search.
     * backchain *CH.
 - clear Bis1 Bis3 Bis4 Bis5 Bis6.
-  intros !X !QdnP HstepP.
+  intros !_ !QdnP HstepP.
   !QdnQ _ Hforall : apply *Bis2 to *HstepP.
   witness QdnQ. split.
   + search.
@@ -242,7 +242,7 @@ CH : coinduction. intros Hbisim. Bis1* : case Hbisim. unfold.
       Hmid : apply bisim_eq_1R to *HbisimN *HeqP.
       apply bisim_eq_2R to *Hmid *HeqQ. search.
 - clear Bis1 Bis2 Bis4 Bis5 Bis6.
-  intros !X !QupP HstepP.
+  intros !_ !QupP HstepP.
   !QupQ _ Hrefl : apply *Bis3 to *HstepP.
   witness QupQ. split.
   + search.
@@ -255,7 +255,7 @@ Theorem bisim_transitive : forall P Q R,
   bisim_up_to refl_t P Q -> bisim_up_to refl_t Q R -> bisim_up_to refl_t P R.
 CH : coinduction. intros HbisimPQ HbisimQR.
 Left1* : case HbisimPQ. Right1* : case HbisimQR. unfold.
-- intros !L !Pstep HstepP.
+- intros !_ !Pstep HstepP.
   !Qmid !PmidL !QmidL HoneQ HreflL : apply *Left1 to *HstepP.
   !QstepR !PmidR !QmidR _ HreflR : apply *Right1 to *HoneQ.
   witness QstepR. split.
@@ -264,7 +264,7 @@ Left1* : case HbisimPQ. Right1* : case HbisimQR. unfold.
     * search.
     * case HreflL. case HreflR. backchain *CH.
 
-- intros !X !Pdn HstepP.
+- intros !_ !Pdn HstepP.
   !QmidDn !PmidL !QmidL HoneQ HforallL : apply *Left2 to *HstepP.
   !QdnR !PmidR !QmidR HoneR HforallR : apply *Right2 to *HoneQ.
   witness QdnR. split.
@@ -281,7 +281,7 @@ Left1* : case HbisimPQ. Right1* : case HbisimQR. unfold.
       apply bisim_eq_2R to *HbisimR *HeqQright.
       backchain *CH.
 
-- intros !X !Pup HstepP.
+- intros !_ !Pup HstepP.
   !QmidUp !PmidL !QmidL HoneQ HreflL : apply *Left3 to *HstepP.
   !QupR !PmidR !QmidR _ HreflR : apply *Right3 to *HoneQ.
   witness QupR. split.
@@ -290,7 +290,7 @@ Left1* : case HbisimPQ. Right1* : case HbisimQR. unfold.
     * search.
     * case HreflL. case HreflR. backchain *CH.
 
-- intros !L !Qstep HstepR.
+- intros !_ !Qstep HstepR.
   !PmidQ !PmidL !QmidL HoneQ HreflL : apply *Right4 to *HstepR.
   !PstepP !PmidR !QmidR _ HreflR : apply *Left4 to *HoneQ.
   witness PstepP. split.
@@ -299,7 +299,7 @@ Left1* : case HbisimPQ. Right1* : case HbisimQR. unfold.
     * search.
     * case HreflL. case HreflR. backchain *CH.
 
-- intros !X !Qdn HstepR.
+- intros !_ !Qdn HstepR.
   !PmidQdn !PmidL !QmidL HoneQ HforallL : apply *Right5 to *HstepR.
   !PdnP !PmidR !QmidR HoneP HforallR : apply *Left5 to *HoneQ.
   witness PdnP. split.
@@ -316,7 +316,7 @@ Left1* : case HbisimPQ. Right1* : case HbisimQR. unfold.
       apply bisim_eq_2R to *HbisimStepC *HeqQright.
       backchain *CH.
 
-- intros !X !Qup HstepR.
+- intros !_ !Qup HstepR.
   !PmidQup !PmidL !QmidL HoneQ HreflL : apply *Right6 to *HstepR.
   !PupP !PmidR !QmidR _ HreflR : apply *Left6 to *HoneQ.
   witness PupP. split.

@@ -51,7 +51,7 @@ Theorem abs_ins_arr : forall L R N U T S,
   ctx L -> {L |- of (abs R) S} -> {L |- ins* S (arr U T)} ->
   {L |- of N U} -> {L |- of (R N) T}.
 IH : induction on 2.
-intros !L !R !N !U !T !S Hctx HseqAbs HseqIns HofN.
+intros Hctx HseqAbs HseqIns HofN.
 case HseqAbs.
 - !T1 !U1 HseqBody => case HseqIns.
   + HseqBodyInst : inst *HseqBody with n1 = N.
@@ -89,7 +89,7 @@ Theorem abs_arr : forall L R N U T,
   ctx L -> {L |- of (abs R) (arr U T)} -> {L |- of N U} ->
   {L |- of (R N) T}.
 IH : induction on 2.
-intros !L !R !N !U !T Hctx HseqAbs HofN.
+intros Hctx HseqAbs HofN.
 case HseqAbs.
 - HseqBody => HseqBodyInst : inst *HseqBody with n1 = N.
   cut *HseqBodyInst with *HofN.
@@ -112,7 +112,7 @@ case HseqAbs.
 Theorem step_preserves_of : forall L M N T,
   ctx L -> {L |- of M T} -> {step M N} -> {L |- of N T}.
 IH : induction on 2.
-intros !L !M !N !T Hctx Hof Hstep.
+intros Hctx Hof Hstep.
 case Hof.
 - !U !M1 !N1 HofM HofN => case Hstep.
   + HstepM => apply IH to _ *HofM *HstepM. search.

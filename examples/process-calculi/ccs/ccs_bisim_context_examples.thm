@@ -6,7 +6,7 @@ Import "ccs_bisim_examples_helper".
 
 Theorem bisim_context_reflexive_ : forall P,
   bisim_up_to bisim_context_t P P.
-CH : coinduction. intros !P. unfold.
+CH : coinduction. intros. unfold.
 - intros !_ !Pnext.
   witness Pnext. split.
   + search.
@@ -31,9 +31,9 @@ CH : coinduction. intros !P. unfold.
 Theorem bisim_repl_absorb : forall P,
   bisim_up_to refl_t (par (repl P) P) (repl P).
 Sound : apply bisim_context_sound. Sound : case Sound.
-intros !P. backchain Sound. clear Sound.
+intros. backchain Sound. clear Sound.
 CH : coinduction. intros. unfold.
-- intros !_ !_ Hone.
+- intros Hone.
   case Hone.
   + HoneRepl =>
     case HoneRepl.
@@ -110,7 +110,7 @@ CH : coinduction. intros. unfold.
           ** backchain bisim_reflexive_.
         ++ search.
       -- backchain bisim_context_reflexive_.
-- intros !_ !_ Hone.
+- intros Hone.
   case Hone.
   + !Qnext =>
     witness (par (par (repl P) Qnext) P). split.
@@ -146,9 +146,9 @@ Theorem ex_bang_plus_ctx : forall P,
   bisim (repl (plus (act (dn a) P) (act (dn b) P)))
         (par (repl (act (dn a) P)) (repl (act (dn b) P))).
 Sound : apply bisim_context_sound. Sound : case Sound.
-intros !P. unfold. backchain Sound. clear Sound.
+intros. unfold. backchain Sound. clear Sound.
 CH : coinduction. intros. unfold.
-- intros !_ !_ Hone.
+- intros Hone.
   case Hone.
   + !Qstep HonePlus =>
     case HonePlus.
@@ -213,7 +213,7 @@ CH : coinduction. intros. unfold.
       case HoneActA.
     * HoneActB =>
       case HoneActB.
-- intros !_ !_ Hone.
+- intros Hone.
   case Hone.
   + HoneReplA =>
     case HoneReplA.
@@ -291,10 +291,10 @@ CH : coinduction. intros. unfold.
 Theorem ex_bang_bang_ctx : forall P,
   bisim (repl (repl (act (dn a) P)))
         (repl (act (dn a) P)).
-Sound : apply bisim_context_sound. Sound : case Sound. intros !P.
+Sound : apply bisim_context_sound. Sound : case Sound. intros.
 unfold. backchain Sound. clear Sound.
 CH : coinduction. intros. unfold.
-- intros !_ !_ Hone.
+- intros Hone.
   case Hone.
   + HoneRepl =>
     case HoneRepl.
@@ -327,7 +327,7 @@ CH : coinduction. intros. unfold.
     HoneActUp : case HoneReplUp.
     case HoneActUp.
 
-- intros !_ !_ Hone.
+- intros Hone.
   case Hone.
   + !Qstep HoneAct =>
     case HoneAct.

@@ -27,9 +27,9 @@ intros. unfold.
 - backchain bisim_reflexive.
 
 Theorem bisim_sound_fst : is_sound_fst bisim_t.
-unfold. CH : coinduction. intros !P !Q Hexists.
+unfold. CH : coinduction. intros Hexists.
 !R !S Hleft Hmid Hright : case Hexists. unfold.
-- intros !L !PstepRes Pstep.
+- intros !_ !PstepRes Pstep.
   Left1* : case Hleft. Rstep* : apply *Left1 to *Pstep.
   clear Left2 Left3 Left4 Left5 Left6.
   Middle1* : case Hmid. Sstep* : apply *Middle1 to *Rstep.
@@ -48,7 +48,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
       Link1* : apply bisim_transitive to *Link2 *Qstep2.
       backchain *CH.
 
-- intros !X !PdnRes Pstep.
+- intros !_ !PdnRes Pstep.
   Left1* : case Hleft. Rstep* : apply *Left2 to *Pstep.
   clear Left1 Left3 Left4 Left5 Left6.
   Middle1* : case Hmid. Sstep* : apply *Middle2 to *Rstep.
@@ -73,7 +73,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
       After* : apply bisim_transitive to *Link *After.
       backchain *CH.
 
-- intros !X !PupRes Pstep.
+- intros !_ !PupRes Pstep.
   Left1* : case Hleft. Rstep* : apply *Left3 to *Pstep.
   clear Left1 Left2 Left4 Left5 Left6.
   Middle1* : case Hmid. Sstep* : apply *Middle3 to *Rstep.
@@ -92,7 +92,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
       After* : apply bisim_transitive to *After *Qstep2.
       backchain *CH.
 
-- intros !L !QstepRes Qstep.
+- intros !_ !QstepRes Qstep.
   Right1* : case Hright. Sstep* : apply *Right4 to *Qstep.
   clear Right1 Right2 Right3 Right5 Right6.
   Middle1* : case Hmid. Rstep* : apply *Middle4 to *Sstep.
@@ -111,7 +111,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
       After* : apply bisim_transitive to *Link *Sstep2.
       backchain *CH.
 
-- intros !X !QdnRes Qstep.
+- intros !_ !QdnRes Qstep.
   Right1* : case Hright. Sstep* : apply *Right5 to *Qstep.
   clear Right1 Right2 Right3 Right4 Right6.
   Middle1* : case Hmid. Rstep* : apply *Middle5 to *Sstep.
@@ -136,7 +136,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
       After* : apply bisim_transitive to *Bis2 *After.
       backchain *CH.
 
-- intros !X !QupRes Qstep.
+- intros !_ !QupRes Qstep.
   Right1* : case Hright. Sstep* : apply *Right6 to *Qstep.
   clear Right1 Right2 Right3 Right4 Right5.
   Middle1* : case Hmid. Rstep* : apply *Middle6 to *Sstep.
@@ -156,7 +156,7 @@ unfold. CH : coinduction. intros !P !Q Hexists.
       backchain *CH.
 
 Theorem bisim_sound_snd : is_sound_snd bisim_t.
-unfold. intros !P !Q _. witness P. witness Q. split.
+unfold. intros _. witness P. witness Q. split.
 - backchain bisim_reflexive.
 - search.
 - backchain bisim_reflexive.

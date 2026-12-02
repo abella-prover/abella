@@ -10,12 +10,12 @@ Define bisim_context_t : proc -> proc -> proc -> proc -> prop by
     exists P2 Q2, bisim_t P1 P2 Q1 Q2 /\ context_t P2 P3 Q2 Q3.
 
 Theorem bisim_context_t_reflexive : forall P, bisim_context_t P P P P.
-intros !P. unfold. witness P. witness P. split.
+intros. unfold. witness P. witness P. split.
 - backchain bisim_t_reflexive.
 - search.
 
 Theorem bisim_context_reflexive : forall P, bisim_up_to bisim_context_t P P.
-CH : coinduction. intros !P. unfold.
+CH : coinduction. intros. unfold.
 - intros !_ !Pnext.
   witness Pnext. split.
   + search.
@@ -40,7 +40,7 @@ CH : coinduction. intros !P. unfold.
 Theorem bisim_context_t_contexts : forall C P1 P2 Q1 Q2,
   at C P2 P1 -> at C Q2 Q1 ->
   bisim_context_t P1 P2 Q1 Q2.
-intros !C !P1 !P2 !Q1 !Q2. unfold. witness P1. witness Q1. split.
+intros. unfold. witness P1. witness Q1. split.
 - unfold.
   + backchain bisim_reflexive_.
   + backchain bisim_reflexive_.
@@ -52,11 +52,11 @@ Theorem bisim_substitutive_ : forall C P1 Q1 P2 Q2,
   bisim_up_to refl_t Q1 Q2.
 Hsub : apply bisim_substitutive.
 HsubSpec : case Hsub.
-intros !C !P1 !Q1 !P2 !Q2.
+intros.
 backchain HsubSpec.
 
 Theorem ctx_mirror : forall C P1 P2 Q1, at C P1 P2 -> exists Q2, at C Q1 Q2.
-IH : induction on 1. intros !_ !_ !_ !Q1 HatCtx. case HatCtx.
+IH : induction on 1. intros HatCtx. case HatCtx.
 - search.
 - HatCtxSub => apply IH to *HatCtxSub with Q1 = Q1. search.
 - HatCtxSub => apply IH to *HatCtxSub with Q1 = Q1. search.
@@ -67,7 +67,7 @@ IH : induction on 1. intros !_ !_ !_ !Q1 HatCtx. case HatCtx.
 Theorem bisim_context_substitutive :
   substitutive_rel (bisim_up_to bisim_context_t).
 unfold. CH : coinduction.
-intros !P1 !P2 !C !Q1 !Q2 HatCtxP1 HatCtxP2 HbisimCtx.
+intros HatCtxP1 HatCtxP2 HbisimCtx.
 unfold.
 % from P
 - intros !_ !Pstep Hone.
@@ -143,11 +143,11 @@ unfold.
       -- backchain *CH. backchain bisim_context_reflexive.
 
 Theorem bisim_context_sound_fst : is_sound_fst bisim_context_t.
-unfold. CH : coinduction. intros !P !Q Hbis.
+unfold. CH : coinduction. intros Hbis.
 HbisimPR HbisimCtx HbisimSQ : case Hbis.
 unfold.
   % from P
-- intros !_ !_ Hone.
+- intros Hone.
   HbisimPFwd HbisimPBwd : case HbisimPR.
   clear HbisimPBwd.
   !_ !Pnext HoneR Hrefl HbisimMid : apply HbisimPFwd to *Hone.
@@ -178,7 +178,7 @@ unfold.
             backchain bisim_transitive_.
           ** clear HbisimMid. backchain *CH.
   % from Q
-- intros !_ !_ Hone.
+- intros Hone.
   HbisimSFwd HbisimSBwd : case HbisimSQ.
   !_ !_ !Qnext HoneS Hrefl : apply HbisimSBwd to *Hone.
   HbisimRFwd HbisimRBwd : case HbisimCtx.
@@ -205,14 +205,14 @@ unfold.
           ** clear HbisimFin. backchain *CH.
 
 Theorem bisim_context_sound_snd : is_sound_snd bisim_context_t.
-unfold. intros !P !Q HbisimCtx.
+unfold. intros HbisimCtx.
 witness P. witness Q. split.
 - backchain bisim_reflexive_.
 - search.
 - backchain bisim_reflexive_.
 
 Theorem bisim_context_sound : is_sound bisim_context_t.
-unfold. intros !P !Q HbisimCtx.
+unfold. intros HbisimCtx.
 Snd : apply bisim_context_sound_snd. Snd : case Snd.
 Fst : apply bisim_context_sound_fst. Fst : case Fst.
 apply Snd to *HbisimCtx. backchain Fst.

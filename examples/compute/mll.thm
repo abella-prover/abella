@@ -88,5 +88,5 @@ IH : induction on 1. intros Hlist Hperm1 Hperm2. case Hlist.
   apply IH to *HlistSub *HpermSub1 *HpermSub2. search.
 
 Theorem perm_trans : forall J K L, perm J K -> perm K L -> perm J L.
-intros !J !K !L Hperm1 Hperm2. apply $perm to Hperm1.
+intros Hperm1 Hperm2. apply $perm to Hperm1.
 backchain perm_trans_lem with K = K.

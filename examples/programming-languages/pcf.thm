@@ -6,7 +6,7 @@ Specification "pcf".
 
 Theorem subject_reduction : forall E V T,
   {eval E V} -> {of E T} -> {of V T}.
-IH : induction on 1. intros !E !V !T Heval Hof.
+IH : induction on 1. intros Heval Hof.
 case Heval.
 - search.
 - search.

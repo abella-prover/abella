@@ -12,7 +12,7 @@ Define ctxs : olist -> olist -> olist -> prop by
 Theorem ctxs_member1 : forall L J K E,
   ctxs L J K -> member E L ->
     exists F, E = nd F /\ member (hyp F) J /\ member (hil F) K.
-IH : induction on 2. intros !L !J !K !E Hctxs Hmem. case Hmem.
+IH : induction on 2. intros Hctxs Hmem. case Hmem.
 - case Hctxs. search.
 - HmemSub =>
   HctxsSub : case Hctxs.
@@ -21,7 +21,7 @@ IH : induction on 2. intros !L !J !K !E Hctxs Hmem. case Hmem.
 Theorem ctxs_member2 : forall L J K E,
   ctxs L J K -> member E J ->
     exists F, E = hyp F /\ member (nd F) L /\ member (hil F) K.
-IH : induction on 2. intros !L !J !K !E Hctxs Hmem. case Hmem.
+IH : induction on 2. intros Hctxs Hmem. case Hmem.
 - case Hctxs. search.
 - HmemSub =>
   HctxsSub : case Hctxs.
@@ -30,7 +30,7 @@ IH : induction on 2. intros !L !J !K !E Hctxs Hmem. case Hmem.
 Theorem ctxs_member3 : forall L J K E,
   ctxs L J K -> member E K ->
     exists F, E = hil F /\ member (nd F) L /\ member (hyp F) J.
-IH : induction on 2. intros !L !J !K !E Hctxs Hmem. case Hmem.
+IH : induction on 2. intros Hctxs Hmem. case Hmem.
 - case Hctxs. search.
 - HmemSub =>
   HctxsSub : case Hctxs.
@@ -41,7 +41,7 @@ IH : induction on 2. intros !L !J !K !E Hctxs Hmem. case Hmem.
 
 Theorem nd_to_seq_ext : forall L J K G,
   ctxs L J K -> {L |- nd G} -> {J |- conc G}.
-IH : induction on 2. intros !L !J !K !G Hctxs Hnd. case Hnd.
+IH : induction on 2. intros Hctxs Hnd. case Hnd.
 - HndImp => apply IH to _ HndImp. search.
 - HndImpA HndA =>
   apply IH to Hctxs HndImpA. apply IH to Hctxs HndA. search.
@@ -50,7 +50,7 @@ IH : induction on 2. intros !L !J !K !G Hctxs Hnd. case Hnd.
 
 Theorem nd_to_seq : forall G,
   {nd G} -> {conc G}.
-intros !G Hnd. apply nd_to_seq_ext to _ Hnd. search.
+intros Hnd. apply nd_to_seq_ext to _ Hnd. search.
 
 
 %% Sequent calculus -> hilbert calculus
@@ -59,7 +59,7 @@ Set witnesses on.
 Theorem hil_deduction : forall L J K A B,
   ctxs L J K ->
   {K, hil A |- hil B} -> {K |- hil (imp A B)}.
-IH : induction on 2. intros !L !J !K !A !B Hctxs Hhil. case Hhil.
+IH : induction on 2. intros Hctxs Hhil. case Hhil.
 - search. % KK
 - search. % KS
 - HhilImp HhilA =>
@@ -72,7 +72,7 @@ Set witnesses off.
 
 Theorem seq_to_hil_ext : forall L J K G,
   ctxs L J K -> {J |- conc G} -> {K |- hil G}.
-IH : induction on 2. intros !L !J !K !G Hctxs Hconc. case Hconc.
+IH : induction on 2. intros Hctxs Hconc. case Hconc.
 - HconcHyp => HconcHypF HmemHyp : case HconcHyp.
   apply ctxs_member2 to Hctxs HmemHyp. case HconcHypF. search.
 - HconcHypA HconcA => HhilHypA : apply IH to _ HconcHypA.
@@ -88,14 +88,14 @@ IH : induction on 2. intros !L !J !K !G Hctxs Hconc. case Hconc.
 
 Theorem seq_to_hil : forall G,
   {conc G} -> {hil G}.
-intros !G Hconc. apply seq_to_hil_ext to _ Hconc. search.
+intros Hconc. apply seq_to_hil_ext to _ Hconc. search.
 
 
 %% Hilbert calculus -> natural deduction
 
 Theorem hil_to_nd_ext : forall L J K G,
   ctxs L J K -> {K |- hil G} -> {L |- nd G}.
-IH : induction on 2. intros !L !J !K !G Hctxs Hhil. case Hhil.
+IH : induction on 2. intros Hctxs Hhil. case Hhil.
 - search.
 - !C !A !B =>
   % This hint/assertion speeds up search considerably
@@ -108,7 +108,7 @@ IH : induction on 2. intros !L !J !K !G Hctxs Hhil. case Hhil.
 
 Theorem hil_to_nd : forall G,
   {hil G} -> {nd G}.
-intros !G Hhil. apply hil_to_nd_ext to _ Hhil. search.
+intros Hhil. apply hil_to_nd_ext to _ Hhil. search.
 
 
 
@@ -123,7 +123,7 @@ Define fold : olist -> form -> form -> prop by
 Theorem hil_deduction_generalized : forall L J K B B',
   ctxs L J K ->
   fold K B B' -> {K |- hil B} -> {hil B'}.
-IH : induction on 2. intros !L !J !K !B !B' Hctxs Hfold Hhil. case Hfold.
+IH : induction on 2. intros Hctxs Hfold Hhil. case Hfold.
 - search.
 - HfoldSub => HctxsSub : case Hctxs.
   HhilImp : apply hil_deduction to _ Hhil.

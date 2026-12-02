@@ -30,8 +30,8 @@ Define lt_acc : nat -> prop by
 
 Theorem nat_acc : forall N, nat N -> lt_acc N.
 IH : induction on 1. intros Hnat. case Hnat.
-- unfold. intros !_ Hlt. case Hlt.
-- Hnat => HltAcc : apply IH to Hnat. unfold. intros !_ HltSucc.
+- unfold. intros Hlt. case Hlt.
+- Hnat => HltAcc : apply IH to Hnat. unfold. intros HltSucc.
   case HltSucc.
   + search.
   + HltPred => HltAccUnfold : case HltAcc.
@@ -98,7 +98,7 @@ IH : induction on 1. intros Hnat Hsub. case Hnat.
 Theorem mod_total_strong : forall N M,
   nat N -> lt_acc N -> nat M ->
     exists R, nat R /\ mod N (s M) R.
-IH : induction on 2. intros !_ !M Hnat HltAcc HnatM. HltAccUnfold : case HltAcc.
+IH : induction on 2. intros Hnat HltAcc HnatM. HltAccUnfold : case HltAcc.
 HsubTotal : apply sub_total to Hnat _ with N2 = s M. case HsubTotal.
 - search.
 - HnatR Hsub => Hlt : apply sub_lt to HnatM Hsub.

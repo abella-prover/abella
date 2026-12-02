@@ -1008,7 +1008,7 @@ let intros sq (alt : Hint.alt) : (sequent, intros_error) result =
         in
         let sq =
           List.fold_left
-            (fun sq v -> add_var sq (term_to_pair v))
+            (fun sq v -> add_var sq ~user:true (term_to_pair v))
             sq vars
         in
         aux sq intro_vars hyp_index

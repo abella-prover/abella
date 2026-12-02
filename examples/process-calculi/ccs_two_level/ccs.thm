@@ -15,8 +15,8 @@ CoDefine sim : proc -> proc -> prop by
 
 Theorem sim_mu_par_ext : forall Q Q1,
   {step Q a (par Q Q1)} -> sim (mu x\ out a x) Q.
-CH : coinduction. intros !Q !Q1. unfold.
-intros !A !P1 HstepMu. HstepOut : case HstepMu. case HstepOut.
+CH : coinduction. intros. unfold.
+intros HstepMu. HstepOut : case HstepMu. case HstepOut.
 Hassert : assert {step (par Q Q1) a (par (par Q Q1) Q1)}.
 apply *CH to *Hassert. search.
 
@@ -28,13 +28,13 @@ search.
 Theorem sim_refl : forall P,
   sim P P.
 CH : coinduction. intros.
-unfold. intros !A !P1 Hstep.
+unfold. intros Hstep.
 apply *CH with P = P1. search.
 
 Theorem sim_trans : forall P Q R,
   sim P Q -> sim Q R -> sim P R.
-CH : coinduction. intros !P !Q !R HsimPQ HsimQR.
-unfold. intros !A !P1 HstepP.
+CH : coinduction. intros HsimPQ HsimQR.
+unfold. intros HstepP.
 HsimPQUnf : case HsimPQ. HstepQ HsimP1Q2 : apply HsimPQUnf to HstepP.
 HsimQRUnf : case HsimQR. HstepR HsimQ2Q1 : apply HsimQRUnf to HstepQ.
 apply *CH to *HsimP1Q2 *HsimQ2Q1. search.
@@ -48,28 +48,28 @@ Theorem bisim_refl : forall P,
   bisim P P.
 CH : coinduction. intros.
 unfold.
-- intros !A !P1 Hstep. apply *CH with P = P1. search.
-- intros !A !Q1 Hstep. apply *CH with P = Q1. search.
+- intros Hstep. apply *CH with P = P1. search.
+- intros Hstep. apply *CH with P = Q1. search.
 
 Theorem bisim_sym : forall P Q,
   bisim P Q -> bisim Q P.
 CH : coinduction. intros HbisimPQ.
 HbisimPToQ HbisimQToP : case HbisimPQ. unfold.
-- intros !A !P1 HstepQ. _ HbisimP2P1 : apply *HbisimQToP to *HstepQ.
+- intros HstepQ. _ HbisimP2P1 : apply *HbisimQToP to *HstepQ.
   apply *CH to *HbisimP2P1. search.
-- intros !A !Q1 HstepP. _ HbisimQ1Q2 : apply *HbisimPToQ to *HstepP.
+- intros HstepP. _ HbisimQ1Q2 : apply *HbisimPToQ to *HstepP.
   apply *CH to *HbisimQ1Q2. search.
 
 Theorem bisim_trans : forall P Q R,
   bisim P Q -> bisim Q R -> bisim P R.
-CH : coinduction. intros !P !Q !R HbisimPQ HbisimQR.
+CH : coinduction. intros HbisimPQ HbisimQR.
 HbisimPToQ HbisimQToP : case HbisimPQ.
 HbisimQToR HbisimRToQ : case HbisimQR. unfold.
-- intros !A !P1 HstepP.
+- intros HstepP.
   HstepQ HbisimP1Q2 : apply *HbisimPToQ to *HstepP.
   _ HbisimQ2R1 : apply *HbisimQToR to *HstepQ.
   apply *CH to *HbisimP1Q2 *HbisimQ2R1. search.
-- intros !A !Q1 HstepR.
+- intros HstepR.
   HstepQ HbisimP2Q1 : apply *HbisimRToQ to *HstepR.
   _ HbisimP1P2 : apply *HbisimQToP to *HstepQ.
   apply *CH to *HbisimP1P2 *HbisimP2Q1. search.

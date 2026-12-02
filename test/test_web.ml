@@ -377,7 +377,7 @@ let test_warn_names () =
     assert_ok (fst (process_command "intros.")) ;
     let (status, msgs) = process_command "rename x to z." in
     assert_ok status ;
-    assert_contains "Warning: variable name x is system-generated"
+    assert_not_contains "Warning: variable name x is system-generated"
       (system_messages msgs) ;
     let (status, msgs) = process_command "clear H2." in
     assert_ok status ;
@@ -414,7 +414,7 @@ let test_warn_names () =
     assert_ok (fst (process_command "intros.")) ;
     let (status, msgs) = process_command "exists x." in
     assert_ok status ;
-    assert_contains "Warning: variable name x is system-generated"
+    assert_not_contains "Warning: variable name x is system-generated"
       (system_messages msgs) ;
     let (status, msgs) = process_command "abort." in
     if Result.is_error status then
@@ -450,10 +450,8 @@ let test_strict_names () =
     assert_contains "Error: hypothesis name H2 is system-generated"
       (system_messages msgs) ;
     let (status, msgs) = process_command "rename x to z." in
-    assert_ok (match status with
-        | Error _ -> Ok ()
-        | Ok _ -> Error ()) ;
-    assert_contains "Error: variable name x is system-generated"
+    assert_ok status ;
+    assert_not_contains "system-generated"
       (system_messages msgs) ;
 
     Prover.strict_names := `warn ;

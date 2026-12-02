@@ -22,31 +22,31 @@ CoDefine sim : proc -> proc -> prop by
 
 Theorem sim_refl : forall P, sim P P.
 CH : coinduction. intros. unfold.
-- intros !A !P1 Hone. apply *CH with P = P1. search.
-- intros !X !M HonebDn. exists M. split.
+- intros Hone. apply *CH with P = P1. search.
+- intros HonebDn. exists M. split.
   + search.
-  + intros !W. apply *CH with P = M W. search.
-- intros !X !M HonebUp. exists M. split.
+  + intros. apply *CH with P = M W. search.
+- intros HonebUp. exists M. split.
   + search.
-  + intros !n1. apply *CH with P = M n1. search.
+  + intros. apply *CH with P = M n1. search.
 
 Theorem sim_trans : forall P Q R, sim P Q -> sim Q R -> sim P R.
-CH : coinduction. intros !P !Q !R HsimPQ HsimQR.
+CH : coinduction. intros HsimPQ HsimQR.
 HsimPToQ HsimPToQbDn HsimPToQbUp : case HsimPQ.
 HsimQToR HsimQToRbDn HsimQToRbUp : case HsimQR. unfold.
-- intros !A !P1 HstepP.
+- intros HstepP.
   HstepQ HsimP1Q2 : apply HsimPToQ to HstepP.
   HstepR HsimQ2Q1 : apply HsimQToR to HstepQ.
   apply *CH to *HsimP1Q2 *HsimQ2Q1. search.
-- intros !X !M HonebP.
+- intros HonebP.
   HonebQ HsimMN : apply HsimPToQbDn to HonebP.
   !N1 HonebR HsimNN1 : apply HsimQToRbDn to HonebQ.
   exists N1. split.
   + search.
-  + intros !W. HsimMWNW : apply HsimMN with W = W.
+  + intros. HsimMWNW : apply HsimMN with W = W.
     HsimNWN1W : apply HsimNN1 with W = W.
     apply *CH to *HsimMWNW *HsimNWN1W. search.
-- intros !X !M HonebP.
+- intros HonebP.
   HonebQ HsimMn1Nn1 : apply HsimPToQbUp to HonebP.
   HonebR HsimNn1N1n1 : apply HsimQToRbUp to HonebQ.
   apply *CH to *HsimMn1Nn1 *HsimNn1N1n1. search.
@@ -70,67 +70,67 @@ CoDefine bisim : proc -> proc -> prop by
 
 Theorem bisim_refl : forall P, bisim P P.
 CH : coinduction. intros. unfold.
-- intros !A !P1 Hone. apply *CH with P = P1. search.
-- intros !X !M HonebDn. exists M. split.
+- intros Hone. apply *CH with P = P1. search.
+- intros HonebDn. exists M. split.
   + search.
-  + intros !W. apply *CH with P = M W. search.
-- intros !X !M HonebUp. exists M. split.
+  + intros. apply *CH with P = M W. search.
+- intros HonebUp. exists M. split.
   + search.
-  + intros !n1. apply *CH with P = M n1. search.
-- intros !A !Q1 Hone. apply *CH with P = Q1. search.
-- intros !X !N HonebDn. exists N. split.
+  + intros. apply *CH with P = M n1. search.
+- intros Hone. apply *CH with P = Q1. search.
+- intros HonebDn. exists N. split.
   + search.
-  + intros !W. apply *CH with P = N W. search.
-- intros !X !N HonebUp. exists N. split.
+  + intros. apply *CH with P = N W. search.
+- intros HonebUp. exists N. split.
   + search.
-  + intros !n1. apply *CH with P = N n1. search.
+  + intros. apply *CH with P = N n1. search.
 
 Theorem bisim_sym : forall P Q, bisim P Q -> bisim Q P.
-intros !P !Q HbisimPQ.
+intros HbisimPQ.
 HbisimPToQ HbisimPToQbDn HbisimPToQbUp
   HbisimQToP HbisimQToPbDn HbisimQToPbUp : case HbisimPQ. unfold.
-- intros !A !P1 HstepQ. apply *HbisimQToP to *HstepQ. search.
-- intros !X !M HonebQ. apply *HbisimQToPbDn to *HonebQ. search.
-- intros !X !M HonebQ. apply *HbisimQToPbUp to *HonebQ. search.
-- intros !A !Q1 HstepP. apply *HbisimPToQ to *HstepP. search.
-- intros !X !N HonebP. apply *HbisimPToQbDn to *HonebP. search.
-- intros !X !N HonebP. apply *HbisimPToQbUp to *HonebP. search.
+- intros HstepQ. apply *HbisimQToP to *HstepQ. search.
+- intros HonebQ. apply *HbisimQToPbDn to *HonebQ. search.
+- intros HonebQ. apply *HbisimQToPbUp to *HonebQ. search.
+- intros HstepP. apply *HbisimPToQ to *HstepP. search.
+- intros HonebP. apply *HbisimPToQbDn to *HonebP. search.
+- intros HonebP. apply *HbisimPToQbUp to *HonebP. search.
 
 Theorem bisim_trans : forall P Q R, bisim P Q -> bisim Q R -> bisim P R.
-CH : coinduction. intros !P !Q !R HbisimPQ HbisimQR.
+CH : coinduction. intros HbisimPQ HbisimQR.
 HbisimPToQ HbisimPToQbDn HbisimPToQbUp
   HbisimQToP HbisimQToPbDn HbisimQToPbUp : case HbisimPQ.
 HbisimQToR HbisimQToRbDn HbisimQToRbUp
   HbisimRToQ HbisimRToQbDn HbisimRToQbUp : case HbisimQR. unfold.
-- intros !A !P1 HstepP.
+- intros HstepP.
   HstepQ HbisimP1Q2 : apply HbisimPToQ to HstepP.
   HstepR HbisimQ2Q1 : apply HbisimQToR to HstepQ.
   apply *CH to *HbisimP1Q2 *HbisimQ2Q1. search.
-- intros !X !M HonebP.
+- intros HonebP.
   HonebQ HbisimMN : apply HbisimPToQbDn to HonebP.
   !N1 HonebR HbisimNN1 : apply HbisimQToRbDn to HonebQ.
   exists N1. split.
   + search.
-  + intros !W. HbisimMWNW : apply HbisimMN with W = W.
+  + intros. HbisimMWNW : apply HbisimMN with W = W.
     HbisimNWN1W : apply HbisimNN1 with W = W.
     apply *CH to *HbisimMWNW *HbisimNWN1W. search.
-- intros !X !M HonebP.
+- intros HonebP.
   HonebQ HbisimMn1Nn1 : apply HbisimPToQbUp to HonebP.
   HonebR HbisimNn1N1n1 : apply HbisimQToRbUp to HonebQ.
   apply *CH to *HbisimMn1Nn1 *HbisimNn1N1n1. search.
-- intros !A !Q1 HstepR.
+- intros HstepR.
   HstepQ HbisimQ1P2 : apply HbisimRToQ to HstepR.
   HstepP HbisimP2P1 : apply HbisimQToP to HstepQ.
   apply *CH to *HbisimQ1P2 *HbisimP2P1. search.
-- intros !X !N HonebR.
+- intros HonebR.
   HonebQ HbisimNM : apply HbisimRToQbDn to HonebR.
   !M1 HonebP HbisimMM1 : apply HbisimQToPbDn to HonebQ.
   exists M1. split.
   + search.
-  + intros !W. HbisimNWMW : apply HbisimNM with W = W.
+  + intros. HbisimNWMW : apply HbisimNM with W = W.
     HbisimMWM1W : apply HbisimMM1 with W = W.
     apply *CH to *HbisimNWMW *HbisimMWM1W. search.
-- intros !X !N HonebR.
+- intros HonebR.
   HonebQ HbisimNn1Mn1 : apply HbisimRToQbUp to HonebR.
   HonebP HbisimMn1M1n1 : apply HbisimQToPbUp to HonebQ.
   apply *CH to *HbisimNn1Mn1 *HbisimMn1M1n1. search.

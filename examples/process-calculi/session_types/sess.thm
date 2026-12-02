@@ -376,7 +376,7 @@ Theorem wtp_s : forall G P Q, ctx G ->
    {G |- step P Q} ->
    {G |- wtp P} ->
    {G |- wtp Q}.
-IH : induction on 2. intros !Gctx Hctx Hstep Hwtp. case Hstep.
+IH : induction on 2. intros Hctx Hstep Hwtp. case Hstep.
 - !Yfwd => case Hwtp.
   + HdualAB _ _ HwtpFwd HwtpQ => case HwtpFwd.
     * HdualA HhypA HhypB => HctxSeq HmemCons : case HhypA. case HmemCons.
@@ -549,11 +549,11 @@ IH : induction on 2. intros !Gctx Hctx Hstep Hwtp. case Hstep.
   + HwtpCtx Hmem => apply ctx_mem to _ Hmem. case HwtpCtx.
 - HstepP => case Hwtp.
   + _ HlinP _ HwtpP => apply IH to _ HstepP HwtpP.
-    apply lin_s to _ *HstepP *HwtpP *HlinP with G = Gctx. search.
+    apply lin_s to _ *HstepP *HwtpP *HlinP with G = G. search.
   + HwtpCtx Hmem => apply ctx_mem to _ Hmem. case HwtpCtx.
 - HstepQ => case Hwtp.
   + _ _ HlinQ _ HwtpQ => apply IH to _ HstepQ HwtpQ.
-    apply lin_s to _ *HstepQ *HwtpQ *HlinQ with G = Gctx. search.
+    apply lin_s to _ *HstepQ *HwtpQ *HlinQ with G = G. search.
   + HwtpCtx Hmem => apply ctx_mem to _ Hmem. case HwtpCtx.
 - HcongP HstepMid HcongQ => HwtpQ1 : apply wtp_cong to _ *HcongP *Hwtp.
   HwtpR : apply IH to _ *HstepMid *HwtpQ1.

@@ -62,7 +62,7 @@ IH : induction on 2. intros Hctxs HmemX HmemY. case HmemX.
 
 Theorem path_exists : forall L K M,
   ctxs L K -> {L |- tm M} -> exists P, {K |- path M P}.
-IH : induction on 2. intros !L !K !M Hctxs Hseq. case Hseq.
+IH : induction on 2. intros Hctxs Hseq. case Hseq.
 - HseqM HseqN => apply IH to Hctxs HseqM. search.
 - HseqAbs => HctxsExt : assert ctxs (tm n1 :: L) (path n1 n2 :: K).
   apply IH to HctxsExt HseqAbs. search.
@@ -74,7 +74,7 @@ Theorem path_app : forall L K M N Y,
   ctxs L K -> {L |- tm (app M N)} ->
     (forall P, {K |- path (app M N) P} -> {K |- path Y P}) ->
       exists YM YN, Y = app YM YN.
-intros !L !K !M !N !Y Hctxs HseqApp HpathAll. case HseqApp.
+intros Hctxs HseqApp HpathAll. case HseqApp.
 - HseqM HseqN => !P : apply path_exists to Hctxs *HseqM.
   HseqAppLeft : assert {K |- path (app M N) (left P)}.
   HseqYLeft : apply *HpathAll to *HseqAppLeft.
@@ -89,7 +89,7 @@ Theorem path_abs : forall L K R Y,
   ctxs L K -> {L |- tm (abs R)} ->
     (forall P, {K |- path (abs R) P} -> {K |- path Y P}) ->
       exists YR, Y = abs YR.
-intros !L !K !R !Y Hctxs HseqAbs HpathAll. case HseqAbs.
+intros Hctxs HseqAbs HpathAll. case HseqAbs.
 - HseqBody => HctxsExt : assert ctxs (tm n1 :: L) (path n1 n2 :: K).
   !P : apply path_exists to *HctxsExt *HseqBody.
   HseqAbsPath : assert {K |- path (abs R) (bnd P)}.
@@ -105,12 +105,12 @@ Theorem path_equal : forall L K X Y,
   ctxs L K -> {L |- tm X} ->
     (forall P, {K |- path X P} -> {K |- path Y P}) -> X = Y.
 IH : induction on 2.
-intros !L !K !X !Y Hctxs Hseq HpathAll. case Hseq (keep).
+intros Hctxs Hseq HpathAll. case Hseq (keep).
 % X = app M N
 - !N !M HseqM HseqN => !YM !YN : apply path_app to Hctxs Hseq HpathAll.
   % Apply the IH to M
   HpathM : assert forall P, {K |- path M P} -> {K |- path YM P}.
-  + intros !P HseqPathM.
+  + intros HseqPathM.
     HseqApp : assert {K |- path (app M N) (left P)}.
     HseqYApp : apply *HpathAll to *HseqApp.
     case HseqYApp.
@@ -120,7 +120,7 @@ intros !L !K !X !Y Hctxs Hseq HpathAll. case Hseq (keep).
   + apply IH to Hctxs *HseqM *HpathM.
     % Apply the IH to M
     HpathN : assert forall P, {K |- path N P} -> {K |- path YN P}.
-    * intros !P HseqPathN.
+    * intros HseqPathN.
       HseqAppR : assert {K |- path (app M N) (right P)}.
       HseqYAppR : apply *HpathAll to *HseqAppR.
       case HseqYAppR.
@@ -136,7 +136,7 @@ intros !L !K !X !Y Hctxs Hseq HpathAll. case Hseq (keep).
   % Apply the IH to (R n1)
   HpathR : assert forall P, {K, path n1 n2 |- path (R n1) P} ->
     {K, path n1 n2 |- path (YR n1) P}.
-  + intros !P HseqPathR.
+  + intros HseqPathR.
     HseqAbsP : assert {K |- path (abs R) (bnd P)}.
     HseqYAbs : apply *HpathAll to *HseqAbsP.
     case HseqYAbs.

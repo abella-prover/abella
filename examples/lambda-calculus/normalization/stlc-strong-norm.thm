@@ -31,7 +31,7 @@ Define reduce : tm -> ty -> prop by
     (forall U, reduce U A -> reduce (app M U) B).
 
 Theorem reduce_of : forall A M, reduce M A -> {of M A}.
-intros !A !M Hred.
+intros Hred.
 case Hred.
 - search.
 - search.
@@ -128,17 +128,17 @@ IH : induction on 1. intros Hred Hstep. case Hred.
 - Hof HredAll => unfold.
   + apply of_step to Hof Hstep.
     search.
-  + intros !U HredU.
+  + intros HredU.
     HredApp : apply HredAll to HredU.
     apply IH to HredApp _.
     search.
 
 Theorem sn_app_c : forall M,
   sn (app M c) -> sn M.
-IH : induction on 1. intros !M Hsn.
+IH : induction on 1. intros Hsn.
 HsnNext : case Hsn.
 unfold.
-intros !N Hstep.
+intros Hstep.
 HstepApp : assert {step (app M c) (app N c)}.
 HsnApp : apply HsnNext to HstepApp.
 apply IH to HsnApp.
@@ -152,20 +152,20 @@ Theorem cr1_cr3 : forall A,
     (forall M, neutral M -> {of M A} ->
                  (forall P, {step M P} -> reduce P A) ->
                    reduce M A).
-IH : induction on 1. intros !A Hty. split*.
+IH : induction on 1. intros Hty. split*.
 % CR1
-- intros !M Hred. case Hred.
+- intros Hred. case Hred.
   % Atomic case
   + search.
   % Arrow case
   + !B !A1 _ HredAll => HtyA HtyB : case Hty.
     HneuC : assert 0 neutral c.
     * unfold.
-      intros !Aneu !Rneu Heq.
+      intros Heq.
       case Heq.
     * HofC : assert {of c A1}.
       HstepRed : assert 0 forall P, {step c P} -> reduce P A1.
-      ++ intros !P HstepP. case HstepP.
+      ++ intros HstepP. case HstepP.
       ++ HcrA1 HcrB1 : apply IH to HtyA.
         HredC : apply HcrB1 to HneuC HofC HstepRed.
         HredApp : apply HredAll to HredC.
@@ -174,28 +174,28 @@ IH : induction on 1. intros !A Hty. split*.
         HsnM : apply sn_app_c to HsnApp.
         search.
 % CR3
-- Hcr => intros !M Hneu Hof HstepRed. case Hty.
+- Hcr => intros Hneu Hof HstepRed. case Hty.
   % Atomic type
   + unfold.
     * search.
     * unfold.
-      intros !N HstepN.
+      intros HstepN.
       HredN : apply HstepRed to HstepN.
       HsnN : apply Hcr to HredN.
       search.
   % Arrow type
   + !B !A1 HtyA HtyB => unfold.
     * search.
-    * intros !U HredU.
+    * intros HredU.
       HcrA HcrB : apply IH to HtyA.
       HsnU : apply HcrA to HredU.
       % We want to induct on (sn U) so we have to abstract the
       % variable U out entirely.
       Hgen : assert forall U, sn U -> reduce U A1 -> reduce (app M U) B.
-      ++ IHsn : induction on 1. intros !U1 HsnU1 HredU1.
+      ++ IHsn : induction on 1. intros HsnU1 HredU1.
         HsnNext : case HsnU1.
         HallStep : assert forall P, {step (app M U1) P} -> reduce P B.
-        +++ intros !P HstepP. case HstepP.
+        +++ intros HstepP. case HstepP.
           ++++ !M' HstepM =>
             HredM' : apply HstepRed to HstepM.
             _ HredAllM' : case HredM'.
@@ -211,7 +211,7 @@ IH : induction on 1. intros !A Hty. split*.
             apply HneuEq to _.
         +++ HneuApp : assert 0 neutral (app M U1).
           ++++ unfold.
-            intros !Aneu !Rneu Heq.
+            intros Heq.
             case Heq.
           ++++ HofApp : assert {of (app M U1) B}.
             +++++ apply reduce_of to HredU1.
@@ -264,13 +264,13 @@ search.
 
 Theorem reduce_const : forall C,
   {ty C} -> reduce c C.
-intros !C Hty.
+intros Hty.
 HneuC : assert 0 neutral c.
 - unfold.
-  intros !Aneu !Rneu Heq.
+  intros Heq.
   case Heq.
 - HallStep : assert forall P, {step c P} -> reduce P C.
-  + intros !P HstepP.
+  + intros HstepP.
     case HstepP.
   + apply neutral_step_reduce to HneuC _ Hty HallStep.
     search.
@@ -281,9 +281,9 @@ Theorem abs_step_reduce_lemma : forall U M A B,
      {of (abs A M) (arrow A B)} ->
        reduce (app (abs A M) U) B.
 IH : induction on 1. IHsnMc : induction on 2.
-intros !U !M !A !B HsnU HsnMc HredU HredM HofAbs.
+intros HsnU HsnMc HredU HredM HofAbs.
 HallStep : assert forall P, {step (app (abs A M) U) P} -> reduce P B.
-- intros !P HstepP. case HstepP.
+- intros HstepP. case HstepP.
   % Case 1: (app (abs A M) U) -> (app M' U)
   + !M' HstepAbs =>
     !R' HseqAbs : case HstepAbs.
@@ -294,7 +294,7 @@ HallStep : assert forall P, {step (app (abs A M) U) P} -> reduce P B.
       with M = R', B = B.
     * apply of_step to HofAbs _.
       search.
-    * intros !V HredV.
+    * intros HredV.
       HredMV : apply HredM to HredV.
       HstepVV : inst HseqAbs with n1 = V.
       apply reduce_step to HredMV HstepVV.
@@ -313,7 +313,7 @@ HallStep : assert forall P, {step (app (abs A M) U) P} -> reduce P B.
     search.
 - HneuApp : assert 0 neutral (app (abs A M) U).
   + unfold.
-    intros !Aneu !Rneu Heq.
+    intros Heq.
     case Heq.
   + HofApp : assert {of (app (abs A M) U) B}.
     * apply reduce_of to HredU.
@@ -327,10 +327,10 @@ Theorem abs_step_reduce : forall M A B,
   {of (abs A M) (arrow A B)} ->
   (forall V, reduce V A -> reduce (M V) B) ->
     reduce (abs A M) (arrow A B).
-intros !M !A !B HofAbs HredM.
+intros HofAbs HredM.
 unfold.
 - search.
-- intros !U HredU.
+- intros HredU.
   HtyArrow : apply of_ty to HofAbs.
   HtyA HtyB : case HtyArrow.
   HredC : apply reduce_const to HtyA.
@@ -449,16 +449,16 @@ Theorem subst_abs : forall L M R A,
       exists MR, R = abs A MR /\
         (forall U, reduce U A ->
                      nabla x, subst (of x A :: L) (M x) (MR U)).
-IH : induction on 1. intros !L !M !R !A Hctx Hsubst HtyA. case Hctx.
+IH : induction on 1. intros Hctx Hsubst HtyA. case Hctx.
 - case Hsubst.
   exists M. split.
   + search.
-  + intros !U HredU. search.
+  + intros HredU. search.
 - _ HctxTail => HredU HsubstTail : case Hsubst.
   !MR HsubstAbs : apply IH to HctxTail HsubstTail HtyA.
   exists MR. split.
   + search.
-  + intros !U1 HredU1.
+  + intros HredU1.
     apply prune_reduce to HredU1.
     HsubstExt : apply HsubstAbs to HredU1.
     case HsubstExt.
@@ -490,7 +490,7 @@ IH : induction on 2. intros Hctx Hof Hsubst. case Hof (keep).
   !MR HsubstAbs : apply subst_abs to Hctx Hsubst Hty.
   HofAbs : apply subst_preserves_ty to Hctx Hsubst Hof.
   apply abs_step_reduce to HofAbs _.
-  + intros !V HredV.
+  + intros HredV.
     apply ty_ignores_ctx to Hctx HtyA.
     HsubstExt : apply HsubstAbs to HredV.
     apply IH to _ HofR HsubstExt.

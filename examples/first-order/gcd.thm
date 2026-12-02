@@ -106,7 +106,7 @@ IH : induction on 1. IHB : induction on 2. intros HnatA HnatB HltXA HltYB.
 
 Theorem gcd_total : forall X Y,
    {nat X} -> {nat Y} -> exists Z, {nat Z} /\ {gcd X Y Z}.
-intros !X !Y HnatX HnatY. HnatSX : assert {nat (s X)}.
+intros HnatX HnatY. HnatSX : assert {nat (s X)}.
 HnatSY : assert {nat (s Y)}.
 HgcdStrong : apply gcd_total_strong to HnatSX HnatSY.
 HltXSX : apply lt_x_sx to HnatX. HltYSY : apply lt_x_sx to HnatY.

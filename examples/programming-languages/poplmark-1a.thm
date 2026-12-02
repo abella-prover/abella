@@ -74,7 +74,7 @@ Theorem dual_theorem : forall Q, ty Q ->
 %   For transitivity there is a nested induction on {L |- sub S Q}
 %   For narrowing there is a nested induction on {L, bound X Q |- sub TM TN}
 
-IH : induction on 1. intros !Q Hty. split*.
+IH : induction on 1. intros Hty. split*.
 - IHtrans : induction on 2. intros Hctx HsubSQ HsubQT. case HsubSQ.
   + apply sub_top to Hctx HsubQT. search.
   + search.
@@ -125,7 +125,7 @@ IH : induction on 1. intros !Q Hty. split*.
     case HsubHyp.
 - Htrans =>
   IHnarrow : induction on 3.
-  intros !L !_ !X HctxExt HsubPQ HsubTM.
+  intros HctxExt HsubPQ HsubTM.
   case HsubTM (keep).
   + search.
   + Hbound =>

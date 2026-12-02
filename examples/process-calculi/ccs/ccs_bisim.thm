@@ -65,7 +65,7 @@ HbisimLeft HbisimMid HbisimRight : case HbisimFst. unfold.
       backchain 1 CH.
 
 Theorem bisim_sound_snd : is_sound_snd bisim_t.
-unfold. intros !P !Q HbisBT.
+unfold. intros HbisBT.
 witness P. witness Q. split.
 - backchain bisim_reflexive_.
 - search.

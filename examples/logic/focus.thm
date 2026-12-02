@@ -10,7 +10,7 @@ Define ctx : olist -> prop by
 
 Theorem ctx_member : forall E L,
   ctx L -> member E L -> exists B, E = hyp B /\ {form B}.
-IH : induction on 1. intros !E !L Hctx Hmem. case Hctx.
+IH : induction on 1. intros Hctx Hmem. case Hctx.
 - case Hmem.
 - HformB HctxSub =>
   case Hmem.
@@ -21,12 +21,12 @@ IH : induction on 1. intros !E !L Hctx Hmem. case Hctx.
 
 Theorem hyp_form : forall L B,
   ctx L -> {L |- hyp B} -> {form B}.
-intros !L !B Hctx Hhyp. HhypF HmemF : case Hhyp.
+intros Hctx Hhyp. HhypF HmemF : case Hhyp.
 HformF : apply ctx_member to Hctx HmemF. case HhypF. search.
 
 Theorem hyp_imp_form : forall L B1 B2,
   ctx L -> {L |- hyp (imp B1 B2)} -> {form B1} /\ {form B2}.
-intros !L !B1 !B2 Hctx Hhyp. HformImp : apply hyp_form to Hctx Hhyp.
+intros Hctx Hhyp. HformImp : apply hyp_form to Hctx Hhyp.
 HformB HformC : case HformImp. search.
 
 
@@ -40,14 +40,14 @@ Theorem sound :
   (forall L B, ctx L -> {form B} -> {L |- unfocus B} -> {L |- conc B}).
 IH IH1 : induction on 3 3. split.
 - % focus -> conc
-  intros !L !A !B Hctx Hform Hfocus. case Hfocus.
+  intros Hctx Hform Hfocus. case Hfocus.
   + search.
   + HunfocusB HfocusC => HformB HformC : case Hform.
     apply IH1 to Hctx HformB HunfocusB.
     apply IH to _ HformC HfocusC. search.
   + HfocusF HmemF => apply ctx_member to Hctx HmemF. case HfocusF.
 - % unfocus -> conc
-  intros !L !B Hctx Hform Hunfocus. case Hunfocus.
+  intros Hctx Hform Hunfocus. case Hunfocus.
   + HunfocusImp => HformB HformC : case Hform.
     apply IH1 to _ HformC HunfocusImp. search.
   + HhypB HfocusB => HformHyp : apply hyp_form to Hctx HhypB.
@@ -65,7 +65,7 @@ apply sound. search.
 
 Theorem init_form : forall L B,
   {form B} -> member (hyp B) L -> {L |- conc-i B}.
-IH : induction on 1. intros !L !B Hform Hmem. case Hform.
+IH : induction on 1. intros Hform Hmem. case Hform.
 - search.
 - !C !B1 HformB HformC =>
   apply IH to HformB _ with L = hyp B1 :: L.
@@ -74,7 +74,7 @@ IH : induction on 1. intros !L !B Hform Hmem. case Hform.
 
 Theorem restrict_init : forall L B,
   ctx L -> {form B} -> {L |- conc B} -> {L |- conc-i B}.
-IH : induction on 3. intros !L !B Hctx Hform Hconc. case Hconc.
+IH : induction on 3. intros Hctx Hform Hconc. case Hconc.
 - HconcHyp => HconcHypF HmemHyp : case HconcHyp.
   HformHyp : apply ctx_member to Hctx HmemHyp.
   apply init_form to HformHyp HmemHyp. case HconcHypF. search.
@@ -98,7 +98,7 @@ Theorem lemma : forall B2,
        {L |- unfocus B1} -> {L, hyp B2 |- focus B A} -> {L |- focus B A}).
 intros. IH IH1 : induction on 5 5. split.
 - % {L, hyp B2 |- unfocus C} -> {L |- unfocus C}
-  intros !L !B1 !C Hctx HhypImp Hform HunfocusB HunfocusC.
+  intros Hctx HhypImp Hform HunfocusB HunfocusC.
   case HunfocusC.
   + HunfocusExt => HformB HformC : case Hform.
     apply IH to _ _ HformC _ HunfocusExt. search.
@@ -112,7 +112,7 @@ intros. IH IH1 : induction on 5 5. split.
     * case HunfocusF.
     * HmemL => apply ctx_member to Hctx HmemL. case HunfocusF.
 - % {L, hyp B2 |- focus B A} -> {L |- focus B A}
-  intros !L !B1 !A !B Hctx HhypImp Hform HunfocusB HfocusB.
+  intros Hctx HhypImp Hform HunfocusB HfocusB.
   case HfocusB.
   + search.
   + HunfocusExt HfocusExt => HformB HformC : case Hform.
@@ -125,7 +125,7 @@ intros. IH IH1 : induction on 5 5. split.
 
 Theorem conc-i_complete : forall L B,
   ctx L -> {form B} -> {L |- conc-i B} -> {L |- unfocus B}.
-IH : induction on 3. intros !L !B Hctx Hform HconcI. case HconcI.
+IH : induction on 3. intros Hctx Hform HconcI. case HconcI.
 - search.
 - HconcImpI => HformB HformC : case Hform.
   apply IH to _ HformC HconcImpI. search.
@@ -139,6 +139,6 @@ IH : induction on 3. intros !L !B Hctx Hform HconcI. case HconcI.
 
 Theorem completeness : forall L B,
   ctx L -> {form B} -> {L |- conc B} -> {L |- unfocus B}.
-intros !L !B Hctx Hform Hconc.
+intros Hctx Hform Hconc.
 HconcI : apply restrict_init to Hctx Hform Hconc.
 apply conc-i_complete to Hctx Hform HconcI. search.

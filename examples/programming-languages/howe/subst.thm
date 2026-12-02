@@ -65,7 +65,7 @@ IH : induction on 1. intros Hofsub. case Hofsub.
 
 Theorem ofsub_weak1 : forall G SS D T, nabla x,
   ofsub G SS D -> ofsub (of x T :: G) SS D.
-IH : induction on 1. intros !_ !_ !_ !T Hofsub. case Hofsub.
+IH : induction on 1. intros Hofsub. case Hofsub.
 - search.
 - _ HofsubTail => apply IH to *HofsubTail with T = T. search.
 
@@ -100,7 +100,7 @@ Theorem subst :
   forall G SS D M T,
   ofsub G SS D -> {D |- of M T} ->
   exists SM, {SS |- cp M SM} /\ {G |- of SM T}.
-IH : induction on 2. intros !G !SS !_ !_ !T Hofsub Hof. case Hof.
+IH : induction on 2. intros Hofsub Hof. case Hof.
 - search.
 - Hof => apply IH to Hofsub *Hof. search.
 - HtyS Hof1 Hof2 => apply IH to Hofsub *Hof1.
@@ -150,7 +150,7 @@ IH : induction on 1. intros Hofsub HmemM1 HmemM2. case Hofsub.
 %% the cp operation on well-formed substitutions is deterministic
 Theorem cp_det : forall G SS D M N1 N2,
    ofsub G SS D -> {SS |- cp M N1} -> {SS |- cp M N2} -> N1 = N2.
-IH : induction on 2. intros !G Hofsub HcpN1 HcpN2. case HcpN1.
+IH : induction on 2. intros Hofsub HcpN1 HcpN2. case HcpN1.
 - case HcpN2.
   + search.
   + HcpSSx HmemSS => _ Hname : apply ofsub_mem_sub to *Hofsub
@@ -230,7 +230,7 @@ Define comp : olist -> olist -> olist -> prop by
 
 Theorem comp_weak : forall SS TT UU M, nabla x,
   comp SS TT UU -> comp (cp x (M x) :: SS) TT UU.
-IH : induction on 1. intros !_ !_ !_ !M Hcomp. case Hcomp.
+IH : induction on 1. intros Hcomp. case Hcomp.
 - search.
 - _ HcompTail => permute (n1 n2) HcompTail.
   apply IH to *HcompTail with M = M n2, x = n1. search.
@@ -255,7 +255,7 @@ Theorem compose_map : forall G SS D TT W UU M N K T,
   ofsub G SS D -> ofsub D TT W -> comp SS TT UU ->
   {W |- of M T} -> {TT |- cp M N} -> {SS |- cp N K} -> {UU |- cp M K}.
 IH : induction on 4.
-intros !G !SS !D !TT !_ !_ !_ !_ !_ !T HofsubSS HofsubTT Hcomp Hof
+intros HofsubSS HofsubTT Hcomp Hof
   HcpTT HcpSS.
 case Hof.
 - case HcpTT. case HcpSS.
@@ -410,7 +410,7 @@ Theorem ofsub_strength : forall G SS D DD,
   exists TT, ofsub G TT D /\
     forall E, member E SS -> member E TT \/ exists X M, E = cp X M /\ fresh X D.
 IH : induction on 1.
-intros !_ !_ !_ !DD HctxD HctxDD HmemImp Hofsub.
+intros HctxD HctxDD HmemImp Hofsub.
 case HctxD.
 - witness nil. apply ofsub_ctx to Hofsub. split.
   + search.
@@ -418,7 +418,7 @@ case HctxD.
     case Hname. search.
 - !G1 !T HctxTail => HmemImpTail : assert forall E, member E G1 ->
     member E (DD n1).
-  + intros !E HmemG1. HmemOf : assert member (E n1) (of n1 T :: G1).
+  + intros HmemG1. HmemOf : assert member (E n1) (of n1 T :: G1).
     apply *HmemImp to *HmemOf. search.
   + !TT _ HmemImpG1 : apply IH to HctxTail HctxDD HmemImpTail
       Hofsub.
@@ -442,7 +442,7 @@ Theorem cp_strength : forall G SS D M N T TT,
   {TT |- cp M N} ->
   {SS |- cp M N}.
 IH : induction on 4.
-intros !G !SS !D !_ !_ !T !TT Hofsub Hof HmemImp Hcp.
+intros Hofsub Hof HmemImp Hcp.
 case Hcp.
 - search.
 - HcpM1 => case Hof.

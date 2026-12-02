@@ -64,7 +64,7 @@ Theorem ssubst : forall C D T T' S S', nabla x, ctx C D ->
   {D, sred x x |- sred (T x) (T' x)} -> {D |- sred S S'} ->
   {D |- sred (T S) (T' S')}.
 IH : induction on 2.
-intros !C !D !T !T' !S !S' !n1 Hctx HseqSred Hsred.
+intros Hctx HseqSred Hsred.
 case HseqSred.
 - %% case weak head step
   HwhTail HsredTail =>

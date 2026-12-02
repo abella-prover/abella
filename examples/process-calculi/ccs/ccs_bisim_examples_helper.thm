@@ -8,7 +8,7 @@ Type a,b,c,d name.
 
 Theorem bisim_par_null : forall P, bisim_up_to refl_t (par P null) P.
 CH : coinduction. intros. unfold.
-- intros !_ !_ HonePar.
+- intros HonePar.
   case HonePar.
   + !Pnext =>
     witness Pnext. split.
@@ -30,8 +30,8 @@ CH : coinduction. intros. unfold.
     * backchain *CH.
 
 Theorem bisim_par_comm : forall P Q, bisim_up_to refl_t (par P Q) (par Q P).
-CH : coinduction. intros !P !Q. unfold.
-- intros !_ !_ HonePar.
+CH : coinduction. intros. unfold.
+- intros HonePar.
   case HonePar.
   + !Pnext =>
     witness (par Q Pnext). split.
@@ -57,7 +57,7 @@ CH : coinduction. intros !P !Q. unfold.
     * witness (par Pnext Qnext). witness (par Qnext Pnext). split.
       -- search.
       -- backchain *CH.
-- intros !_ !_ HonePar.
+- intros HonePar.
   case HonePar.
   + !Qnext =>
     witness (par P Qnext). split.
@@ -86,8 +86,8 @@ CH : coinduction. intros !P !Q. unfold.
 
 Theorem bisim_par_assoc : forall P Q R,
   bisim_up_to refl_t (par (par P Q) R) (par P (par Q R)).
-CH : coinduction. intros !P !Q !R. unfold.
-- intros !_ !_ HonePar.
+CH : coinduction. intros. unfold.
+- intros HonePar.
   case HonePar.
   + HoneMid =>
     case HoneMid.
@@ -158,7 +158,7 @@ CH : coinduction. intros !P !Q !R. unfold.
         witness par P (par Qnext Rnext). split.
         ++ search.
         ++ backchain *CH.
-- intros !_ !_ HonePar.
+- intros HonePar.
   case HonePar.
   + !Pnext =>
     witness par (par Pnext Q) R. split.
@@ -232,7 +232,7 @@ CH : coinduction. intros !P !Q !R. unfold.
 
 Theorem bisim_par_assoc_left : forall P Q R,
   bisim_up_to refl_t (par (par P Q) R) (par (par P R) Q).
-intros !P !Q !R.
+intros.
 HbisimRefl : apply bisim_reflexive_ with P = par (par P Q) R.
 HbisimAssoc : apply bisim_par_assoc with P = P, Q = Q, R = R.
 HbisimComm : apply bisim_par_comm with P = P, Q = par Q R.

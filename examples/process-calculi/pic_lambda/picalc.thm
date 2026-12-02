@@ -67,7 +67,7 @@ IHsym : induction on 1. intros HstrEq. case HstrEq.
 /* P is equivalent to nu x P if x is not in P */
 
 Theorem nu_gen : forall P, str_eq P (nu x\P).
-intros !P.
+intros.
 unfold 20. exists nu x\par P null. search.
 
 %Definition of reduction
@@ -203,7 +203,7 @@ Theorem red_ker_tensor_par_cases : forall P Q R S,
    red_ker_tensor (par P Q) R S
    -> (exists T, red_ker_tensor P R T /\ str_eq S (par T Q))
       \/ exists T, red_ker_tensor Q R T /\ str_eq S (par P T).
-IHcases : induction on 1. intros !P !Q HredPar. case HredPar ; try search.
+IHcases : induction on 1. intros HredPar. case HredPar ; try search.
 - !Rp Hrec => Hih : apply *IHcases to *Hrec. case Hih.
   + !T => left. exists par T Rp. split.
     * search.
@@ -228,7 +228,7 @@ Theorem red_ker_exp_par_cases : forall P Q R S,
    red_ker_exp (par P Q) R S
    -> (exists T, red_ker_exp P R T /\ str_eq S (par T Q))
       \/ exists T, red_ker_exp Q R T /\ str_eq S (par P T).
-IHcases : induction on 1. intros !P !Q HredPar. case HredPar ; try search.
+IHcases : induction on 1. intros HredPar. case HredPar ; try search.
 - !Rp Hrec => Hih : apply *IHcases to *Hrec. case Hih.
   + !T => left. exists par T Rp. split.
     * search.

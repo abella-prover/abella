@@ -15,7 +15,7 @@ Theorem ex_bang_plus :
 Sound : apply bisim_sound. Sound : case Sound.
 unfold. backchain Sound. clear Sound.
 CH : coinduction. intros. unfold.
-- intros !_ !_ HoneRepl.
+- intros HoneRepl.
   case HoneRepl.
   + HonePlus =>
     case HonePlus.
@@ -51,7 +51,7 @@ CH : coinduction. intros. unfold.
       case HoneActA.
     * HoneActB =>
       case HoneActB.
-- intros !_ !_ HonePar.
+- intros HonePar.
   case HonePar.
   + HoneReplA =>
     case HoneReplA.
@@ -105,7 +105,7 @@ Theorem ex_bang_bang :
 Sound : apply bisim_sound. Sound : case Sound.
 unfold. backchain Sound. clear Sound.
 CH : coinduction. intros. unfold.
-- intros !_ !_ HoneRepl.
+- intros HoneRepl.
   case HoneRepl.
   + HoneRepl =>
     case HoneRepl.
@@ -129,7 +129,7 @@ CH : coinduction. intros. unfold.
   + HoneReplUp =>
     HoneActUp : case HoneReplUp.
     case HoneActUp.
-- intros !_ !_ HonePar.
+- intros HonePar.
   case HonePar.
   + HoneAct =>
     case HoneAct.

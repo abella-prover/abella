@@ -63,10 +63,10 @@ intros Heqf. case Heqf. search.
 
 Theorem eqf_downward : forall X L R,
   eqf (X :: L) (X :: R) -> eqf L R.
-intros !X !L !R Heqf. HeqfFwd HeqfBwd : case Heqf. unfold.
-  intros !N !S. HtkL : assert tk (s N) (X :: L) (X :: S).
+intros Heqf. HeqfFwd HeqfBwd : case Heqf. unfold.
+  intros. HtkL : assert tk (s N) (X :: L) (X :: S).
     HtkR : apply HeqfFwd to HtkL. case HtkR. search.
-  intros !N !S. HtkR : assert tk (s N) (X :: R) (X :: S).
+  intros. HtkR : assert tk (s N) (X :: R) (X :: S).
     HtkL : apply HeqfBwd to HtkR. case HtkL. search.
 
 Theorem eqf_eqi : forall L R,

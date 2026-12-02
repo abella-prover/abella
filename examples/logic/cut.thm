@@ -17,7 +17,7 @@ Define ctx : olist -> prop by
 Theorem ctx_lemma :
   forall E L, ctx L -> member E L -> exists A, E = hyp A.
 IH : induction on 1.
-intros !E !L Hctx Hmem. case Hctx.
+intros Hctx Hmem. case Hctx.
 - case Hmem.
 - HctxSub =>
   case Hmem.
@@ -29,7 +29,7 @@ intros !E !L Hctx Hmem. case Hctx.
 Theorem bot_inv : forall L C,
   ctx L -> {L |- conc bot} -> {L |- conc C}.
 IH : induction on 2.
-intros !L !C Hctx Hseq. case Hseq.
+intros Hctx Hseq. case Hseq.
 - search.
 - search.
 - _ HseqAnd =>
@@ -55,7 +55,7 @@ intros !L !C Hctx Hseq. case Hseq.
 Theorem and_left_inv : forall L C1 C2,
   ctx L -> {L |- conc (and C1 C2)} -> {L |- conc C1}.
 IH : induction on 2.
-intros !L !C1 !C2 Hctx Hseq. case Hseq.
+intros Hctx Hseq. case Hseq.
 - search.
 - search.
 - search.
@@ -82,7 +82,7 @@ intros !L !C1 !C2 Hctx Hseq. case Hseq.
 Theorem and_right_inv : forall L C1 C2,
   ctx L -> {L |- conc (and C1 C2)} -> {L |- conc C2}.
 IH : induction on 2.
-intros !L !C1 !C2 Hctx Hseq. case Hseq.
+intros Hctx Hseq. case Hseq.
 - search.
 - search.
 - search.
@@ -109,7 +109,7 @@ intros !L !C1 !C2 Hctx Hseq. case Hseq.
 Theorem imp_inv : forall L C1 C2,
   ctx L -> {L |- conc (imp C1 C2)} -> {L, hyp C1 |- conc C2}.
 IH : induction on 2.
-intros !L !C1 !C2 Hctx Hseq. case Hseq.
+intros Hctx Hseq. case Hseq.
 - search.
 - search.
 - _ HseqAnd =>
@@ -136,7 +136,7 @@ intros !L !C1 !C2 Hctx Hseq. case Hseq.
 Theorem all_inv : forall L C,
   ctx L -> {L |- conc (all C)} -> nabla x, {L |- conc (C x)}.
 IH : induction on 2.
-intros !L !C !n1 Hctx Hseq. case Hseq.
+intros Hctx Hseq. case Hseq.
 - search.
 - search.
 - _ HseqAnd =>
@@ -165,7 +165,7 @@ Theorem cut_admissibility : forall L K C,
     {L |- conc K} -> {L, hyp K |- conc C} -> {L |- conc C}.
 IHform : induction on 1.
 IHheight : induction on 4.
-intros !L !K !C HformK Hctx HseqK HseqCut. case HseqCut.
+intros HformK Hctx HseqK HseqCut. case HseqCut.
 - HhypC =>
   Hfocus HmemHK : case HhypC.
   case HmemHK.
@@ -221,7 +221,7 @@ intros !L !K !C HformK Hctx HseqK HseqCut. case HseqCut.
       {L1 |- conc (or A B)} -> {L1, hyp A |- conc D} ->
       {L1, hyp B |- conc D} -> {L1 |- conc D}.
     -- IHor : induction on 2.
-      intros !L1 !D HctxOr HseqOr HseqAOr HseqBOr. case HseqOr.
+      intros HctxOr HseqOr HseqAOr HseqBOr. case HseqOr.
       * search.
       * search.
       * _ HseqAndOr =>
@@ -305,7 +305,7 @@ intros !L !K !C HformK Hctx HseqK HseqCut. case HseqCut.
       {L1 |- conc (ex A)} -> {L1, hyp (A x) |- conc D} ->
       {L1 |- conc D}.
     -- IHex : induction on 2.
-      intros !L1 !D !n1 HctxEx HseqEx HseqAEx. case HseqEx.
+      intros HctxEx HseqEx HseqAEx. case HseqEx.
       * search.
       * search.
       * _ HseqAndEx =>

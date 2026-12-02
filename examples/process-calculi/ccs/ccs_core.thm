@@ -113,7 +113,7 @@ Define transitive_rel : (proc -> proc -> prop) -> prop by
   transitive_rel Rel := forall P Q R, Rel P Q -> Rel Q R -> Rel P R.
 
 Theorem bisim_transitive : transitive_rel (bisim_up_to refl_t).
-unfold. CH : coinduction. intros !P !Q !R HbisimPQ HbisimQR.
+unfold. CH : coinduction. intros HbisimPQ HbisimQR.
 HbisimPToQ HbisimQToP : case HbisimPQ.
 HbisimQToR HbisimRToQ : case HbisimQR. unfold.
 - intros HstepP.

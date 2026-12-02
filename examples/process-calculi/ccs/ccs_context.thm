@@ -15,7 +15,7 @@ Theorem concat_ctx2 : forall C1 C2 P1 P2 P3 Q1 Q2 Q3,
   at C1 Q1 Q2 -> at C2 Q2 Q3 ->
   exists C3, at C3 P1 P3 /\ at C3 Q1 Q3.
 IH : induction on 2.
-intros !C1 !C2 !P1 !P2 !P3 !Q1 !Q2 !Q3 Hctx1 Hctx2 Hctx3 Hctx4.
+intros Hctx1 Hctx2 Hctx3 Hctx4.
 case Hctx2.
 - case Hctx4. search.
 - HctxSub =>
@@ -51,7 +51,7 @@ CH : coinduction. intros. unfold.
 
 Theorem context_substitutive : substitutive_rel (bisim_up_to context_t).
 unfold. CH : coinduction.
-intros !P1 !P2 !C !Q1 !Q2 Hctx1 Hctx2 HbisimPQ. unfold.
+intros Hctx1 Hctx2 HbisimPQ. unfold.
 % from P
 - intros !_ !Pstep Hstep.
   HfaithDisj : apply ctx_faithful to Hctx1 *Hstep.

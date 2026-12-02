@@ -145,10 +145,13 @@ let current_name () =
   | Some sc -> Some sc.Scope.name
   | None -> None
 
-let instance_prefix name =
+let current_prefix () =
   match current_scope () with
-  | Some sc -> sc.Scope.path @ [name]
-  | None -> [name]
+  | Some sc -> sc.Scope.path
+  | None -> []
+
+let instance_prefix name =
+  current_prefix () @ [name]
 
 let template_of_scope sc = Template.{
   name = sc.Scope.name ;
@@ -1134,11 +1137,8 @@ let rename_path ~from ~to_ name =
     if to_ = "" then name else to_ ^ "." ^ name
   else if name = from then to_
   else if starts_with (from ^ ".") name then
-    let rest =
-      String.sub name (String.length from)
-        (String.length name - String.length from)
-    in
-    to_ ^ rest
+    let rest = strip_prefix from name in
+    if to_ = "" then rest else to_ ^ "." ^ rest
   else
     name
 
@@ -1592,6 +1592,7 @@ let target_local_names ~renamer decls =
   (List.unique consts, List.unique kinds)
 
 let replay_imported_decls ~record decls =
+  let bound_tyvars = all_params () in
   let replay decl =
     match decl with
     | CImport _ ->
@@ -1600,10 +1601,58 @@ let replay_imported_decls ~record decls =
         failwith "Unexpected command in a compiled reasoning module"
     | _ ->
         Artifact.install_compiled_decl
-          ~strat_errors:true ~subordinate:true decl ;
+          ~strat_errors:true ~subordinate:true ~bound_tyvars decl ;
         record decl
   in
   List.iter replay decls
+
+let check_import_collisions decls =
+  let (ktable, ctable) = !sign in
+  let check_decl decl =
+    begin match current_scope () with
+    | Some sc ->
+        let items =
+          items_of_compiled ~local:relative_to_current_scope decl
+        in
+        check_shadowing sc items
+    | None -> ()
+    end ;
+    match decl with
+    | CKind (ids, _) ->
+        List.iter begin fun id ->
+          if Itab.mem id ktable then
+            failwithf
+              "Type constructor %s already exists in the current environment"
+              id
+        end ids
+    | CType (ids, _, ty) ->
+        let kind =
+          if is_predicate_ty ty then "Predicate" else "Constant"
+        in
+        List.iter begin fun id ->
+          if Itab.mem id ctable then
+            failwithf
+              "%s %s already exists in the current environment"
+              kind id
+        end ids
+    | CDefine (_, _, idtys, _) ->
+        List.iter begin fun (id, _) ->
+          if Itab.mem id ctable then
+            failwithf
+              "Predicate %s already exists in the current environment"
+              id
+        end idtys
+    | CTheorem (id, _, _, fin) ->
+        if Prover.has_lemma id then
+          let kind =
+            if fin = Axiomatic then "Axiom" else "Theorem"
+          in
+          failwithf
+            "%s %s already exists in the current environment"
+            kind id
+    | CImport _ | CClose _ | CSuspend _ -> ()
+  in
+  List.iter check_decl decls
 
 let import_module
     ~(load : modname:string -> artifact) ~record mi =
@@ -1612,19 +1661,20 @@ let import_module
     | Some alias -> alias
     | None -> default_name
   in
-  if List.mem name (all_params ()) then
-    failwithf "Module name %s is already used as a module parameter" name ;
   begin match mi.alias with
-  | None ->
-      if find_instance name <> None then
-        failwithf "Module %s has already been imported" name
+  | None -> ()
   | Some alias ->
+      if List.mem alias (all_params ()) then
+        failwithf "Module name %s is already used as a module parameter" alias ;
       if find_instance alias <> None then
         failwithf "Module name %s is already imported" alias ;
       if find_template alias <> None then
         failwithf "Module name %s is already in use" alias
   end ;
-  let prefix = instance_prefix name in
+  let prefix = match mi.alias with
+    | Some alias -> instance_prefix alias
+    | None -> current_prefix ()
+  in
   let source_decls, from, params, args, is_instance =
     match target with
     | Target.Template template ->
@@ -1705,6 +1755,9 @@ let import_module
   let target_consts, target_kinds =
     target_local_names ~renamer source_decls
   in
+  let target_consts =
+    List.filter (fun id -> not (List.mem_assoc id pred_map)) target_consts
+  in
   List.iter begin fun (key, _) ->
     match find_decl_by_id key.Target.prefixed materialized with
     | Some (CType (_, _, ty)) ->
@@ -1762,8 +1815,17 @@ let import_module
     | _ -> failwithf "Cannot classify predicate key %s" key.source
   end pred_pairs ;
   let axiom_map =
-    List.map (fun (key, value) -> (key.Target.prefixed, value.Values.tag))
+    List.map (fun (key, (value : Values.axiom)) ->
+        (key.Target.prefixed, value))
       axiom_pairs
+  in
+  let is_same_axiom id (value : Values.axiom) =
+    mi.alias = None &&
+    (id = value.name ||
+     (in_module () &&
+      match lookup_item (relative_to_current_scope id) with
+      | Some it -> it.Item.name = value.name
+      | None -> false))
   in
   let final =
     List.filter_map begin fun decl ->
@@ -1775,11 +1837,11 @@ let import_module
           if ids = [] then None else Some (CType (ids, typarams, ty))
       | CTheorem (id, tys, stmt, fin) ->
           let stmt = map_metaterm_constants substitute stmt in
-          let fin = match List.assoc_opt id axiom_map with
-            | Some fin -> fin
-            | None -> fin
-          in
-          Some (CTheorem (id, tys, stmt, fin))
+          begin match List.assoc_opt id axiom_map with
+          | Some value when is_same_axiom id value -> None
+          | Some value -> Some (CTheorem (id, tys, stmt, value.Values.tag))
+          | None -> Some (CTheorem (id, tys, stmt, fin))
+          end
       | CDefine (flavor, typarams, idtys, clauses) ->
           let clauses =
             List.map (fun cl ->
@@ -1793,15 +1855,20 @@ let import_module
           failwith "Unexpected declaration in a reasoning module"
     end materialized
   in
+  check_import_collisions final ;
   replay_imported_decls ~record final ;
-  let instance = Instance.{
-    name = name ;
-    source = source ;
-    prefix = prefix ;
-    decls = final ;
-    tyargs = args ;
-  } in
-  add_instance instance ;
+  begin match mi.alias with
+  | Some alias ->
+      let instance = Instance.{
+        name = alias ;
+        source = source ;
+        prefix = prefix ;
+        decls = final ;
+        tyargs = args ;
+      } in
+      add_instance instance
+  | None -> ()
+  end ;
   Output.msg_printf "Imported module %s." name
 
 let show_module ~(load : modname:string -> artifact) src =

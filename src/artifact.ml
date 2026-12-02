@@ -252,7 +252,8 @@ let update_subordination_metaterm mt =
   ignore @@
   Metaterm.map_on_tys (fun ty -> update_subordination_ty ty ; ty) mt
 
-let install_compiled_decl ?strat_errors ?(subordinate=false) decl =
+let install_compiled_decl
+    ?strat_errors ?(subordinate=false) ?(bound_tyvars=[]) decl =
   match decl with
   | CTheorem (name, tys, stmt, fin) ->
       if subordinate then update_subordination_metaterm stmt ;
@@ -267,7 +268,7 @@ let install_compiled_decl ?strat_errors ?(subordinate=false) decl =
           update_subordination_metaterm cl.head ;
           update_subordination_metaterm cl.body
         end clauses ;
-        Checks.ensure_no_schm_clauses typarams clauses
+        Checks.ensure_no_schm_clauses (typarams @ bound_tyvars) clauses
       end ;
       let idptys =
         List.map (fun (id, ty) -> (id, {vars = typarams ; ty})) idtys

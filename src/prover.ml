@@ -240,6 +240,7 @@ let subgoal_max_at dp =
 
 (* Lemmas *)
 
+let has_lemma name = H.mem lemmas name
 let add_lemma ?(fin=Finished) name tys lemma =
   let ovr = if H.mem lemmas name then `replace else `append in
   H.replace lemmas name (tys, lemma) ;

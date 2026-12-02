@@ -57,9 +57,13 @@ Import Module L2 = "List"[bool].
 
 A quoted target names a `.thmod` file without its extension. A type
 argument list is required for a parameterized template, in the order of
-its parameters. An alias changes only the import prefix; it does not
-change the target's keys. Items are then available as `L.contains`,
-`L.lcons`, and so on.
+its parameters. With an alias (`L = ...`), items are available under the
+prefix `L.` (such as `L.contains`, `L.lcons`), and `L` is registered as
+an imported instance. Without an alias (`Import Module "List"[nat].` or
+`Import Module Counter.`), items are imported directly into the current
+environment without a prefix, and the import fails if any imported item
+already exists in the current environment. An alias changes only the
+import prefix; it does not change the target's keys.
 
 An unquoted target names a nested module or an existing instance in
 scope. An instance is already instantiated; supplying brackets to it is

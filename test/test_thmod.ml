@@ -99,6 +99,58 @@ let run_thmod dir name source =
   | D.Setup.AbellaExit _ -> `Error (Output.collected_messages ())
   | e -> `Error (Printexc.to_string e)
 
+let run_thm dir name source =
+  let path = Filename.concat dir (name ^ ".thm") in
+  write_file path source ;
+  State.reload D.initial_snapshot ;
+  Thmod.reset () ;
+  State.Undo.set_enabled false ;
+  D.Setup.compiling := [] ;
+  D.Setup.mode := `batch ;
+  D.Setup.annotate := false ;
+  D.Setup.recurse := false ;
+  D.Setup.import_mode := `thc ;
+  D.Setup.trust_compiled := false ;
+  D.Setup.unfinished := [] ;
+  D.Setup.file_kind := `thm ;
+  D.Setup.input := path ;
+  let module Src = (val Thm.read path) in
+  D.Setup.compiled := None ;
+  D.Setup.lexbuf := Src.lex true ;
+  Output.collect_mode () ;
+  ignore (Output.drain ()) ;
+  let rec drive state =
+    try
+      match D.process1 state with
+      | Ok state -> drive state
+      | Error _ -> drive state
+    with
+    | D.Setup.AbellaExit 0 -> ()
+    | D.Setup.AbellaExit n -> raise (D.Setup.AbellaExit n)
+  in
+  try
+    drive D.Process_top ;
+    `Ok (Output.collected_messages ())
+  with
+  | D.Setup.AbellaExit _ -> `Error (Output.collected_messages ())
+  | e -> `Error (Printexc.to_string e)
+
+let expect_thm_error dir name source needle =
+  match run_thm dir name source with
+  | `Ok _ -> Alcotest.fail ("expected an error containing " ^ needle)
+  | `Error msg ->
+      let found =
+        let n = String.length needle in
+        let rec spin i =
+          i + n <= String.length msg &&
+          (String.sub msg i n = needle || spin (i + 1))
+        in
+        spin 0
+      in
+      Alcotest.check Alcotest.bool
+        (Printf.sprintf "error %S contains %S" msg needle)
+        true found
+
 let native_compile_thmod dir name source =
   match run_thmod dir name source with
   | `Ok bytes -> bytes
@@ -783,8 +835,17 @@ Module NestA.
   Module N.
     Type p u -> prop.
   End N.
-  Import Module N.
+  Import Module I = N.
 End NestA.
+|}) ;
+      ignore (native_compile_thmod dir "NestAUndotted" {|
+Module NestAUndotted.
+  Kind u type.
+  Module N.
+    Type p u -> prop.
+  End N.
+  Import Module N.
+End NestAUndotted.
 |}) ;
       ignore (native_compile_thmod dir "NestB" {|
 Module NestB.
@@ -796,23 +857,34 @@ End NestB.
 |}) ;
       begin match run_thmod dir "UseNestA" {|
 Module UseNestA.
-  Import Module "NestA".
-  Type c NestA.u.
-  Theorem t : NestA.N.p c -> NestA.N.p c.
+  Import Module A = "NestA".
+  Type c A.u.
+  Theorem t : A.I.p c -> A.I.p c.
   intros. search.
 End UseNestA.
 |} with
       | `Ok _ -> ()
       | `Error msg -> Alcotest.fail msg
       end ;
+      begin match run_thmod dir "UseNestAUndotted" {|
+Module UseNestAUndotted.
+  Import Module "NestAUndotted".
+  Type c u.
+  Theorem t : p c -> p c.
+  intros. search.
+End UseNestAUndotted.
+|} with
+      | `Ok _ -> ()
+      | `Error msg -> Alcotest.fail msg
+      end ;
       expect_thmod_error dir "UseNestB" {|
 Module UseNestB.
-  Import Module "NestB".
-  Type c NestB.u.
-  Theorem t : NestB.N.p c -> NestB.N.p c.
+  Import Module B = "NestB".
+  Type c B.u.
+  Theorem t : B.N.p c -> B.N.p c.
   intros. search.
 End UseNestB.
-|} "Unknown item NestB.N.p"
+|} "Unknown item B.N.p"
     end
   end
 
@@ -989,7 +1061,7 @@ Module DuplicateImport.
   Import Module "Box5"[u].
   Import Module "Box5"[u].
 End DuplicateImport.
-|} "already been imported" ;
+|} "already exists in this module" ;
       ignore (native_compile_thmod dir "EarlierInstance" {|
 Module EarlierInstance.
   Kind u type.
@@ -1189,6 +1261,189 @@ End TacticalMod.
     end
   end
 
+let test_import_unnamed () =
+  with_session begin fun () ->
+    with_temp_dir begin fun dir ->
+      ignore (native_compile_thmod dir "EqU" {|
+Module EqU[T].
+  Type eq T -> T -> prop.
+  Axiom refl : forall (x:T), eq x x.
+  Theorem use_refl : forall (x:T), eq x x.
+  intros. apply refl with x = x. search.
+End EqU.
+|}) ;
+      ignore (native_compile_thmod dir "KeysU" {|
+Module KeysU[T].
+  Type p T -> prop.
+  Type q T -> prop.
+  Theorem pq : forall (x:T), p x -> q x -> q x.
+  intros. search.
+End KeysU.
+|}) ;
+      (* Top-level .thm unnamed import with same-name pred and axiom *)
+      begin match run_thm dir "UseEqSame" {|
+Kind nat type.
+Define eq : nat -> nat -> prop by
+  eq X X.
+Theorem refl : forall (x:nat), eq x x.
+intros. search.
+Import Module "EqU"[nat] with eq := eq, refl := refl.
+Theorem check : forall (x:nat), eq x x.
+intros. apply use_refl with x = x. search.
+|} with
+      | `Ok _ -> ()
+      | `Error msg -> Alcotest.fail msg
+      end ;
+      (* Top-level .thm unnamed import with different-name axiom introduces alias *)
+      begin match run_thm dir "UseEqAlias" {|
+Kind nat type.
+Define eq : nat -> nat -> prop by
+  eq X X.
+Theorem nat_refl : forall (x:nat), eq x x.
+intros. search.
+Import Module "EqU"[nat] with eq := eq, refl := nat_refl.
+Theorem check : forall (x:nat), eq x x.
+intros. apply refl with x = x. search.
+|} with
+      | `Ok _ -> ()
+      | `Error msg -> Alcotest.fail msg
+      end ;
+      (* Inline module unnamed import, followed by named import of same template *)
+      begin match run_thm dir "UseInline" {|
+Kind nat type.
+Type z nat.
+Module BoxInline[T].
+  Kind box type.
+  Type mk T -> box.
+  Theorem t : forall (x:T), mk x = mk x.
+  intros. search.
+End BoxInline.
+Import Module BoxInline[nat].
+Import Module B = BoxInline[nat].
+Theorem check : mk z = mk z /\ B.mk z = B.mk z.
+split.
+  apply t with x = z. search.
+  apply B.t with x = z. search.
+|} with
+      | `Ok _ -> ()
+      | `Error msg -> Alcotest.fail msg
+      end ;
+      (* Unnamed re-import of an existing named instance *)
+      begin match run_thm dir "ReimportInst" {|
+Kind u type.
+Type r u -> prop.
+Import Module K = "KeysU"[u] with p := r.
+Import Module K with q := r.
+Theorem check : forall (x:u), r x -> r x.
+intros. apply pq to H1 H1. search.
+|} with
+      | `Ok _ -> ()
+      | `Error msg -> Alcotest.fail msg
+      end ;
+      (* Unnamed import of parameterized module with Define using enclosing module param *)
+      ignore (native_compile_thmod dir "ParamList" {|
+Module ParamList[El].
+  Type is_el El -> prop.
+  Define is_list : list El -> prop by
+  ; is_list nil
+  ; is_list (A :: L) := is_el A /\ is_list L.
+End ParamList.
+|}) ;
+      begin match run_thmod dir "ParamUse" {|
+Module ParamUse[El].
+  Type is_el El -> prop.
+  Import Module "ParamList"[El] with is_el := is_el.
+  Theorem nil_is_list : is_list nil.
+  search.
+End ParamUse.
+|} with
+      | `Ok _ -> ()
+      | `Error msg -> Alcotest.fail msg
+      end ;
+      (* Unnamed import does not register an Instance for Show Module *)
+      expect_thm_error dir "NoInstance" {|
+Kind u type.
+Type r u -> prop.
+Import Module "KeysU"[u] with p := r.
+Show Module KeysU.
+|} "Unknown module KeysU"
+    end
+  end
+
+let test_import_unnamed_collisions () =
+  with_session begin fun () ->
+    with_temp_dir begin fun dir ->
+      ignore (native_compile_thmod dir "ColKind" {|
+Module ColKind.
+  Kind u type.
+  Type c u.
+End ColKind.
+|}) ;
+      ignore (native_compile_thmod dir "ColConst" {|
+Module ColConst[T].
+  Type c T.
+End ColConst.
+|}) ;
+      ignore (native_compile_thmod dir "ColDef" {|
+Module ColDef[T].
+  Define p : T -> prop by
+    p X.
+End ColDef.
+|}) ;
+      ignore (native_compile_thmod dir "ColThm" {|
+Module ColThm.
+  Kind fresh type.
+  Theorem t : true.
+  search.
+End ColThm.
+|}) ;
+      (* Top-level Kind collision (identical kind) *)
+      expect_thm_error dir "TopKind" {|
+Kind u type.
+Import Module "ColKind".
+|} "Type constructor u already exists" ;
+      (* Top-level Constant collision (identical type) *)
+      expect_thm_error dir "TopConst" {|
+Kind u type.
+Type c u.
+Import Module "ColConst"[u].
+|} "Constant c already exists" ;
+      (* Top-level Define collision *)
+      expect_thm_error dir "TopDef" {|
+Kind u type.
+Define p : u -> prop by
+  p X.
+Import Module "ColDef"[u].
+|} "Predicate p already exists" ;
+      (* Top-level Theorem collision fails instead of overriding *)
+      expect_thm_error dir "TopThm" {|
+Theorem t : true.
+search.
+Import Module "ColThm".
+|} "Theorem t already exists" ;
+      (* Atomicity: collision on second item leaves first item uninstalled *)
+      begin match run_thm dir "AtomicFail" {|
+Theorem t : true.
+search.
+Import Module "ColThm".
+|} with
+      | `Ok _ -> Alcotest.fail "expected collision error"
+      | `Error _ ->
+          Alcotest.check Alcotest.bool "first item not installed" false
+            (Term.Itab.mem "fresh" (fst !Typing.sign))
+      end ;
+      (* Shadowing an enclosing module item *)
+      expect_thmod_error dir "ShadowEnclosing" {|
+Module ShadowEnclosing.
+  Kind u type.
+  Module Inner.
+    Import Module "ColKind".
+  End Inner.
+End ShadowEnclosing.
+|} "shadows a declaration in an enclosing module"
+    end
+  end
+
 let tests =
   suite "thmod" [
       test_case "read_thmod defaults" test_read_thmod_defaults ;
@@ -1208,6 +1463,8 @@ let tests =
       test_case "import nested strict" test_import_nested_strict ;
       test_case "import dotted key" test_import_dotted_key ;
       test_case "import multiple instances" test_import_multiple_instances ;
+      test_case "import unnamed" test_import_unnamed ;
+      test_case "import unnamed collisions" test_import_unnamed_collisions ;
       test_case "import errors" test_import_errors ;
       test_case "tags split and import" test_tags_split_and_import ;
       test_case "tags alias" test_tags_alias ;

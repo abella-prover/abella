@@ -251,8 +251,6 @@ let get_lemma_tag name =
   try H.find lemma_tags name with
   | Not_found ->
       failwithf "Could not find theorem named %S" name
-let set_lemma_tag name fin =
-  H.replace lemma_tags name fin
 let remove_globals names =
   List.iter begin fun name ->
     H.remove lemmas name ;

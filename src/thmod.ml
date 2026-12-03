@@ -1697,14 +1697,20 @@ let can_merge_define flavor typarams idtys clauses =
             end clauses def.clauses
           end (List.permute (List.length def.typarams) def.typarams)
 
-(* Lattice: Unfinished < Finished and Axiomatic < Finished;
-   Unfinished and Axiomatic are incomparable. *)
-let fin_lub a b =
-  match a, b with
-  | Finished, _ | _, Finished -> Some Finished
-  | Unfinished, Unfinished -> Some Unfinished
-  | Axiomatic, Axiomatic -> Some Axiomatic
-  | Unfinished, Axiomatic | Axiomatic, Unfinished -> None
+(* One-way merge order: incoming <= existing, so an existing Finished
+   theorem can discharge an incoming Axiomatic/Unfinished lemma, but an
+   existing Axiomatic/Unfinished lemma is never promoted. *)
+let fin_le ~incoming ~existing =
+  match existing, incoming with
+  | Finished, _ -> true
+  | Unfinished, Unfinished -> true
+  | Axiomatic, Axiomatic -> true
+  | _ -> false
+
+let fin_label = function
+  | Finished -> "theorem"
+  | Unfinished -> "unfinished theorem"
+  | Axiomatic -> "axiom"
 
 let can_merge_theorem id tys stmt fin =
   let in_scope_ok =
@@ -1717,82 +1723,44 @@ let can_merge_theorem id tys stmt fin =
             it.name = id
         | None -> false
   in
-  if not (in_scope_ok && Prover.has_lemma id) then None
+  if not (in_scope_ok && Prover.has_lemma id) then false
   else
     let (existing_tys, existing_stmt) = Prover.get_generic_lemma id in
     let existing_tag = Prover.get_lemma_tag id in
-    match fin_lub existing_tag fin with
-    | None -> None
-    | Some lub ->
-        if statements_match
-             ~key_params:tys ~key_stmt:stmt
-             ~value_params:existing_tys ~value_stmt:existing_stmt
-        then
-          Some (if lub <> existing_tag then Some lub else None)
-        else
-          None
-
-let upgrade_lemma_tag id fin =
-  Prover.set_lemma_tag id fin ;
-  if fin = Finished then begin
-    Setup.axioms := List.filter (fun n -> n <> id) !Setup.axioms ;
-    Setup.unfinished := List.filter (fun n -> n <> id) !Setup.unfinished
-  end ;
-  match !env.stack with
-  | [] ->
-      Thm.comp_content :=
-        List.map begin function
-          | CTheorem (n, tys, stmt, _) when n = id ->
-              CTheorem (n, tys, stmt, fin)
-          | decl -> decl
-        end !Thm.comp_content
-  | sc :: rest ->
-      let sort = if fin = Axiomatic then Item.Axiom else Item.Theorem in
-      let items =
-        List.map (fun it ->
-            if it.Item.name = id then Item.{ it with sort } else it)
-          sc.Scope.items
-      in
-      let content =
-        List.map begin function
-          | CTheorem (n, tys, stmt, _) when n = id ->
-              CTheorem (n, tys, stmt, fin)
-          | decl -> decl
-        end sc.Scope.content
-      in
-      let sc = Scope.{ sc with items ; content } in
-      env := { !env with stack = sc :: rest }
+    if not (statements_match
+              ~key_params:tys ~key_stmt:stmt
+              ~value_params:existing_tys ~value_stmt:existing_stmt)
+    then false
+    else if fin_le ~incoming:fin ~existing:existing_tag then true
+    else
+      let local = relative_to_current_scope id in
+      let where = if in_module () then " in this module" else "" in
+      failwithf "%s %s%s cannot be merged with existing %s %s"
+        (String.capitalize_ascii (fin_label fin)) local where
+        (fin_label existing_tag) local
 
 let merge_undotted_decls decls =
   let (ktable, ctable) = !sign in
-  let upgrades = ref [] in
-  let decls =
-    List.filter_map begin function
-      | CKind (ids, knd) ->
-          let ids =
-            List.filter (fun id -> not (can_merge_kind ktable id knd)) ids
-          in
-          if ids = [] then None else Some (CKind (ids, knd))
-      | CType (ids, typarams, ty) ->
-          let pty = { vars = typarams ; ty } in
-          let ids =
-            List.filter (fun id -> not (can_merge_const ctable id pty)) ids
-          in
-          if ids = [] then None else Some (CType (ids, typarams, ty))
-      | CDefine (flavor, typarams, idtys, clauses) as decl ->
-          if can_merge_define flavor typarams idtys clauses then None
-          else Some decl
-      | CTheorem (id, tys, stmt, fin) as decl ->
-          begin match can_merge_theorem id tys stmt fin with
-          | None -> Some decl
-          | Some upgrade ->
-              Option.iter (fun lub -> upgrades := (id, lub) :: !upgrades) upgrade ;
-              None
-          end
-      | decl -> Some decl
-    end decls
-  in
-  (decls, List.rev !upgrades)
+  List.filter_map begin function
+    | CKind (ids, knd) ->
+        let ids =
+          List.filter (fun id -> not (can_merge_kind ktable id knd)) ids
+        in
+        if ids = [] then None else Some (CKind (ids, knd))
+    | CType (ids, typarams, ty) ->
+        let pty = { vars = typarams ; ty } in
+        let ids =
+          List.filter (fun id -> not (can_merge_const ctable id pty)) ids
+        in
+        if ids = [] then None else Some (CType (ids, typarams, ty))
+    | CDefine (flavor, typarams, idtys, clauses) as decl ->
+        if can_merge_define flavor typarams idtys clauses then None
+        else Some decl
+    | CTheorem (id, tys, stmt, fin) as decl ->
+        if can_merge_theorem id tys stmt fin then None
+        else Some decl
+    | decl -> Some decl
+  end decls
 
 let check_import_collisions decls =
   let (ktable, ctable) = !sign in
@@ -2043,11 +2011,10 @@ let import_module
           failwith "Unexpected declaration in a reasoning module"
     end materialized
   in
-  let final, tag_upgrades =
-    if mi.alias = None then merge_undotted_decls final else (final, [])
+  let final =
+    if mi.alias = None then merge_undotted_decls final else final
   in
   check_import_collisions final ;
-  List.iter (fun (id, fin) -> upgrade_lemma_tag id fin) tag_upgrades ;
   replay_imported_decls ~record final ;
   begin match mi.alias with
   | Some alias ->

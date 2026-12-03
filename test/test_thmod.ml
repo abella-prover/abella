@@ -1560,28 +1560,25 @@ End LatFin.
         Alcotest.check Alcotest.bool (name ^ " merged tag") true
           (tag = Some expected_tag)
       in
-      check_merged_tag "LatAxFin" {|
+      (* One-way Theorem/Axiom/Unfinished merge: incoming <= existing *)
+      expect_thmod_error dir "LatAxFin" {|
 Module LatAxFin.
   Import Module "LatAx".
   Import Module "LatFin".
 End LatAxFin.
-|} Finished ;
-      Alcotest.check Alcotest.bool "ax upgraded not in axioms" false
-        (List.mem "lem" !(D.Setup.axioms)) ;
+|} "Theorem lem in this module cannot be merged with existing axiom lem" ;
       check_merged_tag "LatFinAx" {|
 Module LatFinAx.
   Import Module "LatFin".
   Import Module "LatAx".
 End LatFinAx.
 |} Finished ;
-      check_merged_tag "LatUnfinFin" {|
+      expect_thmod_error dir "LatUnfinFin" {|
 Module LatUnfinFin.
   Import Module "LatUnfin".
   Import Module "LatFin".
 End LatUnfinFin.
-|} Finished ;
-      Alcotest.check Alcotest.bool "unfin upgraded not in unfinished" false
-        (List.mem "lem" !(D.Setup.unfinished)) ;
+|} "Theorem lem in this module cannot be merged with existing unfinished theorem lem" ;
       check_merged_tag "LatFinUnfin" {|
 Module LatFinUnfin.
   Import Module "LatFin".
@@ -1593,13 +1590,13 @@ Module LatUnfinAx.
   Import Module "LatUnfin".
   Import Module "LatAx".
 End LatUnfinAx.
-|} "already exists in this module" ;
+|} "Axiom lem in this module cannot be merged with existing unfinished theorem lem" ;
       expect_thmod_error dir "LatAxUnfin" {|
 Module LatAxUnfin.
   Import Module "LatAx".
   Import Module "LatUnfin".
 End LatAxUnfin.
-|} "already exists in this module" ;
+|} "Unfinished theorem lem in this module cannot be merged with existing axiom lem" ;
       (* Shadowing an enclosing module item *)
       expect_thmod_error dir "ShadowEnclosing" {|
 Module ShadowEnclosing.

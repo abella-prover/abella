@@ -94,14 +94,13 @@ imports work:
 - An identical `Define` (same flavor and clauses, up to permutation
   of its type parameters) is skipped.
 - An identical `Theorem`/`Axiom`/unfinished theorem (same statement,
-  up to parameter renaming) is skipped, computing the least upper
-  bound of the proof statuses: `Unfinished < Finished` and
-  `Axiomatic < Finished`. A finished proof therefore discharges an
-  earlier axiom or unfinished theorem of the same statement, and the
-  stored tag, the axiom/unfinished lists, and the compiled content
-  are upgraded together. `Unfinished` and `Axiomatic` are
-  incomparable, so mixing those two for the same statement is still a
-  collision.
+  up to parameter renaming) is skipped only when the existing
+  declaration is at least as strong as the incoming one. A finished
+  theorem therefore absorbs an identical incoming axiom or unfinished
+  theorem, but an existing axiom or unfinished theorem is never
+  upgraded by an incoming finished proof; that is a collision.
+  Likewise, `Unfinished` and `Axiomatic` do not merge with each other
+  in either order.
 
 Any other duplicate `Kind`, constant, predicate, definition, or
 theorem/axiom name is an error. Collision checking happens before

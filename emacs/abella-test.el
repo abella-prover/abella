@@ -124,6 +124,48 @@
     (forward-line 2)
     (should (= (abella--compute-indent) 2))))
 
+(ert-deftest abella-test-indent-define-bodies ()
+  "Clause bodies stay one level out from the head content."
+  (with-temp-buffer
+    (insert "Module M.\n\n"
+            "  Define perm : nat -> nat -> prop by\n"
+            "  ; perm nil nil\n"
+            "  ; perm K L :=\n"
+            "      exists Ki Li A,\n"
+            "        adj Ki A K /\\\n"
+            "        adj Li A L /\\\n"
+            "        perm Ki Li.\n")
+    (abella-mode)
+    (goto-char (point-min))
+    (let ((line-no 1)
+          (want '((3 . 2) (4 . 2) (5 . 2) (6 . 6) (7 . 8) (8 . 8) (9 . 8))))
+      (while (not (eobp))
+        (when (assq line-no want)
+          (should (= (abella--compute-indent) (cdr (assq line-no want))))
+          (should (= (current-indentation) (cdr (assq line-no want)))))
+        (setq line-no (1+ line-no))
+        (forward-line 1))))
+  (with-temp-buffer
+    (insert "Define foo : nat -> prop by\n  ; foo Z :=\n")
+    (abella-mode)
+    (goto-char (point-max))
+    (should (= (abella--compute-indent) 4)))
+  (with-temp-buffer
+    (insert "  Define perm : nat -> nat -> prop by\n"
+            "  ; perm K L :=\n"
+            "      exists Ki Li A,\n")
+    (abella-mode)
+    (goto-char (point-max))
+    (should (= (abella--compute-indent) 8)))
+  (with-temp-buffer
+    (insert "  Define perm : nat -> nat -> prop by\n"
+            "  ; perm K L :=\n"
+            "      exists Ki Li A,\n"
+            "        adj Ki A K /\\\n")
+    (abella-mode)
+    (goto-char (point-max))
+    (should (= (abella--compute-indent) 8))))
+
 (ert-deftest abella-test-unified-goal-buffer ()
   (unwind-protect
       (progn

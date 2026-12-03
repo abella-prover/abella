@@ -857,17 +857,12 @@ Works for both `window' and `overlay' in `abella-goal-display'."
     (with-current-buffer buf
       (setq abella--goal-hidden nil))
     (if (eq abella-goal-display 'overlay)
-        (progn
-          (abella--goal-refresh-overlay buf)
-          (when (called-interactively-p 'any)
-            (message "Abella: goal overlay shown")))
+        (abella--goal-refresh-overlay buf)
       (let ((gbuf (get-buffer "*abella-goal*")))
         (unless (buffer-live-p gbuf)
           (user-error "No Abella goal buffer"))
         (unless noninteractive
-          (display-buffer gbuf '(nil (inhibit-same-window . t))))
-        (when (called-interactively-p 'any)
-          (message "Abella: goal window shown"))))))
+          (display-buffer gbuf '(nil (inhibit-same-window . t))))))))
 
 (defun abella-goal-hide ()
   "Hide the goal display until `abella-goal-show'.
@@ -881,9 +876,7 @@ Buries the goal window or clears the overlay."
     (if (eq abella-goal-display 'overlay)
         (with-current-buffer buf
           (abella--goal-clear-overlay-text))
-      (abella--bury-goal-buffer))
-    (when (called-interactively-p 'any)
-      (message "Abella: goal display hidden"))))
+      (abella--bury-goal-buffer))))
 
 (defun abella-goal-toggle ()
   "Toggle the goal display.
@@ -895,11 +888,7 @@ otherwise.  Works for both `window' and `overlay' displays."
       (user-error "No Abella session buffer"))
     (if (with-current-buffer buf abella--goal-hidden)
         (abella-goal-show)
-      (abella-goal-hide))
-    (when (called-interactively-p 'any)
-      (message "Abella: goal display %s"
-               (if (with-current-buffer buf abella--goal-hidden)
-                   "hidden" "shown")))))
+      (abella-goal-hide))))
 
 (defun abella--goal-maybe-auto-fit (buf win)
   "Fold BUF to fit WIN when `abella-goal-auto-fit' is non-nil.
@@ -1395,6 +1384,43 @@ Each entry is (TOKEN BULLET-COL CONTENT-COL), newest first."
         (forward-line 1)))
     stack))
 
+(defun abella--prev-code-line ()
+  "Return (INDENT . TEXT) for the previous code line, or nil.
+Skips blank lines, full-line `%` comments, and lines inside
+`/* ... */` comments.  TEXT is the raw line contents."
+  (save-excursion
+    (beginning-of-line)
+    (let ((result nil))
+      (while (and (not result)
+                  (> (point) (point-min)))
+        (forward-line -1)
+        (beginning-of-line)
+        (cond
+         ((looking-at-p "^[ \t]*$") nil)
+         ((looking-at-p "^[ \t]*%") nil)
+         ((nth 4 (syntax-ppss (point))) nil)
+         (t
+          (setq result
+                (cons (current-indentation)
+                      (buffer-substring-no-properties
+                       (line-beginning-position)
+                       (line-end-position)))))))
+      result)))
+
+(defun abella--define-by-seen-p (start limit)
+  "Return non-nil if a `by' keyword occurs in [START, LIMIT).
+Matches outside comments and strings only."
+  (when (and start limit (< start limit))
+    (save-excursion
+      (goto-char start)
+      (let ((case-fold-search nil)
+            (found nil))
+        (while (and (not found)
+                    (re-search-forward "\\_<by\\_>" limit t))
+          (unless (abella--in-comment-or-string-p (match-beginning 0))
+            (setq found t)))
+        found))))
+
 (defun abella--prev-nonblank-indent ()
   "Return indentation of the previous non-blank line, or 0."
   (save-excursion
@@ -1462,7 +1488,36 @@ Each entry is (TOKEN BULLET-COL CONTENT-COL), newest first."
         (cond
          (is-comment (if (not is-blank) cur-indent (+ top-col 2)))
          ((looking-at-p "^[ \t]*\\(;\\|by\\_>\\)") top-col)
-         (t (+ top-col 2))))
+         ((looking-at-p "^[ \t]*\\(/\\\\\\|\\\\/\\)") (+ top-col 2))
+         (t
+          (let* ((top-pos (plist-get ctx :pos))
+                 (limit (point))
+                 (after-by (abella--define-by-seen-p top-pos limit)))
+            (if (not after-by)
+                ;; Signature before `by': keep deeper indent, else +2.
+                (if (and (not is-blank) (> cur-indent top-col))
+                    cur-indent
+                  (+ top-col 2))
+              ;; Clause bodies after `by': base is one level out
+              ;; from the clause head content (past any `; ').
+              (let ((prev (abella--prev-code-line)))
+                (cond
+                 ((null prev)
+                  (if (and (not is-blank) (> cur-indent top-col))
+                      cur-indent
+                    (+ top-col 2)))
+                 ((string-match-p ":=\\s-*\\(%.*\\)?$"
+                                  (cdr prev))
+                  (+ top-col 4))
+                 ((string-match-p ",\\s-*\\(%.*\\)?$"
+                                  (cdr prev))
+                  (+ (car prev) 2))
+                 ((string-match-p "\\(/\\\\\\|\\\\/\\|->\\)\\s-*\\(%.*\\)?$"
+                                  (cdr prev))
+                  (car prev))
+                 ((and (not is-blank) (> cur-indent top-col))
+                  cur-indent)
+                 (t (+ top-col 2)))))))))
        ;; After any other completed top-level command.
        (header-end base)
        ;; Continuation of other top-level command.

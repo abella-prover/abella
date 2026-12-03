@@ -265,5 +265,111 @@
       (should-not abella--in-flight)
       (should (= abella--tip 17)))))
 
+(ert-deftest abella-test-goal-overlay-below-tip ()
+  "Overlay uses `before-string' below the tip line, never `after-string'.
+Typing at the tip end-of-line must land on the tip line itself."
+  (let ((abella-goal-display 'overlay))
+    (with-temp-buffer
+      (insert "line1.\nline2.\nline3.\n")
+      (abella-mode)
+      ;; tip at end of line 1
+      (goto-char (point-min)) (end-of-line)
+      (setq abella--tip (abella--pos-to-byte (point))
+            abella--active-buffer (current-buffer)
+            abella--goal-hidden nil)
+      (with-current-buffer (get-buffer-create "*abella-goal*")
+        (abella-goal-mode)
+        (let ((inhibit-read-only t)) (erase-buffer) (insert "H : true\n============================\n true\n")))
+      (abella--goal-refresh-overlay (current-buffer))
+      ;; anchored at start of next line, shown via before-string only
+      (should (overlayp abella--goal-overlay))
+      (should (null (overlay-get abella--goal-overlay 'after-string)))
+      (should (stringp (overlay-get abella--goal-overlay 'before-string)))
+      (should (= (overlay-start abella--goal-overlay)
+                 (save-excursion (goto-char (point-min)) (forward-line 1) (point))))
+      ;; typing at tip EOL lands on the tip line
+      (goto-char (point-min)) (end-of-line)
+      (insert "X")
+      (should (string= (buffer-substring (line-beginning-position) (line-end-position))
+                       "line1.X"))
+      ;; tip on last line with trailing newline: anchor at eob, no pad
+      (goto-char (point-max)) (skip-chars-backward "\n")
+      (setq abella--tip (abella--pos-to-byte (point-max)))
+      (abella--goal-refresh-overlay (current-buffer))
+      (should (= (overlay-start abella--goal-overlay) (point-max)))
+      (should-not (string-prefix-p "\n"
+                                   (overlay-get abella--goal-overlay
+                                                'before-string)))
+      ;; no trailing newline: anchor at eob needs a leading newline
+      (erase-buffer)
+      (insert "line1.\nlast.")
+      (setq abella--tip (abella--pos-to-byte (point-max)))
+      (abella--goal-refresh-overlay (current-buffer))
+      (should (= (overlay-start abella--goal-overlay) (point-max)))
+      (should (string-prefix-p "\n"
+                               (overlay-get abella--goal-overlay
+                                            'before-string)))))
+  (when (get-buffer "*abella-goal*") (kill-buffer "*abella-goal*")))
+
+(ert-deftest abella-test-goal-svg-image ()
+  "SVG goal box derives colors and geometry instead of guessing."
+  (skip-unless (and (fboundp 'svg-create)
+                    (image-type-available-p 'svg)))
+  (let ((colors (abella--goal-svg-colors)))
+    (should (and (stringp (car colors)) (stringp (cadr colors))))
+    (should (stringp (abella--goal-svg-family))))
+  (let ((abella-goal-overlay-svg-border nil))
+    (should (null (abella--goal-svg-image "H : true\n"))))
+  (let ((abella-goal-overlay-svg-border t))
+    (let ((img (abella--goal-svg-image "Variables: X\nH : foo\n")))
+      (should (eq (car-safe img) 'image))
+      (with-temp-buffer
+        (insert (plist-get (cdr img) :data))
+        (goto-char (point-min))
+        (should (search-forward "<rect" nil t))
+        (should (search-forward "rx=\"6\"" nil t))
+        (should (= (how-many "<text") 2))
+        ;; attribute must be camelCase or renderers ignore it
+        (goto-char (point-min))
+        (should (search-forward "textLength" nil t))))))
+
+(ert-deftest abella-test-goal-svg-scale ()
+  "SVG geometry must budget room per column (no clipped line ends)."
+  (let ((geo (abella--goal-svg-scale 10)))
+    (should (< (nth 0 geo) 20))   ; font smaller than buffer line height
+    (should (>= (nth 1 geo) 0.8)) ; pixels per column, not ~0.7
+    (should (> (nth 2 geo) (nth 0 geo))))
+  (skip-unless (and (fboundp 'svg-create)
+                    (image-type-available-p 'svg)))
+  (cl-letf (((symbol-function 'frame-char-width)
+             (lambda (&optional _f) 10))
+            ((symbol-function 'string-pixel-width)
+             (lambda (s) (* (string-width s) 10))))
+    (let* ((abella-goal-overlay-svg-border t)
+           (img (abella--goal-svg-image "ab\ncdef\n")))
+      (should (eq (car-safe img) 'image))
+      (with-temp-buffer
+        (insert (plist-get (cdr img) :data))
+        (goto-char (point-min))
+        (should (re-search-forward "width=\"\\([0-9]+\\)\"" nil t))
+        ;; 4 columns ("cdef"); box must budget >= 0.8*10px each.
+        (should (>= (/ (- (string-to-number (match-string 1)) 18.0) 4)
+                    8.0))))))
+
+(ert-deftest abella-test-goal-svg-ligature-robust ()
+  "SVG widths survive ligature shaping divergence.
+If the whole string measures narrow (composed `->') but the
+characters are wide, the box must use the wide sum."
+  (skip-unless (fboundp 'string-pixel-width))
+  (cl-letf (((symbol-function 'string-pixel-width)
+             (lambda (s)
+               ;; simulate a composed `->' ligature: whole string
+               ;; narrow, single characters full width
+               (if (and (> (length s) 1) (string-match-p "->" s))
+                   25
+                 (* (length s) 10)))))
+    (should (= (abella--goal-svg-line-px "a->b" 10 1.0) 40.0))
+    (should (= (abella--goal-svg-line-px "ab" 10 1.0) 20.0))))
+
 (provide 'abella-test)
 ;;; abella-test.el ends here

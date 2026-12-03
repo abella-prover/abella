@@ -34,7 +34,8 @@ via the stateful `abella_emacs` helper process.
 |---|---|---|
 | `C-c RET` / `C-c <C-return>` | `abella-check-to-cursor` | Check or rewind to point (`C-u` disables skip-to-target) |
 | `C-c C-n` | `abella-check-next` | Check the single command at the tip |
-| `C-c C-p` / `C-c C-u` | `abella-undo-prev` | Undo the last checked command |
+| `C-c C-p` | `abella-goal-toggle` | Show/hide the goal display | 
+| `C-c C-u` | `abella-undo-prev` | Undo the last checked command |
 | `C-c C-b` | `abella-check-buffer` | Check the entire buffer |
 | `C-c C-c` | `abella-interrupt` | Interrupt a running check (`SIGINT`) |
 | `C-c C-x` | `abella-reset` | Reset the Abella session and bury `*abella-goal*` |
@@ -54,6 +55,11 @@ via the stateful `abella_emacs` helper process.
   conclusion below `============================` fits in the viewport;
   use `M-x abella-goal-fit` to refold and `M-x abella-goal-show-all` to
   reveal everything (a reveal lasts until the goal changes).
+- **Overlay display**: when `abella-goal-display` is `overlay`, the main
+  subgoal only is shown as virtual text below the checked tip (never
+  popping a window). Leading hypotheses are elided as text, preserving
+  the `Variables` line. Use `C-c C-p` (`abella-goal-toggle`) or `M-x abella-goal-show` / `M-x abella-goal-hide`
+  to show or hide the display in either mode.
 
 ## Customization
 
@@ -62,6 +68,11 @@ via the stateful `abella_emacs` helper process.
   (`relaxed`, `warn`, or `strict`). Changing either flag resets the session.
 - `abella-goal-auto-fit` (default `t`): automatically fold leading
   hypotheses in `*abella-goal*` so the conclusion fits in the viewport.
+- `abella-goal-display` (default `window`): `window` shows `*abella-goal*`
+  in a separate window; `overlay` shows the main subgoal below the tip.
+  Takes effect on the next render.
+- `abella-goal-overlay-max-lines` (default `12`): maximum lines for the
+  overlay display, eliding topmost hypotheses first.
 
 ## Known Limitations
 

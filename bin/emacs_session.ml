@@ -437,21 +437,6 @@ let active_theorem_name st =
   | [] -> None
   | s :: _ -> if Session.in_proof () then s.theorem else None
 
-let goal_key st =
-  let state_key =
-    match Session.current_state () with
-    | None -> "none"
-    | Some g -> J.to_string g
-  in
-  let outcome_key =
-    match st.last_outcome with
-    | None -> "none"
-    | Some o ->
-        o.status ^ "|" ^ o.message ^ "|"
-        ^ (match o.theorem with Some t -> t | None -> "")
-  in
-  (Session.in_proof (), state_key, outcome_key)
-
 let run_single_chunk st ~skip (chunk : Session.command_chunk) =
   let from_off = chunk.start.offset in
   let to_off = from_off + String.length chunk.text in
@@ -537,14 +522,12 @@ let check_to st ~cursor ~text ?target ?(no_skip = false) () =
             st
       | Ok () ->
           let all_msgs = ref [] in
-          let prev_key = ref (goal_key st) in
+          (* Show only the last executed chunk's output: earlier chunks in
+             the same request are already behind the tip, so keeping their
+             messages would display stale output (e.g. an "Imported module"
+             line after a subsequent Define). *)
           let add_entries entries =
-            let cur = goal_key st in
-            if cur = !prev_key then
-              all_msgs := !all_msgs @ entries
-            else
-              all_msgs := entries ;
-            prev_key := cur
+            all_msgs := entries
           in
           let skip_err = ref None in
           let interrupted = ref false in

@@ -256,6 +256,37 @@ let test_import_messages_pruned_on_goal_change () =
   check bool "stale import message pruned after goal changed" true
     (not (List.exists (contains_sub ~sub:"Importing") msgs2))
 
+let test_import_then_silent_no_stale () =
+  let dir = Filename.temp_dir "abella_emacs_import_silent" "" in
+  let write path content =
+    let oc = open_out path in
+    output_string oc content ;
+    close_out oc
+  in
+  write (Filename.concat dir "imported.thm")
+    "Theorem t0 : true.\nsearch.\n" ;
+  let main = Filename.concat dir "main.thm" in
+  let main_text = "Import \"imported\".\nKind nat type.\n" in
+  write main main_text ;
+  let st = Emacs_session.create () in
+  ignore (Emacs_session.handle st (init_req ~root:main ())) ;
+  (* Checking to the Import alone shows its output. *)
+  let r1 = Emacs_session.handle st (check_to_req ~no_skip:true 18 main_text) in
+  check string "import ok" "ok" (get_string "status" r1) ;
+  check bool "import message shown at import tip" true
+    (List.exists (contains_sub ~sub:"Importing") (get_messages r1)) ;
+  (* Checking past a silent command in the same request must not carry
+     the earlier Import output: cf. ListMerge.thmod showing
+     "Imported module ListPerm." after the Define. *)
+  ignore (Emacs_session.handle st (init_req ~root:main ())) ;
+  let r2 =
+    Emacs_session.handle st
+      (check_to_req ~no_skip:true (String.length main_text) main_text)
+  in
+  check string "silent tip ok" "ok" (get_string "status" r2) ;
+  check bool "stale import message dropped after silent command" true
+    (not (List.exists (contains_sub ~sub:"Importing") (get_messages r2)))
+
 let () =
   Alcotest.run "Abella_emacs" [
     "Emacs_session", [
@@ -267,5 +298,7 @@ let () =
       test_case "display_width_formatting" `Quick test_display_width_formatting ;
       test_case "import_messages_pruned_on_goal_change" `Quick
         test_import_messages_pruned_on_goal_change ;
+      test_case "import_then_silent_no_stale" `Quick
+        test_import_then_silent_no_stale ;
     ]
   ]

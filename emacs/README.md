@@ -53,7 +53,7 @@ via the stateful `abella_emacs` helper process.
 - **`*abella-goal*`**: displays the current sequent, remaining subgoals,
   proof outcome, and any Abella messages or errors. When the sequent is
   taller than its window, a leading block of hypotheses is folded so the
-  conclusion below `============================` fits in the viewport;
+  conclusion below the double-line separator fits in the viewport;
   use `M-x abella-goal-fit` to refold and `M-x abella-goal-show-all` to
   reveal everything (a reveal lasts until the goal changes).
 - **Overlay display**: when the buffer-local `abella-goal-display` is `overlay`, the same

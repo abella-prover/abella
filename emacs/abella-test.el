@@ -182,16 +182,19 @@
           (with-current-buffer "*abella-goal*"
             (let ((txt (buffer-string)))
               (should (string-match-p "H : true" txt))
-              (should (string-match-p "============================" txt))
-              (should (string-match-p "----------------------------" txt))
+              (should (string-match-p (regexp-quote abella--goal-sequent-separator) txt))
+              (should (string-match-p (regexp-quote abella--goal-message-separator) txt))
               (should (string-match-p "Theorem foo : true\\." txt))))
-          ;; Pre-formatted multi-line display overrides single-line goal
+          ;; Pre-formatted multi-line display overrides single-line goal.
+          ;; ASCII separators from older helpers are normalized to rules.
           (let ((disp "H : true\n============================\n true ->\n true"))
             (abella--render-goal goal nil msgs nil disp)
             (with-current-buffer "*abella-goal*"
               (let ((txt (buffer-string)))
                 (should (string-match-p "true ->\n true" txt))
-                (should (string-match-p "----------------------------" txt))
+                (should (string-match-p (regexp-quote abella--goal-sequent-separator) txt))
+                (should-not (string-match-p "^=+$" txt))
+                (should (string-match-p (regexp-quote abella--goal-message-separator) txt))
                 (should (string-match-p "Theorem foo : true\\." txt))))))
         ;; Top-level message without goal (no "No proof in progress.")
         (abella--render-goal nil nil '(((severity . "info") (message . "Query result"))) nil)
@@ -233,7 +236,7 @@
         (let ((beg (point)))
           (insert (format "H%d : hyp%d\n" (1+ i) (1+ i)))
           (put-text-property beg (point) 'abella-goal-hyp t)))
-      (insert "============================\n concl\n\n")
+      (insert abella--goal-sequent-separator "\n concl\n\n")
       (insert "Subgoal 2 is:\n foo\n\nSubgoal 3 is:\n bar\n\n")
       (insert "2 other subgoals.\n"))
     (let ((needed (count-lines (point-min) (abella--goal-main-end)))
@@ -321,7 +324,7 @@ Typing at the tip end-of-line must land on the tip line itself."
             abella--goal-hidden nil)
       (with-current-buffer (get-buffer-create "*abella-goal*")
         (abella-goal-mode)
-        (let ((inhibit-read-only t)) (erase-buffer) (insert "H : true\n============================\n true\n")))
+        (let ((inhibit-read-only t)) (erase-buffer) (insert "H : true\n" abella--goal-sequent-separator "\n true\n")))
       (abella--goal-refresh-overlay (current-buffer))
       ;; anchored at start of next line, shown via before-string only
       (should (overlayp abella--goal-overlay))
@@ -371,7 +374,7 @@ face, last newline the bottom face (underline)."
         (abella-goal-mode)
         (let ((inhibit-read-only t))
           (erase-buffer)
-          (insert "H : foo\n============================\n concl\n")))
+          (insert "H : foo\n" abella--goal-sequent-separator "\n concl\n")))
       (abella--goal-refresh-overlay (current-buffer))
       (let ((bs (overlay-get abella--goal-overlay 'before-string)))
         (should (stringp bs))

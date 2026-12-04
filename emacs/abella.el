@@ -59,8 +59,8 @@
 (defcustom abella-goal-auto-fit t
   "When non-nil, automatically fold the goal buffer to fit its window.
 Folding hides a leading block of hypotheses, just enough so the
-conclusion of the main subgoal below the `============================'
-line fits in the viewport.  Other subgoals and messages may still
+conclusion of the main subgoal below the double-line separator
+fits in the viewport.  Other subgoals and messages may still
 extend past the bottom edge.  Use `abella-goal-fit' to fold manually
 and `abella-goal-show-all' to reveal everything.  A manual reveal
 lasts until the goal text changes."
@@ -270,15 +270,21 @@ live buffer applies."
         (forward-line 1)))
     (nreverse bols)))
 
+(defconst abella--goal-sequent-separator (make-string 28 ?\u2550)
+  "Double-line rule between hypotheses and conclusion in the goal display.")
+
+(defconst abella--goal-message-separator (make-string 28 ?\u2500)
+  "Single-line rule between the goal body and messages/errors.")
+
 (defun abella--goal-mark-display-hyps ()
   "Mark hypothesis lines in a preformatted goal display.
 The live helper sends a preformatted DISPLAY string, so there
-are no per-hypothesis markers.  Find the `====' separator and
+are no per-hypothesis markers.  Find the double-line separator and
 mark the non-blank, non-header lines above it as hypotheses so
 folding can hide a leading block of them."
   (save-excursion
     (goto-char (point-min))
-    (when (re-search-forward "^=+\\s-*$" nil t)
+    (when (re-search-forward "^\\(?:=+\\|\u2550+\\)\\s-*$" nil t)
       (let ((sep-beg (line-beginning-position)))
         (goto-char (point-min))
         (while (< (point) sep-beg)
@@ -309,13 +315,13 @@ folding can hide a leading block of them."
 
 (defun abella--goal-main-end ()
   "Return the end position of the main subgoal conclusion.
-The conclusion starts on the line after the `====' separator and
-runs until the first blank line, other-subgoal header, or messages
-separator.  Anything after that may extend past the window edge
+The conclusion starts on the line after the double-line separator and
+runs until the first blank line, other-subgoal header, or single-line
+messages separator.  Anything after that may extend past the window edge
 without triggering folds."
   (save-excursion
     (goto-char (point-min))
-    (if (not (re-search-forward "^=+\\s-*$" nil t))
+    (if (not (re-search-forward "^\\(?:=+\\|\u2550+\\)\\s-*$" nil t))
         (point-max)
       (forward-line 1)
       (let ((end nil))
@@ -331,7 +337,7 @@ without triggering folds."
             (setq end (point)))
            ((looking-at-p "^(")
             (setq end (point)))
-           ((looking-at-p "^-+\\s-*$")
+           ((looking-at-p "^\\(?:-+\\|\u2500+\\)\\s-*$")
             (setq end (point)))
            (t
             (forward-line 1))))
@@ -555,7 +561,12 @@ virtual text below the tip when it is `overlay'."
         (erase-buffer)
         (cond
          (has-display
-          (insert display "\n")
+          ;; Normalize separators from older helpers to line-drawing rules.
+          (insert (replace-regexp-in-string
+                   "^=+\\s-*$"
+                   abella--goal-sequent-separator
+                   display)
+                  "\n")
           (abella--goal-mark-display-hyps))
          (goal
           (let ((vars (alist-get 'vars goal))
@@ -579,7 +590,7 @@ virtual text below the tip when it is `overlay'."
               (let ((beg (point)))
                 (insert (format "%s : %s\n" (elt h 0) (elt h 1)))
                 (put-text-property beg (point) 'abella-goal-hyp t)))
-            (insert "============================\n ")
+            (insert abella--goal-sequent-separator "\n ")
             (insert gstr "\n")
             (when (> more 0)
               (insert (format "\n(%d more subgoal%s)\n"
@@ -591,7 +602,7 @@ virtual text below the tip when it is `overlay'."
             (insert msg "\n"))))
         (when entries
           (when has-body
-            (insert "\n----------------------------\n"))
+            (insert "\n" abella--goal-message-separator "\n"))
           (dolist (entry entries)
             (let ((sev (car entry))
                   (txt (cdr entry))

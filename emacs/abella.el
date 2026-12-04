@@ -68,21 +68,26 @@ lasts until the goal text changes."
   :type 'boolean
   :group 'abella)
 
-(defcustom abella-goal-display 'window
-  "Where to display the current goal.
-`window' shows `*abella-goal*' in a separate window (existing
-behavior).  `overlay' shows the main subgoal as virtual text below
-the checked tip and never pops the goal window.  Takes effect on
-the next render."
+(defcustom abella-goal-display-default 'window
+  "Default goal display for `abella-mode' buffers.
+`window' shows `*abella-goal*' in a separate window;
+`overlay' shows the main subgoal as virtual text below the
+checked tip.  New `abella-mode' buffers initialize their
+buffer-local `abella-goal-display' from this value."
   :type '(choice (const window) (const overlay))
   :group 'abella)
 
-(defcustom abella-goal-overlay-max-lines 12
-  "Maximum lines for the overlay goal display below the tip.
-Shows the main subgoal only.  Leading hypotheses are elided from
-the top, preserving the Variables line, just enough to fit."
-  :type 'integer
+(defcustom abella-goal-display 'window
+  "Where to display the current goal in this buffer.
+`window' shows `*abella-goal*' in a separate window.
+`overlay' shows the main subgoal as virtual text below the
+checked tip and never pops the goal window.  Becomes
+buffer-local when set; new buffers initialize from
+`abella-goal-display-default'.  Use `abella-goal-swap-display'
+to swap modes mid-proof."
+  :type '(choice (const window) (const overlay))
   :group 'abella)
+(make-variable-buffer-local 'abella-goal-display)
 
 (defcustom abella-goal-overlay-svg-border t
   "When non-nil, draw the overlay goal inside an SVG rounded box.
@@ -151,6 +156,19 @@ text when SVG images are unavailable."
   "Inline overlay showing the goal below the tip in overlay mode.")
 (defvar-local abella--goal-hidden nil
   "Non-nil if the user hid the goal display with `abella-goal-hide'.")
+
+(defun abella--goal-display-mode (&optional buf)
+  "Return the goal display mode (`window' or `overlay') for BUF.
+BUF defaults to the current buffer when in `abella-mode', else
+`abella--active-buffer'.  Falls back to the global value when no
+live buffer applies."
+  (let ((b (or (and (buffer-live-p buf) buf)
+               (and (derived-mode-p 'abella-mode) (current-buffer))
+               (and (buffer-live-p abella--active-buffer)
+                    abella--active-buffer))))
+    (if (buffer-live-p b)
+        (with-current-buffer b abella-goal-display)
+      abella-goal-display)))
 
 ;;;; UTF-8 byte/position conversions
 
@@ -345,7 +363,7 @@ Returns the number of folded hypotheses, or 0 when no fold."
 (defun abella--goal-width (&optional buf)
   "Return target column width for goal display.
 In overlay mode, `fill-column'; otherwise window-based."
-  (if (eq abella-goal-display 'overlay)
+  (if (eq (abella--goal-display-mode buf) 'overlay)
       (abella--goal-overlay-width-for
        (or buf abella--active-buffer (current-buffer)))
     (let ((win (get-buffer-window "*abella-goal*" t)))
@@ -358,24 +376,6 @@ In overlay mode, `fill-column'; otherwise window-based."
             (max 20 (- cur-w 1))))))))
 
 ;;;; Inline goal overlay (abella-goal-display 'overlay)
-
-(defun abella--count-goal-lines (s)
-  "Count lines in string S."
-  (if (string-empty-p s)
-      0
-    (with-temp-buffer
-      (insert s)
-      (count-lines (point-min) (point-max)))))
-
-(defun abella--goal-truncate-lines (text max-lines)
-  "Truncate TEXT to MAX-LINES lines with a trailing marker."
-  (with-temp-buffer
-    (insert text)
-    (goto-char (point-min))
-    (forward-line (max 1 (1- max-lines)))
-    (concat (string-trim-right
-             (buffer-substring-no-properties (point-min) (point)))
-            "\n  ... [truncated] ...\n")))
 
 (defun abella--goal-svg-pick (value fallback)
   "Return VALUE when it names a usable color, else FALLBACK."
@@ -548,75 +548,29 @@ still go to the tip line."
     (overlay-put abella--goal-overlay 'after-string nil)
     (overlay-put abella--goal-overlay 'before-string nil)))
 
-(defun abella--goal-overlay-main-text (max-lines)
+(defun abella--goal-overlay-main-text ()
   "Return main-subgoal-only text from the `*abella-goal*' buffer.
-Elide leading hypotheses, preserving the header (Variables line),
-just enough to fit MAX-LINES.  Return nil when there is no goal
-or outcome text to show."
+Return nil when there is no goal or outcome text to show."
   (save-excursion
     (goto-char (point-min))
     (let ((trimmed (string-trim (buffer-string))))
       (when (and (not (string-empty-p trimmed))
                  (not (string= trimmed "No proof in progress.")))
-        (let* ((main-end (abella--goal-main-end))
-               (bols (seq-filter (lambda (pos) (< pos main-end))
-                                 (abella--goal-hyp-bols)))
-               (n (length bols))
-               (main-text (buffer-substring-no-properties
-                           (point-min) main-end))
-               (max-lines (max 4 max-lines)))
-          (if (<= (count-lines (point-min) main-end) max-lines)
-              main-text
-            (if (<= n 0)
-                (abella--goal-truncate-lines main-text max-lines)
-              (let* ((header (buffer-substring-no-properties
-                              (point-min) (car bols)))
-                     (after-last
-                      (save-excursion
-                        (goto-char (car (last bols)))
-                        (forward-line 1)
-                        (point)))
-                     (result nil))
-                (catch 'fitted
-                  (dolist (drop (number-sequence 1 n))
-                    (let* ((keep-pos (if (>= drop n)
-                                         after-last
-                                       (nth drop bols)))
-                           (tail (buffer-substring-no-properties
-                                  keep-pos main-end))
-                           (marker (format "  ... [%d %s elided] ...\n"
-                                           drop
-                                           (if (= drop 1)
-                                               "hypothesis"
-                                             "hypotheses")))
-                           (candidate (concat header marker tail)))
-                      (when (<= (abella--count-goal-lines candidate)
-                                max-lines)
-                        (setq result candidate)
-                        (throw 'fitted candidate)))))
-                (or result
-                    (let* ((tail (buffer-substring-no-properties
-                                  after-last main-end))
-                           (marker (format "  ... [%d %s elided] ...\n"
-                                           n
-                                           (if (= n 1)
-                                               "hypothesis"
-                                             "hypotheses"))))
-                      (abella--goal-truncate-lines
-                       (concat header marker tail) max-lines)))))))))))
+        (buffer-substring-no-properties
+         (point-min) (abella--goal-main-end))))))
 
 (defun abella--goal-refresh-overlay (entry-buf)
   "Refresh the inline overlay in ENTRY-BUF from `*abella-goal*'."
   (when (buffer-live-p entry-buf)
     (with-current-buffer entry-buf
-      (if (or abella--goal-hidden (not (eq abella-goal-display 'overlay)))
+      (if (or abella--goal-hidden
+              (not (eq (abella--goal-display-mode) 'overlay)))
           (abella--goal-clear-overlay-text)
-        (let ((gbuf (get-buffer "*abella-goal*"))
-              (max-lines (max 4 abella-goal-overlay-max-lines)))
+        (let ((gbuf (get-buffer "*abella-goal*")))
           (if (not (buffer-live-p gbuf))
               (abella--goal-clear-overlay-text)
             (let ((text (with-current-buffer gbuf
-                          (abella--goal-overlay-main-text max-lines))))
+                          (abella--goal-overlay-main-text))))
               (if (or (null text)
                        (string-empty-p (string-trim text)))
                   (abella--goal-clear-overlay-text)
@@ -649,7 +603,7 @@ or outcome text to show."
   "Re-format `*abella-goal*' if its window width changed.
 Refits folds locally when only the height changed."
   (when (and (not noninteractive)
-             (not (eq abella-goal-display 'overlay)))
+             (not (eq (abella--goal-display-mode) 'overlay)))
     (let ((win (get-buffer-window "*abella-goal*" t)))
       (when (window-live-p win)
         (let ((w (max 20 (- (window-body-width win) 1))))
@@ -702,8 +656,8 @@ Refits folds locally when only the height changed."
 (defun abella--render-goal (goal outcome &optional messages err display)
   "Render GOAL, OUTCOME, MESSAGES, ERR, and DISPLAY.
 Always updates `*abella-goal*'; displays it in a window when
-`abella-goal-display' is `window', or as virtual text below the
-tip when it is `overlay'."
+the entry buffer's `abella-goal-display' is `window', or as
+virtual text below the tip when it is `overlay'."
   (let ((buf (get-buffer-create "*abella-goal*"))
         (entries (abella--collect-display-messages messages err))
         (has-display (and (stringp display) (not (string-empty-p display))))
@@ -771,7 +725,7 @@ tip when it is `overlay'."
           (setq abella--goal-last-text new-text))
         (goto-char (point-min))))
     (let ((entry (current-buffer)))
-      (if (eq abella-goal-display 'overlay)
+      (if (eq (abella--goal-display-mode entry) 'overlay)
           (progn
             (dolist (win (get-buffer-window-list buf nil t))
               (when (window-live-p win)
@@ -856,7 +810,7 @@ Works for both `window' and `overlay' in `abella-goal-display'."
       (user-error "No Abella session buffer"))
     (with-current-buffer buf
       (setq abella--goal-hidden nil))
-    (if (eq abella-goal-display 'overlay)
+    (if (eq (abella--goal-display-mode buf) 'overlay)
         (abella--goal-refresh-overlay buf)
       (let ((gbuf (get-buffer "*abella-goal*")))
         (unless (buffer-live-p gbuf)
@@ -873,7 +827,7 @@ Buries the goal window or clears the overlay."
       (user-error "No Abella session buffer"))
     (with-current-buffer buf
       (setq abella--goal-hidden t))
-    (if (eq abella-goal-display 'overlay)
+    (if (eq (abella--goal-display-mode buf) 'overlay)
         (with-current-buffer buf
           (abella--goal-clear-overlay-text))
       (abella--bury-goal-buffer))))
@@ -890,11 +844,69 @@ otherwise.  Works for both `window' and `overlay' displays."
         (abella-goal-show)
       (abella-goal-hide))))
 
+(defun abella-goal-swap-display ()
+  "Swap the goal display between `window' and `overlay'.
+Sets the buffer-local `abella-goal-display' and re-displays the
+cached goal immediately, so it works mid-proof without moving the
+tip.  When the prover is idle, re-requests goal formatting at the
+new width; any in-flight check renders in the new mode on arrival."
+  (interactive)
+  (let ((buf (abella--goal-entry-buffer)))
+    (unless (buffer-live-p buf)
+      (user-error "No Abella session buffer"))
+    (let ((mode (with-current-buffer buf
+                  (setq abella-goal-display
+                        (if (eq abella-goal-display 'overlay)
+                            'window
+                          'overlay))
+                  abella-goal-display)))
+      (if (with-current-buffer buf abella--goal-hidden)
+          (message "Abella goal display: %s (hidden)" mode)
+        (if (eq mode 'overlay)
+            (progn
+              (let ((gbuf (get-buffer "*abella-goal*")))
+                (when (buffer-live-p gbuf)
+                  (dolist (win (get-buffer-window-list gbuf nil t))
+                    (when (window-live-p win)
+                      (quit-window nil win)))))
+              (unless noninteractive
+                (abella--goal-refresh-overlay buf))
+              (when (and (abella--process-alive-p)
+                         (null abella--in-flight)
+                         (null abella--pending-queue)
+                         (eq abella--active-buffer buf))
+                (let ((w (abella--goal-width buf)))
+                  (unless (eql w abella--last-goal-width)
+                    (setq abella--last-goal-width w)
+                    (abella--enqueue buf `((op . "format_goal")
+                                           (width . ,w)))))))
+          (with-current-buffer buf
+            (abella--goal-clear-overlay-text))
+          (let ((gbuf (get-buffer "*abella-goal*")))
+            (when (buffer-live-p gbuf)
+              (unless noninteractive
+                (unless (get-buffer-window gbuf t)
+                  (display-buffer gbuf '(nil (inhibit-same-window . t)))))
+              (let ((win (get-buffer-window gbuf t)))
+                (when (window-live-p win)
+                  (abella--goal-maybe-auto-fit gbuf win)
+                  (when (and (abella--process-alive-p)
+                             (null abella--in-flight)
+                             (null abella--pending-queue)
+                             (eq abella--active-buffer buf))
+                    (let ((w (max 20 (- (window-body-width win) 1))))
+                      (unless (eql w abella--last-goal-width)
+                        (setq abella--last-goal-width w)
+                        (abella--enqueue buf `((op . "format_goal")
+                                               (width . ,w)))))))))))
+        (message "Abella goal display: %s" mode))
+      mode)))
+
 (defun abella--goal-maybe-auto-fit (buf win)
   "Fold BUF to fit WIN when `abella-goal-auto-fit' is non-nil.
 Skips folding if the user revealed the current goal text."
   (when (and abella-goal-auto-fit
-             (not (eq abella-goal-display 'overlay))
+             (not (eq (abella--goal-display-mode) 'overlay))
              (buffer-live-p buf)
              (window-live-p win))
     (with-current-buffer buf
@@ -1567,6 +1579,7 @@ Matches outside comments and strings only."
     (define-key map (kbd "C-c <C-return>") #'abella-check-to-cursor)
     (define-key map (kbd "C-c C-n") #'abella-check-next)
     (define-key map (kbd "C-c C-p") #'abella-goal-toggle)
+    (define-key map (kbd "C-c C-o") #'abella-goal-swap-display)
     (define-key map (kbd "C-c C-u") #'abella-undo-prev)
     (define-key map (kbd "C-c C-b") #'abella-check-buffer)
     (define-key map (kbd "C-c C-c") #'abella-interrupt)
@@ -1603,6 +1616,7 @@ Keybindings:
   (setq-local comment-end "")
   (setq-local comment-start-skip "%+\\s-*")
   (setq-local indent-line-function #'abella-indent-line)
+  (setq abella-goal-display abella-goal-display-default)
   (add-hook 'before-change-functions #'abella--before-change nil t)
   (add-hook 'after-change-functions #'abella--after-change nil t))
 

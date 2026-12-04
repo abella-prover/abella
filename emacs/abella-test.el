@@ -310,7 +310,7 @@
 (ert-deftest abella-test-goal-overlay-below-tip ()
   "Overlay uses `before-string' below the tip line, never `after-string'.
 Typing at the tip end-of-line must land on the tip line itself."
-  (let ((abella-goal-display 'overlay))
+  (let ((abella-goal-display-default 'overlay))
     (with-temp-buffer
       (insert "line1.\nline2.\nline3.\n")
       (abella-mode)

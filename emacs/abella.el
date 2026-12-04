@@ -70,7 +70,7 @@ lasts until the goal text changes."
 (defcustom abella-goal-display-default 'window
   "Default goal display for `abella-mode' buffers.
 `window' shows `*abella-goal*' in a separate window;
-`overlay' shows the main subgoal as virtual text below the
+`overlay' shows the same display as virtual text below the
 checked tip.  New `abella-mode' buffers initialize their
 buffer-local `abella-goal-display' from this value."
   :type '(choice (const window) (const overlay))
@@ -79,7 +79,7 @@ buffer-local `abella-goal-display' from this value."
 (defcustom abella-goal-display 'window
   "Where to display the current goal in this buffer.
 `window' shows `*abella-goal*' in a separate window.
-`overlay' shows the main subgoal as virtual text below the
+`overlay' shows the same display as virtual text below the
 checked tip and never pops the goal window.  Becomes
 buffer-local when set; new buffers initialize from
 `abella-goal-display-default'.  Use `abella-goal-swap-display'
@@ -420,23 +420,26 @@ still go to the tip line."
     (overlay-put abella--goal-overlay 'after-string nil)
     (overlay-put abella--goal-overlay 'before-string nil)))
 
-(defun abella--goal-overlay-main-text ()
-  "Return main-subgoal-only text from the `*abella-goal*' buffer.
-Return nil when there is no goal or outcome text to show."
+(defun abella--goal-display-string ()
+  "Return full display text from the `*abella-goal*' buffer, with properties.
+This is the single source for both window and overlay displays:
+the window shows the buffer itself while the overlay shows this
+string as virtual text.  Return nil when there is no goal,
+outcome, or message text to show."
   (save-excursion
     (goto-char (point-min))
     (let ((trimmed (string-trim (buffer-string))))
       (when (and (not (string-empty-p trimmed))
                  (not (string= trimmed "No proof in progress.")))
-        (buffer-substring-no-properties
-         (point-min) (abella--goal-main-end))))))
+        (buffer-substring (point-min) (point-max))))))
 
 (defun abella--goal-refresh-overlay (entry-buf)
   "Refresh the inline overlay in ENTRY-BUF from `*abella-goal*'.
-Shows the main subgoal as faced text with a colored rule above
+Shows the full goal display as faced text with a colored rule above
 the first line and below the last line, via
 `abella-goal-overlay-top-face' and
-`abella-goal-overlay-bottom-face'."
+`abella-goal-overlay-bottom-face'.  Error segments keep their
+`error' face on top of `abella-goal-overlay-face'."
   (when (buffer-live-p entry-buf)
     (with-current-buffer entry-buf
       (if (or abella--goal-hidden
@@ -446,7 +449,7 @@ the first line and below the last line, via
           (if (not (buffer-live-p gbuf))
               (abella--goal-clear-overlay-text)
             (let ((text (with-current-buffer gbuf
-                          (abella--goal-overlay-main-text))))
+                          (abella--goal-display-string))))
               (if (or (null text)
                        (string-empty-p (string-trim text)))
                   (abella--goal-clear-overlay-text)
@@ -460,9 +463,12 @@ the first line and below the last line, via
                        (top (propertize "\n" 'face
                                         '(abella-goal-overlay-top-face
                                           (:extend t))))
-                       (mid (propertize body 'face
-                                        '(abella-goal-overlay-face
-                                          (:extend t))))
+                       (mid (progn
+                              (add-face-text-property
+                               0 (length body)
+                               '(abella-goal-overlay-face (:extend t))
+                               t body)
+                              body))
                        (bot (propertize "\n" 'face
                                         '(abella-goal-overlay-bottom-face
                                           (:extend t)))))
@@ -875,7 +881,11 @@ re-render does not pop it back up."
                     (eto (or (alist-get 'to err) tip))
                     (emsg (or (alist-get 'message err) "Abella error")))
                 (abella--set-error-overlay efrom eto)
-                (message "Abella error: %s" emsg))
+                ;; The error is already shown in the goal display
+                ;; (window or overlay), so only echo it when that
+                ;; display is hidden or unavailable (batch).
+                (when (or noninteractive abella--goal-hidden)
+                  (message "Abella error: %s" emsg)))
             (abella--clear-error-overlay))
           (when interrupted
             (message "Abella interrupted."))

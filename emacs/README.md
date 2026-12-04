@@ -56,8 +56,8 @@ via the stateful `abella_emacs` helper process.
   conclusion below `============================` fits in the viewport;
   use `M-x abella-goal-fit` to refold and `M-x abella-goal-show-all` to
   reveal everything (a reveal lasts until the goal changes).
-- **Overlay display**: when the buffer-local `abella-goal-display` is `overlay`, the main
-  subgoal only is shown as virtual text below the checked tip (never
+- **Overlay display**: when the buffer-local `abella-goal-display` is `overlay`, the same
+  goal display is shown as virtual text below the checked tip (never
   popping a window). Use `C-c C-o` (`abella-goal-swap-display`) to swap
   between `window` and `overlay` mid-proof without moving the tip, and
   `C-c C-p` (`abella-goal-toggle`) or `M-x abella-goal-show` / `M-x abella-goal-hide`
@@ -72,7 +72,7 @@ via the stateful `abella_emacs` helper process.
   hypotheses in `*abella-goal*` so the conclusion fits in the viewport.
 - `abella-goal-display-default` (default `window`): default goal display
   for new buffers; `window` shows `*abella-goal*` in a separate window,
-  `overlay` shows the main subgoal below the tip.
+  `overlay` shows the same display below the tip.
 - `abella-goal-display`: buffer-local display mode, initialized from
   `abella-goal-display-default`. Set per buffer (e.g. `setq-local`) or
   swap mid-proof with `C-c C-o` (`abella-goal-swap-display`); takes

@@ -1407,6 +1407,24 @@ Skips blank lines, full-line `%` comments, and lines inside
                        (line-end-position)))))))
       result)))
 
+(defun abella--prev-code-pos ()
+  "Return beginning position of the previous code line, or nil.
+Skips blank lines, full-line `%` comments, and lines inside
+`/* ... */` comments."
+  (save-excursion
+    (beginning-of-line)
+    (let ((result nil))
+      (while (and (not result)
+                  (> (point) (point-min)))
+        (forward-line -1)
+        (beginning-of-line)
+        (cond
+         ((looking-at-p "^[ \t]*$") nil)
+         ((looking-at-p "^[ \t]*%") nil)
+         ((nth 4 (syntax-ppss (point))) nil)
+         (t (setq result (point)))))
+      result)))
+
 (defun abella--define-by-seen-p (start limit)
   "Return non-nil if a `by' keyword occurs in [START, LIMIT).
 Matches outside comments and strings only."
@@ -1473,9 +1491,12 @@ Matches outside comments and strings only."
            (stack
             (nth 2 (car stack)))
            (is-blank
-            (abella--prev-nonblank-indent))
+            (let ((prev (abella--prev-code-pos)))
+              (if (or (null prev) (< prev header-end))
+                  top-col
+                (max (abella--prev-nonblank-indent) top-col))))
            (t
-            cur-indent))))
+            (max cur-indent top-col)))))
        ;; Inside a Theorem/Axiom statement header (before terminating '.').
        ((member kind '("Theorem" "Axiom"))
         (cond

@@ -16,7 +16,6 @@
 (require 'prog-mode)
 (require 'json)
 (require 'cl-lib)
-(require 'svg nil t)
 
 (eval-and-compile
   (let ((dir (file-name-directory (or load-file-name
@@ -89,14 +88,6 @@ to swap modes mid-proof."
   :group 'abella)
 (make-variable-buffer-local 'abella-goal-display)
 
-(defcustom abella-goal-overlay-svg-border t
-  "When non-nil, draw the overlay goal inside an SVG rounded box.
-Colors come from the overlay and default faces; geometry from the
-frame metrics and the goal text size.  Falls back to plain faced
-text when SVG images are unavailable."
-  :type 'boolean
-  :group 'abella)
-
 (defface abella-checked-face
   '((((class color) (background light)) :background "#e6f4ea")
     (((class color) (background dark))  :background "#1a3324")
@@ -119,10 +110,30 @@ text when SVG images are unavailable."
   :group 'abella)
 
 (defface abella-goal-overlay-face
-  '((((class color) (background light)) :background "#f6f8fc")
-    (((class color) (background dark)) :background "#1c2433")
+  '((((class color) (background light)) :background "#f6f8fc" :extend t)
+    (((class color) (background dark)) :background "#1c2433" :extend t)
     (t :inherit shadow))
   "Face for the overlay goal display below the tip."
+  :group 'abella)
+
+(defface abella-goal-overlay-top-face
+  '((((class color) (background light))
+     :inherit abella-goal-overlay-face :overline "#3b6ea5" :extend t)
+    (((class color) (background dark))
+     :inherit abella-goal-overlay-face :overline "#7aa2f7" :extend t))
+  "Face for the top padding line of the overlay goal display.
+Overline in a theme-appropriate accent; background inherits
+`abella-goal-overlay-face'."
+  :group 'abella)
+
+(defface abella-goal-overlay-bottom-face
+  '((((class color) (background light))
+     :inherit abella-goal-overlay-face :underline "#3b6ea5" :extend t)
+    (((class color) (background dark))
+     :inherit abella-goal-overlay-face :underline "#7aa2f7" :extend t))
+  "Face for the bottom padding line of the overlay goal display.
+Underline in a theme-appropriate accent; background inherits
+`abella-goal-overlay-face'."
   :group 'abella)
 
 ;;;; Helper process state (one active entry buffer at a time)
@@ -377,145 +388,6 @@ In overlay mode, `fill-column'; otherwise window-based."
 
 ;;;; Inline goal overlay (abella-goal-display 'overlay)
 
-(defun abella--goal-svg-pick (value fallback)
-  "Return VALUE when it names a usable color, else FALLBACK."
-  (if (and (stringp value)
-           (not (string-prefix-p "unspecified" value)))
-      value
-    fallback))
-
-(defun abella--goal-svg-colors ()
-  "Return a (BACKGROUND FOREGROUND) list for the goal SVG box.
-Background comes from `abella-goal-overlay-face'; foreground uses
-the full default foreground (not the dimmed shadow gray) so text
-stays readable on the tinted background."
-  (let ((dark (eq (frame-parameter nil 'background-mode) 'dark)))
-    (list (abella--goal-svg-pick
-           (face-background 'abella-goal-overlay-face nil t)
-           (if dark "#1c2433" "#f6f8fc"))
-          (abella--goal-svg-pick
-           (or (face-foreground 'abella-goal-overlay-face nil t)
-               (face-foreground 'default nil t))
-           (if dark "#e8e8e8" "#2b2b2b")))))
-
-(defun abella--goal-svg-family ()
-  "Return the monospace font family for goal SVG text."
-  (let ((f (face-attribute 'default :family nil t)))
-    (if (and (stringp f)
-             (not (member f '("default" "unspecified"))))
-        f
-      "monospace")))
-
-(defun abella--goal-svg-font-px (cw)
-  "Pixel size of the buffer font.
-From the default face when known, else CW/0.6 (the monospace
-advance ratio).  The 0.6 ratio is only a fallback; real advances
-are measured per line."
-  (let ((size (ignore-errors
-                (font-get (face-attribute 'default :font nil t) :size))))
-    (if (and (numberp size) (> size 0))
-        (float size)
-      (max 1.0 (/ (float (max 1 cw)) 0.6)))))
-
-(defun abella--goal-svg-scale (cw)
-  "Derive SVG font geometry from buffer character width CW.
-Return a list (FONT-SIZE SCALE LINE-HEIGHT).  The SVG font is
-drawn a bit smaller than buffer text."
-  (let* ((font-px (abella--goal-svg-font-px cw))
-         (fs (max 9 (round (* font-px 0.85))))
-         (scale (/ (float fs) font-px)))
-    (list fs scale (max (+ fs 3) (round (* fs 1.25))))))
-
-(defun abella--goal-svg-line-px (line cw scale)
-  "Scaled pixel width of LINE, robust to ligature shaping.
-Return the larger of the whole-string measurement (which may
-apply ligatures, e.g. Fira Code turning `->' into one arrow) and
-the sum of single-character measurements (which cannot ligate),
-so the box fits however the SVG renderer shapes the text."
-  (let ((whole (and (fboundp 'string-pixel-width)
-                    (ignore-errors (string-pixel-width line))))
-        (chars (and (fboundp 'string-pixel-width)
-                    (ignore-errors
-                      (mapcar (lambda (c)
-                               (string-pixel-width (char-to-string c)))
-                             (string-to-list line))))))
-    (unless (and (numberp whole) (> whole 0))
-      (setq whole (* (string-width line) cw)))
-    (when (and chars (cl-every #'numberp chars))
-      (setq whole (max whole (apply #'+ chars))))
-    (* whole scale)))
-
-(defun abella--goal-svg-measure (lines cw scale)
-  "Return (WIDTHS . MAXW) for LINES at SCALE.
-WIDTHS parallels LINES; MAXW adds a small margin for
-renderer rounding so text never touches the border."
-  (let ((widths (mapcar (lambda (s)
-                          (abella--goal-svg-line-px s cw scale))
-                        lines)))
-    (cons widths (+ 4 (* 0.01 (apply #'max 0 widths))
-                    (apply #'max 0 widths)))))
-
-(defun abella--goal-svg-image (text)
-  "Build an SVG image showing TEXT in a subtly rounded box.
-Geometry comes from the frame character metrics and the size of
-TEXT; colors come from `abella--goal-svg-colors'.  Lines longer
-than the window are truncated.  Return the image, or nil when SVG
-images are unavailable or disabled."
-  (when (and abella-goal-overlay-svg-border
-             (fboundp 'svg-create)
-             (fboundp 'svg-image)
-             (image-type-available-p 'svg))
-    (let* ((lines (split-string (string-trim-right text) "\n"))
-           (n (max 1 (length lines)))
-           (cw (max 1 (or (ignore-errors (frame-char-width)) 8)))
-           (family (abella--goal-svg-family))
-           (colors (abella--goal-svg-colors))
-           (bg (car colors))
-           (fg (cadr colors))
-           (geo (abella--goal-svg-scale cw))
-           (fs (nth 0 geo))
-           (scale (nth 1 geo))
-           (lh (nth 2 geo))
-           (ascent (round (* fs 0.9)))
-           (ecw (* (float cw) scale))
-           (pad-x (max 4 (round ecw)))
-           (pad-y (max 4 (round (* lh 0.25))))
-           (win-px (ignore-errors (window-body-width nil t)))
-           (margin (+ (* 2 pad-x) (* 2 cw) 2)))
-      ;; Truncate until the measured width fits the window.
-      (let* ((measured (abella--goal-svg-measure lines cw scale))
-             (widths (car measured))
-             (text-w (cdr measured))
-             (allowed (and (integerp win-px) (> win-px 0)
-                           (- win-px margin)))
-             (budget nil)
-             (guard 0))
-        (when (and allowed (> text-w allowed))
-          (setq budget (max 20 (floor (/ (float allowed) ecw)))))
-        (while (and allowed (> text-w allowed) budget (> budget 20)
-                    (< guard 200))
-          (setq lines (mapcar (lambda (s)
-                                (truncate-string-to-width s budget 0 ?\s "…"))
-                              lines))
-          (setq measured (abella--goal-svg-measure lines cw scale)
-                widths (car measured)
-                text-w (cdr measured)
-                budget (1- budget)
-                guard (1+ guard)))
-        (let ((w (+ (round text-w) (* 2 pad-x) 2))
-              (h (+ pad-y (* n lh) pad-y)))
-          (let ((svg (svg-create w h)))
-            (svg-rectangle svg 0.5 0.5 (1- w) (1- h)
-                           :fill bg :stroke fg :stroke-opacity 0.28
-                           :stroke-width 1 :rx 6)
-            (dotimes (i n)
-              (svg-text svg (nth i lines)
-                        :x pad-x :y (+ pad-y ascent (* i lh))
-                        :fill fg :font-family family :font-size fs
-                        :textLength (/ (round (* (nth i widths) 10.0)) 10.0)
-                        :lengthAdjust "spacing"))
-            (svg-image svg)))))))
-
 (defun abella--goal-overlay-anchor ()
   "Return buffer position for the inline goal overlay.
 This is the beginning of the line after the tip line, or
@@ -560,7 +432,11 @@ Return nil when there is no goal or outcome text to show."
          (point-min) (abella--goal-main-end))))))
 
 (defun abella--goal-refresh-overlay (entry-buf)
-  "Refresh the inline overlay in ENTRY-BUF from `*abella-goal*'."
+  "Refresh the inline overlay in ENTRY-BUF from `*abella-goal*'.
+Shows the main subgoal as faced text with a colored rule above
+the first line and below the last line, via
+`abella-goal-overlay-top-face' and
+`abella-goal-overlay-bottom-face'."
   (when (buffer-live-p entry-buf)
     (with-current-buffer entry-buf
       (if (or abella--goal-hidden
@@ -581,17 +457,19 @@ Return nil when there is no goal or outcome text to show."
                                        (bolp))
                                "\n"))
                        (body (concat (string-trim-right text) "\n"))
-                       (svg (abella--goal-svg-image body)))
+                       (top (propertize "\n" 'face
+                                        '(abella-goal-overlay-top-face
+                                          (:extend t))))
+                       (mid (propertize body 'face
+                                        '(abella-goal-overlay-face
+                                          (:extend t))))
+                       (bot (propertize "\n" 'face
+                                        '(abella-goal-overlay-bottom-face
+                                          (:extend t)))))
                   (move-overlay abella--goal-overlay anchor anchor)
                   (overlay-put abella--goal-overlay 'after-string nil)
                   (overlay-put abella--goal-overlay 'before-string
-                               (if svg
-                                   (concat lead
-                                           (propertize " " 'display svg)
-                                           "\n")
-                                 (propertize (concat lead body)
-                                             'face
-                                             'abella-goal-overlay-face))))))))))))
+                               (concat lead top mid bot)))))))))))
 
 (defun abella--goal-entry-buffer ()
   "Return the entry buffer for goal show/hide commands."

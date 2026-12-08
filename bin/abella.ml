@@ -128,7 +128,7 @@ let abella_main
     if !Setup.mode = `interactive then
       Output.msg_printf "%s" welcome_msg ;
     State.Undo.set_enabled (!Setup.mode <> `batch) ;
-    let state = ref Driver.Process_top in
+    let state = ref (Driver.Process_top Frame.initial) in
     while true do
       match process1 !state with
       | Ok next -> state := next

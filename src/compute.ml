@@ -52,89 +52,8 @@ let standardize_predicate (ut : Typing.uterm) =
   let (ctx, ut) = get_vars [] ut in
   (ctx, pred, ut)
 
-let make_guard ~head ~test =
-  let (tyctx, predicate, pattern) = standardize_predicate head in
-  let (pattern, ty, eqns) = Typing.(infer_type_and_constraints ~sign:!sign tyctx pattern) in
-  Unifyty.unify_constraints eqns ;
-  let vars = List.map (fun (id, ty) -> (id, Term.fresh ~tag:Eigen 0 ty)) tyctx in
-  let pattern = Typing.(uterm_to_term pattern |> replace_term_vars vars) in
-  if not @@ Term.(eq_ty ty propty || eq_ty ty oty) then
-    failwithf "Expected target type prop or o, got %s" (ty_to_string ty) ;
-  let condition = match test with
-    | None ->
-        List.filter_map (fun (id, vtm) -> if id.[0] = '#' then None else Some vtm) vars
-    | Some test ->
-        List.unique test
-        |> List.map begin fun vid ->
-          match List.assoc_opt vid vars with
-          | None -> failwithf "Unknown condition variable %s" vid
-          | Some term -> term
-        end
-  in
-  { predicate ; pattern ; condition }
-
-(** [evaluate_guard guard t] returns true if the guard stops compute *)
-let evaluate_guard guard t =
-  let format_term ff t = Term.format_term ff t in
-  [%trace 2 "@[<v0>Testing @[%a@]@,against @[%a@]@]"
-      format_term t
-      format_guard guard] ;
-  let state = Term.get_scoped_bind_state () in
-  let result = try
-      Unify.left_unify t guard.pattern ;
-      [%trace 2 "Unification resulted in %a"
-          format_term guard.pattern] ;
-      (* all test vars neeed to be eigen to stop *)
-      List.for_all Term.has_eigen_head guard.condition
-    with _ -> false
-  in
-  Term.set_scoped_bind_state state ;
-  [%trace 2 "result: %b" result] ;
-  result
-
-let guards : (id, guard) Hashtbl.t = State.table ()
-
-let add_guard (gd : guard) = Hashtbl.add guards gd.predicate gd
-
-let is_guarded atm =
-  let pred, _args =
-    match Term.term_head atm with
-    | Some pa -> pa
-    | None ->
-        failwithf "Cannot compute on non-predicate formula: %s"
-          (term_to_string atm)
-  in
-  Term.term_to_name pred
-  |> Hashtbl.find_all guards
-  |> List.exists (fun guard -> evaluate_guard guard atm)
-
-(******************************************************************************)
-(* Compute implementation *)
-
-let () =
-  let open Typing in
-  let e = UCon (ghost_pos, "_", None) in
-  let l = UCon (ghost_pos, "L", None) in
-  let head = UApp (ghost_pos,
-                   UApp (ghost_pos,
-                         UCon (ghost_pos, "member", None),
-                         e),
-                   l) in
-  let test = None in
-  make_guard ~head ~test |> add_guard
-
-(* Compute engine over explicit sequents *)
-
 module P = Prover
 
-type compute_error =
-  | Compute_stmt of P.stmt_error
-  | Compute_rename of P.rename_hint_error
-  | Compute_out_of_gas of int
-  | Compute_tactic_failure of string
-
-(* Internal fuel exhaustion; mapped to [Compute_out_of_gas]
-   at the boundary. *)
 exception Out_of_gas
 
 type compute_hyp = {
@@ -159,33 +78,85 @@ let get_wait clr form =
   let vars = get_metaterm_used form in
   { vars ; chyp = { clr ; form } }
 
-(* [Prover.case_subgoals] on an explicit sequent. Raises like
-   the original; [compute_case] suspends on [Failure] and
-   [Unify.UnifyFailure] exactly as [Compute] does. *)
-let case_subgoals (sq : P.sequent) clr =
+let evaluate_guard guard t =
+  let format_term ff t = Term.format_term ff t in
+  [%trace 2 "@[<v0>Testing @[%a@]@,against @[%a@]@]"
+      format_term t
+      format_guard guard] ;
+  let state = Term.get_scoped_bind_state () in
+  let result = try
+      Unify.left_unify t guard.pattern ;
+      [%trace 2 "Unification resulted in %a"
+          format_term guard.pattern] ;
+      (* all test vars neeed to be eigen to stop *)
+      List.for_all Term.has_eigen_head guard.condition
+    with _ -> false
+  in
+  Term.set_scoped_bind_state state ;
+  [%trace 2 "result: %b" result] ;
+  result
+
+let make_guard env ~head ~test =
+  let (tyctx, predicate, pattern) = standardize_predicate head in
+  let (pattern, ty, eqns) = Frame.Typing.infer_type_and_constraints env tyctx pattern in
+  Unifyty.unify_constraints eqns ;
+  let vars =
+    List.map (fun (id, ty) -> (id, Term.fresh ~tag:Eigen 0 ty)) tyctx
+  in
+  let pattern = Typing.(uterm_to_term pattern |> replace_term_vars vars) in
+  if not @@ Term.(eq_ty ty propty || eq_ty ty oty) then
+    failwithf "Expected target type prop or o, got %s" (ty_to_string ty) ;
+  let condition = match test with
+    | None ->
+        List.filter_map
+          (fun (id, vtm) -> if id.[0] = '#' then None else Some vtm)
+          vars
+    | Some test ->
+        List.unique test
+        |> List.map begin fun vid ->
+          match List.assoc_opt vid vars with
+          | None -> failwithf "Unknown condition variable %s" vid
+          | Some term -> term
+        end
+  in
+  { predicate ; pattern ; condition }
+
+let is_guarded env atm =
+  let pred, _args =
+    match Term.term_head atm with
+    | Some pa -> pa
+    | None ->
+        failwithf "Cannot compute on non-predicate formula: %s"
+          (term_to_string atm)
+  in
+  Term.term_to_name pred
+  |> Frame.get_guards env
+  |> List.exists (fun guard -> evaluate_guard guard atm)
+
+let case_subgoals env (sq : P.sequent) clr =
   let global_support =
     List.flatten_map metaterm_support
       (List.map (fun (h : P.hyp) -> h.P.term) sq.P.hyps)
     @ metaterm_support sq.P.goal
   in
   let sq, term =
-    match P.get_stmt_clearly sq clr with
+    match P.get_stmt_clearly env sq clr with
     | Ok x -> x
     | Error _ ->
         failwith "compute: cannot resolve case statement"
   in
-  let mutual, defs = Prover.def_unfold term in
+  let mutual, defs = P.def_unfold env term in
   let state = Term.get_scoped_bind_state () in
   try
     ( sq,
-      Tactics.case ~used:sq.P.vars ~sr:!sr
-        ~clauses:!Prover.clauses ~mutual ~defs
+      Tactics.case ~used:sq.P.vars ~sr:(Frame.get_sr env)
+        ~clauses:(Frame.get_clauses env) ~mutual ~defs
         ~global_support term )
   with e ->
     Term.set_scoped_bind_state state ;
     raise e
 
-let compute sq ?hint ?(gas = 1_000) ?(warn = true) hs =
+let compute env sq ?hint ?(gas = 1_000) ?(warn = true) hs =
   let total_gas = gas in
   let gas = ref total_gas in
   let leaf_count = ref 0 in
@@ -214,7 +185,7 @@ let compute sq ?hint ?(gas = 1_000) ?(warn = true) hs =
         suspend ()
     | Obj ({ mode = Async ; right = atm ; _ }, _)
     | Pred (atm, _)
-      when is_guarded atm ->
+      when is_guarded env atm ->
         suspend ()
     | Obj ({ mode = Sync f ; _ }, _) -> begin
         match Term.(observe @@ hnorm f) with
@@ -224,7 +195,7 @@ let compute sq ?hint ?(gas = 1_000) ?(warn = true) hs =
     | _ -> doit ()
   and compute_case sq ~chs ~wait ~todo ch =
     if !gas <= 0 then raise Out_of_gas ;
-    match case_subgoals sq ch.clr with
+    match case_subgoals env sq ch.clr with
     | exception (Failure _ | Unify.UnifyFailure _) ->
         compute_all sq ~chs
           ~wait:(get_wait ch.clr ch.form :: wait)
@@ -260,8 +231,6 @@ let compute sq ?hint ?(gas = 1_000) ?(warn = true) hs =
         (fun sq v -> P.add_if_new_var sq v)
         sq case.Tactics.new_vars
     in
-    (* Install the case bind state before the
-       dereference-sensitive update. *)
     Term.set_bind_state case.Tactics.bind_state ;
     let sq = P.update_self_bound_vars sq in
     decr gas ;
@@ -284,9 +253,9 @@ let compute sq ?hint ?(gas = 1_000) ?(warn = true) hs =
           match acc with
           | Result.Error _ as e -> e
           | Result.Ok (sq, rev_stmts) -> begin
-              match P.get_stmt_clearly sq ch.clr with
+              match P.get_stmt_clearly env sq ch.clr with
               | Result.Error e ->
-                  Result.error (Compute_stmt e)
+                  Result.error e
               | Result.Ok (sq, stmt) ->
                   Result.ok (sq, stmt :: rev_stmts)
             end)
@@ -304,7 +273,7 @@ let compute sq ?hint ?(gas = 1_000) ?(warn = true) hs =
         in
         let sq = P.add_hyps_with_hint sq_cleared alt stmts in
         match P.rename_new_vars sq ?alt ~base () with
-        | Result.Error e -> Result.error (Compute_rename e)
+        | Result.Error e -> Result.error e
         | Result.Ok (sq, renames) ->
             let origin =
               P.make_origin
@@ -319,8 +288,7 @@ let compute sq ?hint ?(gas = 1_000) ?(warn = true) hs =
             in
             let bs = P.rename_bind_state renames raw_bs in
             Term.set_bind_state bs ;
-            let schem = !Term.schematic_instantiations in
-            Result.ok [({ sq with origin }, bs, schem)]
+            Result.ok [({ sq with origin }, bs)]
       end
   in
   let todo =
@@ -329,8 +297,7 @@ let compute sq ?hint ?(gas = 1_000) ?(warn = true) hs =
         (fun acc h ->
           let* l = acc in
           let+ form =
-            P.get_hyp_or_lemma sq (Prover.stmt_name h)
-            |> Result.map_error (fun e -> Compute_stmt e)
+            P.get_hyp_or_lemma env sq (Prover.stmt_name h)
           in
           ({ clr = h ; form } :: l))
         (Result.ok []) hs
@@ -339,7 +306,6 @@ let compute sq ?hint ?(gas = 1_000) ?(warn = true) hs =
   in
   try
     P.map_tactic_failure
-      (fun msg -> Compute_tactic_failure msg)
       (fun () ->
         match todo with
         | Result.Error _ as e -> e
@@ -350,9 +316,11 @@ let compute sq ?hint ?(gas = 1_000) ?(warn = true) hs =
                 Result.ok (P.build_subgoals_full base triples)
           end)
   with Out_of_gas ->
-    Result.error (Compute_out_of_gas total_gas)
+    Result.error
+      (Printf.sprintf
+         "Compute ran out of gas (given %d) -- looping?" total_gas)
 
-let compute_all (sq : P.sequent) ?hint ?gas clr =
+let compute_all env (sq : P.sequent) ?hint ?gas clr =
   let hs =
     List.map
       (fun (h : P.hyp) ->
@@ -360,4 +328,4 @@ let compute_all (sq : P.sequent) ?hint ?gas clr =
         else Keep (h.P.id, []))
       sq.P.hyps
   in
-  compute sq ?hint ?gas ~warn:false hs
+  compute env sq ?hint ?gas ~warn:false hs

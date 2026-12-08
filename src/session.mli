@@ -78,6 +78,7 @@ val back : int -> outcome
 val speculative : (unit -> 'a) -> 'a
 val try_command : ?filename:string -> ?start:start_pos -> string -> outcome
 
+val current_frames : unit -> Frame.stack
 val current_state : unit -> Json.t option
 val all_subgoals : unit -> Json.t list
 val current_display : ?margin:int -> unit -> string

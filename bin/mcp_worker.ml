@@ -849,7 +849,7 @@ let normalize_tactic_text s =
     in
     if is_bullet
        || s.[String.length s - 1] = '.'
-       || String.ends_with ~suffix:"=>" s
+       || String.ends_with ~suffix:Reserved.imp s
     then s
     else s ^ "."
 
@@ -1078,19 +1078,23 @@ let tool_search_lemmas args =
               generic_timeout_json ~timeout_s
           | Error e -> sync_error_json e
           | Ok _ ->
-      let matches = ref [] in
-      Hashtbl.iter
-        (fun name (tys, thm) ->
-          let stmt =
-            Format.asprintf "%t" (Prover.print_theorem name (tys, thm))
-            |> String.trim
-          in
-          if contains_ci ~needle:query name
-             || contains_ci ~needle:query stmt then
-            matches := (name, stmt) :: !matches)
-        Prover.lemmas ;
+      let frames = Session.current_frames () in
+      let matches =
+        List.filter_map
+          (fun (name, (le : Frame.lemma_entry)) ->
+            let stmt =
+              Format.asprintf "%t"
+                (Prover.print_theorem name (le.typarams, le.stmt))
+              |> String.trim
+            in
+            if contains_ci ~needle:query name
+               || contains_ci ~needle:query stmt then
+              Some (name, stmt)
+            else None)
+          (Frame.all_lemmas frames)
+      in
       let sorted =
-        List.sort (fun (a, _) (b, _) -> String.compare a b) !matches
+        List.sort (fun (a, _) (b, _) -> String.compare a b) matches
       in
       let total = List.length sorted in
       let limited = take (max 0 limit) sorted in
@@ -1156,26 +1160,30 @@ let tool_show args =
                   generic_timeout_json ~timeout_s
               | Error e -> sync_error_json e
               | Ok _ ->
-                  try
-                    let text =
-                      Format.asprintf "%t" (Prover.show name) |> String.trim
-                    in
-                    `Assoc [
-                      "ok", `Bool true ;
-                      "name", `String name ;
-                      "kind", `String "theorem_or_sealed" ;
-                      "definition", `String text ;
-                    ]
-                  with _ ->
-                    begin match Hashtbl.find_opt Prover.defs_table name with
-                    | Some def ->
-                        `Assoc [
-                          "ok", `Bool true ;
-                          "name", `String name ;
-                          "kind", `String "definition" ;
-                          "definition", `String (format_def def) ;
-                        ]
-                    | None ->
+                  let frames = Session.current_frames () in
+                  begin match Frame.get_lemma frames name with
+                  | Some (tys, thm, _) ->
+                      let text =
+                        Format.asprintf "%t"
+                          (Prover.print_theorem name (tys, thm))
+                        |> String.trim
+                      in
+                      `Assoc [
+                        "ok", `Bool true ;
+                        "name", `String name ;
+                        "kind", `String "theorem_or_sealed" ;
+                        "definition", `String text ;
+                      ]
+                  | None ->
+                      begin match Frame.get_def frames name with
+                      | Some def ->
+                          `Assoc [
+                            "ok", `Bool true ;
+                            "name", `String name ;
+                            "kind", `String "definition" ;
+                            "definition", `String (format_def def) ;
+                          ]
+                      | None ->
                         if Session.current_theorem () = Some name then
                           let msg =
                             Printf.sprintf "Theorem %s is still in progress"
@@ -1207,6 +1215,7 @@ let tool_show args =
                             ] ;
                           ]
                     end
+                  end
             end
 
 let tool_reset _args =

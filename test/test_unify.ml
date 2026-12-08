@@ -832,4 +832,80 @@ let tests =
              assert_raises_unify_failure
                (fun () -> right_unify t1 t2)) ;
 
+      test_case "First-order variable rejects prop"
+        (fun () ->
+           let st = get_scoped_bind_state () in
+           Fun.protect ~finally:(fun () -> set_scoped_bind_state st)
+             (fun () ->
+               let x = fresh_first_tyvar ~source:"A" () in
+               Alcotest.check_raises "first := prop"
+                 (Failure "Schematic type variable A cannot be instantiated \
+                           with prop")
+                 (fun () ->
+                    Unifyty.unify_constraints ~enable_bind:true
+                      [x, propty, Unifyty.def_cinfo]))) ;
+
+      test_case "First-order variable rejects type containing prop"
+        (fun () ->
+           let st = get_scoped_bind_state () in
+           Fun.protect ~finally:(fun () -> set_scoped_bind_state st)
+             (fun () ->
+               let x = fresh_first_tyvar ~source:"A" () in
+               let bad = tyarrow [propty] propty in
+               Alcotest.check_raises "first := prop-containing"
+                 (Failure "Schematic type variable A cannot be instantiated \
+                           with prop -> prop, which contains prop")
+                 (fun () ->
+                    Unifyty.unify_constraints ~enable_bind:true
+                      [x, bad, Unifyty.def_cinfo]))) ;
+
+      test_case "First-order binding downgrades Any variables in image"
+        (fun () ->
+           let st = get_scoped_bind_state () in
+           Fun.protect ~finally:(fun () -> set_scoped_bind_state st)
+             (fun () ->
+               let x = fresh_first_tyvar ~source:"A" () in
+               let y = fresh_tyvar () in
+               let list_y = tybase (Tycons ("list", [y])) in
+               Unifyty.unify_constraints ~enable_bind:true
+                 [x, list_y, Unifyty.def_cinfo] ;
+               Alcotest.check_raises "downgraded Y rejects prop"
+                 (Failure "Schematic type variable A cannot be instantiated \
+                           with prop")
+                 (fun () ->
+                    Unifyty.unify_constraints ~enable_bind:true
+                      [y, propty, Unifyty.def_cinfo]))) ;
+
+      test_case "First-Any alias constrains the Any variable"
+        (fun () ->
+           let st = get_scoped_bind_state () in
+           Fun.protect ~finally:(fun () -> set_scoped_bind_state st)
+             (fun () ->
+               let x = fresh_first_tyvar ~source:"A" () in
+               let y = fresh_tyvar () in
+               Unifyty.unify_constraints ~enable_bind:true
+                 [x, y, Unifyty.def_cinfo] ;
+               Alcotest.check_raises "aliased Y rejects prop"
+                 (Failure "Schematic type variable A cannot be instantiated \
+                           with prop")
+                 (fun () ->
+                    Unifyty.unify_constraints ~enable_bind:true
+                      [y, propty, Unifyty.def_cinfo]))) ;
+
+      test_case "Downgrade is undone on backtracking"
+        (fun () ->
+           let st = get_scoped_bind_state () in
+           Fun.protect ~finally:(fun () -> set_scoped_bind_state st)
+             (fun () ->
+               let x = fresh_first_tyvar ~source:"A" () in
+               let y = fresh_tyvar () in
+               let list_y = tybase (Tycons ("list", [y])) in
+               let inner = get_scoped_bind_state () in
+               Unifyty.unify_constraints ~enable_bind:true
+                 [x, list_y, Unifyty.def_cinfo] ;
+               set_scoped_bind_state inner ;
+               (* Y is Any again, so prop is allowed *)
+               Unifyty.unify_constraints ~enable_bind:true
+                 [y, propty, Unifyty.def_cinfo])) ;
+
     ]

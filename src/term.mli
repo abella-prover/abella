@@ -34,13 +34,16 @@ val karity : knd -> int
 type tyvar = id
 type tycons = id
 
+type ty_order = First | Any
+type ty_source = id option
+
 type ty = Ty of ty list * aty
 and aty =
   | Tygenvar of tyvar
   | Typtr of typtr
   | Tycons of tycons * ty list
 and typtr = in_typtr ref
-and in_typtr = TV of tyvar | TT of ty
+and in_typtr = TV of tyvar * ty_order * ty_source | TT of ty
 
 val eq_ty : ty -> ty -> bool
 val eq_aty : aty -> aty -> bool
@@ -127,6 +130,7 @@ val eq_idterm : (id * term) -> (id * term) -> bool
 
 val bind : term -> term -> unit
 val bind_ty : aty -> ty -> unit
+val bind_ty_untrailed : aty -> ty -> unit
 
 type bind_state
 val get_bind_state : unit -> bind_state
@@ -181,9 +185,6 @@ val knd_to_string : knd -> string
 
 val var_to_string : var -> string
 
-(** Presentation-only rewriting of constant and type-constructor names. *)
-val display_name : (string -> string) ref
-
 val pretty_term : tyctx -> term -> Pretty.expr
 
 val format_term :  ?cx:tyctx ->
@@ -210,11 +211,12 @@ val nominal_tids : term list -> (id * ty) list
 
 val tc : tyctx -> term -> ty
 
-val atyvar : string -> aty
+val atyvar : ?order:ty_order -> ?source:id -> string -> aty
 val atybase : string -> aty
 val atyapp : aty -> ty -> aty
-val tyvar : string -> ty
-val fresh_tyvar : unit -> ty
+val tyvar : ?order:ty_order -> ?source:id -> string -> ty
+val fresh_tyvar : ?order:ty_order -> ?source:id -> unit -> ty
+val fresh_first_tyvar : ?source:id -> unit -> ty
 
 val is_imp : term -> bool
 val extract_imp : term -> term * term
@@ -241,7 +243,3 @@ val terms_contain_gentyvar : term list -> bool
 type tysub = (string * ty) list
 val apply_sub_ty : tysub -> ty -> ty
 val apply_sub_ty_tyvar : tysub -> ty -> ty
-
-(* Schematic instantiations pending audit for [prop] *)
-val schematic_instantiations : tysub ref
-val mark_schematic_tysub : tysub -> unit

@@ -59,50 +59,6 @@ let contains_prop_argument ty =
   let Ty(tys, _) = observe_ty ty in
   List.exists contains_prop tys
 
-let get_pred_occurrences ~is_defined mt =
-  let preds = ref Iset.empty in
-  let rec aux_term t =
-    match observe (hnorm t) with
-    | Var v when contains_prop v.ty ->
-        preds := Iset.add v.Term.name !preds
-    | App (t, ts) ->
-        aux_term t ; List.iter aux_term ts
-    | Lam (_, t) ->
-        aux_term t
-    | Var _ | DB _ -> ()
-    | _ -> [%bug] "aux_term: unexpected term form"
-  in
-  let rec aux_defined_term t =
-    match observe (hnorm t) with
-    | Var v when contains_prop v.ty && is_defined v.Term.name ->
-        preds := Iset.add v.Term.name !preds
-    | App (t, ts) ->
-        aux_defined_term t ; List.iter aux_defined_term ts
-    | Lam (_, t) ->
-        aux_defined_term t
-    | Var _ | DB _ -> ()
-    | _ -> [%bug] "aux_defined_term: unexpected term form"
-  in
-  let declared_higher_order name occurrence_ty =
-    match Itab.find_opt name (snd !sign) with
-    | Some centry -> contains_prop_argument centry.pty.ty
-    | None -> contains_prop_argument occurrence_ty
-  in
-  let check_declared_head t =
-    match term_head t with
-    | Some (head, args) ->
-        let v = term_to_var head in
-        if v.tag = Constant && not (is_defined v.name) &&
-           declared_higher_order v.name v.ty then
-          List.iter aux_defined_term args
-    | None -> ()
-  in
-  iter_preds begin fun ~parity:_ ~posity t ->
-    if posity = NONPOS then aux_term t ;
-    check_declared_head t
-  end mt ;
-  !preds
-
 let check_theorem ?(bound = []) tys thm =
   begin match List.intersect tys bound with
   | param :: _ ->
@@ -115,12 +71,6 @@ let check_theorem ?(bound = []) tys thm =
     failwith "Some type variables in the theorem is not bounded";
   ensure_no_restrictions thm
 
-let check_noredef ids =
-  let (_, ctable) = !sign in
-  List.iter begin fun id ->
-    if Itab.mem id ctable then
-      failwithf "Predicate or constant %s already exists" id
-  end ids
 
 let ensure_not_capital name =
   if is_capital_name name then
@@ -135,58 +85,6 @@ let ensure_wellformed_head t =
   | _ ->
       failwithf "Invalid head in definition: %s"
         (metaterm_to_string t)
-
-let check_well_formed
-    ?(errors = !stratification_warnings_are_errors) ~def ~is_defined () =
-  let check_clause clauseno {head ; body} =
-    let clauseno = clauseno + 1 in
-    let nonposities = get_pred_occurrences ~is_defined body in
-    let is_ho_var (v, ty) = if contains_prop ty then Some (v, ty) else None in
-    let ho_names = def_head_args head |>
-                   capital_tids |>
-                   List.filter_map is_ho_var in
-    let scan () =
-      if ho_names <> [] then raise (Non_wff (Ho_args ho_names)) ;
-      Iset.iter begin fun pname ->
-        if Itab.mem pname def.mutual then
-          raise (Non_wff (Nonstrat pname)) ;
-      end nonposities in
-    try scan () with
-    | Non_wff reason ->
-        let msg = match reason with
-          | Nonstrat name ->
-              Printf.sprintf
-                "Definition might not be stratified\n\
-               \ (%S occurs to the left of -> in clause #%d)"
-                name clauseno
-        | Ho_args vtys ->
-            let msgs =
-              List.map begin fun (v, ty) ->
-                Printf.sprintf "  %s : %s" v (ty_to_string ty)
-              end vtys |> String.concat "\n"
-            in
-            Printf.sprintf
-              "Definition might not be well-formed because of the following\n\
-               higher-order parameters in clause #%d:\n" clauseno
-            ^ msgs
-        in
-        if errors then failwith msg
-        else Output.msg_printf ("" ^^ "Warning: %s\n%!") msg
-  in
-  List.iteri check_clause def.clauses
-
-let check_def
-    ?(errors = !stratification_warnings_are_errors) ~def ~is_defined () =
-  Itab.iter (fun nm _ -> ensure_not_capital nm) def.mutual ;
-  List.iter begin fun {head ; body} ->
-    let head_pred = def_head_name head in
-    ensure_wellformed_head head ;
-    if not (Itab.mem head_pred def.mutual) then
-      failwithf "Found stray clause for %s" head_pred ;
-    ensure_no_restrictions head ;
-    ensure_no_restrictions body ;
-  end def.clauses ;
-  check_well_formed ~errors ~def ~is_defined ()
 
 (** The list of type parameters of a definition must be
     exactly those occuring in the type of the constants being defined *)
@@ -212,33 +110,115 @@ let ensure_no_schm_clauses typarams clauses =
     failwithf "Type variables in some clause are not bound at the \
                definition level"
 
-(* Schematic type variables range only over first-order types: they
-   may never be instantiated with [prop] or a type containing [prop].
-   Freshening sites record schematic instantiations in
-   [Term.schematic_instantiations]; audit them here once unification
-   for the current command has completed. Entries that are still
-   uninstantiated, or instantiated without [prop] but still
-   containing inference variables, are kept for later audits; ground
-   entries without [prop] can never become illegal and are dropped. *)
-let ensure_no_prop_schematic_instantiation () =
-  let bad = ref None in
-  let live = ref [] in
-  List.iter begin fun (id, ty) ->
-    let ty = observe_ty ty in
-    if contains_prop ty then begin
-      if !bad = None then bad := Some (id, ty)
-    end else if ty_contains_tyvar ty then
-      live := (id, ty) :: !live
-  end !schematic_instantiations ;
-  match !bad with
-  | Some (id, ty) ->
-      if eq_ty ty propty then
-        failwithf "Schematic type variable %s cannot be instantiated \
-                   with prop"
-          id
-      else
-        failwithf "Schematic type variable %s cannot be instantiated \
-                   with %s, which contains prop"
-          id (ty_to_string ty)
-  | None ->
-      schematic_instantiations := !live
+module type ENV = sig
+  type t
+  val get_const  : t -> id -> centry option
+  val is_defined : t -> id -> bool
+end
+
+module Make (Env : ENV) = struct
+  let get_pred_occurrences env mt =
+    let preds = ref Iset.empty in
+    let rec aux_term t =
+      match observe (hnorm t) with
+      | Var v when contains_prop v.ty ->
+          preds := Iset.add v.Term.name !preds
+      | App (t, ts) ->
+          aux_term t ; List.iter aux_term ts
+      | Lam (_, t) ->
+          aux_term t
+      | Var _ | DB _ -> ()
+      | _ -> [%bug] "aux_term: unexpected term form"
+    in
+    let rec aux_defined_term t =
+      match observe (hnorm t) with
+      | Var v when contains_prop v.ty && Env.is_defined env v.Term.name ->
+          preds := Iset.add v.Term.name !preds
+      | App (t, ts) ->
+          aux_defined_term t ; List.iter aux_defined_term ts
+      | Lam (_, t) ->
+          aux_defined_term t
+      | Var _ | DB _ -> ()
+      | _ -> [%bug] "aux_defined_term: unexpected term form"
+    in
+    let declared_higher_order name occurrence_ty =
+      match Env.get_const env name with
+      | Some centry -> contains_prop_argument centry.pty.ty
+      | None -> contains_prop_argument occurrence_ty
+    in
+    let check_declared_head t =
+      match term_head t with
+      | Some (head, args) ->
+          let v = term_to_var head in
+          if v.tag = Constant && not (Env.is_defined env v.name) &&
+             declared_higher_order v.name v.ty then
+            List.iter aux_defined_term args
+      | None -> ()
+    in
+    iter_preds begin fun ~parity:_ ~posity t ->
+      if posity = NONPOS then aux_term t ;
+      check_declared_head t
+    end mt ;
+    !preds
+
+  let check_noredef env ids =
+    List.iter begin fun id ->
+      if Env.get_const env id <> None then
+        failwithf "Predicate or constant %s already exists" id
+    end ids
+
+  let check_well_formed
+      ?(errors = !stratification_warnings_are_errors) env ~def () =
+    let check_clause clauseno {head ; body} =
+      let clauseno = clauseno + 1 in
+      let nonposities = get_pred_occurrences env body in
+      let is_ho_var (v, ty) = if contains_prop ty then Some (v, ty) else None in
+      let ho_names =
+        def_head_args head |>
+        capital_tids |>
+        List.filter_map is_ho_var
+      in
+      let scan () =
+        if ho_names <> [] then raise (Non_wff (Ho_args ho_names)) ;
+        Iset.iter begin fun pname ->
+          if Itab.mem pname def.mutual then
+            raise (Non_wff (Nonstrat pname)) ;
+        end nonposities
+      in
+      try scan () with
+      | Non_wff reason ->
+          let msg = match reason with
+            | Nonstrat name ->
+                Printf.sprintf
+                  "Definition might not be stratified\n\
+                 \ (%S occurs to the left of -> in clause #%d)"
+                  name clauseno
+            | Ho_args vtys ->
+                let msgs =
+                  List.map begin fun (v, ty) ->
+                    Printf.sprintf "  %s : %s" v (ty_to_string ty)
+                  end vtys |> String.concat "\n"
+                in
+                Printf.sprintf
+                  "Definition might not be well-formed because of the following\n\
+                 \ higher-order parameters in clause #%d:\n" clauseno
+                ^ msgs
+          in
+          if errors then failwith msg
+          else Output.msg_printf ("" ^^ "Warning: %s\n%!") msg
+    in
+    List.iteri check_clause def.clauses
+
+  let check_def
+      ?(errors = !stratification_warnings_are_errors) env ~def () =
+    Itab.iter (fun nm _ -> ensure_not_capital nm) def.mutual ;
+    List.iter begin fun {head ; body} ->
+      let head_pred = def_head_name head in
+      ensure_wellformed_head head ;
+      if not (Itab.mem head_pred def.mutual) then
+        failwithf "Found stray clause for %s" head_pred ;
+      ensure_no_restrictions head ;
+      ensure_no_restrictions body ;
+    end def.clauses ;
+    check_well_formed ~errors env ~def ()
+end

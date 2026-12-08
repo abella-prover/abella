@@ -32,35 +32,42 @@ open Result.Syntax
 
 module Setup = Driver_setup
 
-(* Owned proof cursor *)
+(* Owned proof cursor and top-level frame stack *)
 
-let istate : Prover.proof_state option ref = State.rref None
+type proof_context = {
+  frames : Frame.stack ;
+  thm_id : int ;
+  thm    : string ;
+  tys    : string list ;
+  stmt   : metaterm ;
+  proof  : Prover.proof_state ;
+  bind   : Term.bind_state ;
+}
+
+type processing_state =
+  | Process_top   of Frame.stack
+  | Process_proof of proof_context
+
+let processing_state : processing_state ref =
+  State.rref (Process_top Frame.initial)
+
+let current_frames () =
+  match !processing_state with
+  | Process_top fs -> fs
+  | Process_proof ctx -> ctx.frames
+
+let current_proof () =
+  match !processing_state with
+  | Process_top _ -> None
+  | Process_proof ctx -> Some ctx.proof
 
 (* Suppress the next interactive proof-state display, after
-   [Show]/[ShowModule] which print their own output. Mirrors
-   [Driver.suppress_proof_state_display]. *)
+   [Show]/[ShowModule] which print their own output. *)
 let suppress_proof_state_display = State.rref false
 
-let get_ist () =
-  match !istate with
-  | Some st -> st
-  | None -> [%bug] "no proof in progress"
-
-let set_ist st = istate := Some st
-
-(* Compute errors at the driver boundary *)
-
-let string_of_compute_error = function
-  | Compute.Compute_stmt e -> Prover.string_of_stmt_error e
-  | Compute.Compute_rename e ->
-      Prover.string_of_rename_hint_error e
-  | Compute.Compute_out_of_gas n ->
-      Printf.sprintf
-        "Compute ran out of gas (given %d) -- looping?" n
-  | Compute.Compute_tactic_failure s -> s
-let or_fail to_string = function
+let or_fail = function
   | Result.Ok x -> x
-  | Result.Error e -> failwith (to_string e)
+  | Result.Error msg -> failwith msg
 
 (* Failures [Try]/[Alt]/[Repeat] recover from: the same exception
    set [Prover] catches, plus [Strict_name] (strict-mode name
@@ -155,7 +162,7 @@ let is_interactive () = !Setup.mode = `interactive
 
 let maybe_print_error_state () =
   if not (is_interactive ()) && not !Setup.annotate then
-    match !istate with
+    match current_proof () with
     | None -> ()
     | Some st -> Output.non_annot "%s" (Prover.get_display st)
 let type_inference_error (pos, ct) exp act =
@@ -169,10 +176,7 @@ let type_inference_error (pos, ct) exp act =
       Output.msg_printf ~severity:Error
         "Expression is applied to too many arguments"
 
-let write_compilation () =
-  (* Skipped/partial runs admit theorems or stop early, so they must
-     not produce a trusted artifact. Recursive imports reset
-     [skip_to]/[state_at] and still compile normally. *)
+let write_compilation frames =
   if !Setup.skip_to <> None || !Setup.state_at <> None then begin
     match !Setup.compiled with
     | None -> ()
@@ -180,13 +184,14 @@ let write_compilation () =
         (try Sys.remove C.thc_path with Sys_error _ -> ())
   end else
   match !Setup.file_kind with
-  | `thmod -> Thmod.write_compilation ()
-  | `thm -> Thm.write_compilation ()
+  | `thmod -> Thmod.write_compilation frames
+  | `thm -> Thm.write_compilation frames
 
 let emit_state_at target =
-  write_compilation () ;
+  write_compilation (current_frames ()) ;
+  let st = current_proof () in
   let display =
-    match !istate with
+    match st with
     | None -> "@\nNo proof in progress.@\n@\n"
     | Some st -> Prover.get_display st
   in
@@ -194,7 +199,7 @@ let emit_state_at target =
     Output.message "state_at"
       ~fields:[
         "line", `Int target ;
-        "state", (match !istate with
+        "state", (match st with
           | None -> `Null
           | Some st -> Prover.state_json st) ;
       ]
@@ -221,13 +226,12 @@ let check_state_at_after pos =
   | _ -> ()
 
 let bound_params () =
-  if Thmod.in_module () then
-    Thmod.all_params ()
-  else []
+  let frames = current_frames () in
+  if Frame.in_module frames then Frame.all_params frames else []
 
-let check_thmod_complete () =
+let check_thmod_complete frames =
   if !Setup.file_kind = `thmod then
-    Thmod.check_complete ()
+    Thmod.check_complete frames
 
 let handle_process_exception e =
   match e with
@@ -289,39 +293,26 @@ let handle_process_exception e =
       interactive_or_exit () ;
       error
 
-let resolve_proof_cmd cmd =
-  if Thmod.in_module () then
-    let is_hyp =
-      match !istate with
-      | None -> (fun _ -> false)
-      | Some st ->
-          begin match st.Prover.focused with
-          | None -> (fun _ -> false)
-          | Some sq -> Prover.is_hyp sq
-          end
-    in
-    Thmod.resolve_proof_command ~is_hyp cmd
-  else
-    cmd
-
 (* Queries and flag settings *)
 
-let query q =
+let query frames q =
   let fv = ids_to_fresh_tyctx (umetaterm_extract_if is_capital_name q) in
   let ctx = fresh_alist ~tag:Logic ~used:[] fv in
   let fv_opt = List.map (fun (id, ty) -> (id, Some ty)) fv in
-  match type_umetaterm ~sr:!sr ~sign:!sign ~ctx (UBinding(Metaterm.Exists, fv_opt, q)) with
+  match Frame.Typing.type_umetaterm ~allow_objseq:(!Setup.file_kind <> `thmod)
+          frames ~ctx (UBinding(Metaterm.Exists, fv_opt, q)) with
   | Binding(Metaterm.Exists, fv, q) ->
       let support = metaterm_support q in
-      let ctx = Tactics.fresh_nameless_alist ~sr:!sr ~support ~ts:0 ~tag:Logic fv in
+      let sr = Frame.get_sr frames in
+      let ctx = Tactics.fresh_nameless_alist ~sr ~support ~ts:0 ~tag:Logic fv in
       let q = replace_metaterm_vars ctx q in
       let _ = Tactics.search q
           ~depth:!Prover.search_depth
           ~hyps:[]
-          ~clauses:!Prover.clauses
-          ~def_unfold:Prover.def_unfold
-          ~retype:(fun t -> type_uterm ~sr:!sr ~sign:!sign ~ctx t)
-          ~sr:!sr
+          ~clauses:(Frame.get_clauses frames)
+          ~def_unfold:(Prover.def_unfold frames)
+          ~retype:(fun t -> Frame.Typing.type_uterm frames ~ctx t)
+          ~sr
           ~sc:(fun _w ->
               if not !Setup.quiet then begin
                 Output.msg_printf "Found solution:" ;
@@ -406,6 +397,7 @@ let handle_search_witness w =
 type outcome = {
   next : continuation ;
   progressed : bool ; (* did the tactic make progress? *)
+  skip_seen : bool ;
 }
 
 and continuation =
@@ -420,104 +412,94 @@ let outcome_list o = continuation_list o.next
 
 (* Called by [eval_tac] for non-tactical commands. *)
 (* Runs one atomic tactic on an explicit sequent. *)
-let run_atomic ~resolve sq cmd
+let run_atomic frames sq cmd
     : (outcome, string) result =
-  let cmd = cmd |> resolve in
   match cmd with
   | Apply (depth, h, args, ws, hint) ->
       let+ gs =
-        Prover.apply sq ?depth ~hint h args ws
+        Prover.apply frames sq ?depth ~hint h args ws
           ~term_witness:term_witness
-        |> Result.map_error Prover.string_of_apply_error
       in
-      { next = Branched gs ; progressed = true }
+      { next = Branched gs ; progressed = true ; skip_seen = false }
   | Backchain (depth, h, ws) ->
       let+ gs =
-        Prover.backchain sq ?depth h ws
+        Prover.backchain frames sq ?depth h ws
           ~term_witness:term_witness
-        |> Result.map_error Prover.string_of_backchain_error
       in
-      { next = Branched gs ; progressed = true }
+      { next = Branched gs ; progressed = true ; skip_seen = false }
   | Compute (hs, gas, hint) ->
       let+ gs =
-        Compute.compute sq ~hint ?gas hs
-        |> Result.map_error string_of_compute_error
+        Compute.compute frames sq ~hint ?gas hs
       in
-      { next = Branched gs ; progressed = true }
+      { next = Branched gs ; progressed = true ; skip_seen = false }
   | ComputeAll (gas, hint, clr) ->
       let+ gs =
-        Compute.compute_all sq ~hint ?gas clr
-        |> Result.map_error string_of_compute_error
+        Compute.compute_all frames sq ~hint ?gas clr
       in
-      { next = Branched gs ; progressed = true }
+      { next = Branched gs ; progressed = true ; skip_seen = false }
   | Cut (h, arg, hint) ->
       let+ sq =
-        Prover.cut sq ~hint h arg
-        |> Result.map_error Prover.string_of_cut_error
+        Prover.cut frames sq ~hint h arg
       in
-      { next = Updated sq ; progressed = true }
+      { next = Updated sq ; progressed = true ; skip_seen = false }
   | CutFrom (h, arg, t, hint) ->
       let+ sq =
-        Prover.cut_from sq ~hint h arg t
-        |> Result.map_error Prover.string_of_cut_from_error
+        Prover.cut_from frames sq ~hint h arg t
       in
-      { next = Updated sq ; progressed = true }
+      { next = Updated sq ; progressed = true ; skip_seen = false }
   | SearchCut (h, hint) ->
       let+ sq =
-        Prover.search_cut sq ~hint h
-        |> Result.map_error Prover.string_of_search_cut_error
+        Prover.search_cut frames sq ~hint h
       in
-      { next = Updated sq ; progressed = true }
+      { next = Updated sq ; progressed = true ; skip_seen = false }
   | Inst (h, ws, hint) ->
       let+ sq =
-        Prover.inst sq ~hint h ws
-        |> Result.map_error Prover.string_of_inst_error
+        Prover.inst frames sq ~hint h ws
       in
-      { next = Updated sq ; progressed = true }
+      { next = Updated sq ; progressed = true ; skip_seen = false }
   | Case (str, hint) ->
       let+ gs =
-        Prover.case sq ~hint str
-        |> Result.map_error Prover.string_of_case_error
+        Prover.case frames sq ~hint str
       in
-      { next = Branched gs ; progressed = true }
+      { next = Branched gs ; progressed = true ; skip_seen = false }
   | Assert (t, dp, hint) ->
       untyped_ensure_no_restrictions t ;
       let+ delayed =
-        Prover.assert_hyp sq ~hint ?depth:dp t
-        |> Result.map_error Prover.string_of_assert_error
+        Prover.assert_hyp frames sq ~hint ?depth:dp t
       in
       (match delayed with
-       | Prover.Solved sq -> { next = Updated sq ; progressed = true }
-       | Prover.Delayed gs -> { next = Branched gs ; progressed = true })
+       | Prover.Solved sq ->
+           { next = Updated sq ; progressed = true ; skip_seen = false }
+       | Prover.Delayed gs ->
+           { next = Branched gs ; progressed = true ; skip_seen = false })
   | Monotone (h, t, hint) ->
       let+ delayed =
-        Prover.monotone sq ~hint h t
-        |> Result.map_error Prover.string_of_monotone_error
+        Prover.monotone frames sq ~hint h t
       in
       (match delayed with
-       | Prover.Solved sq -> { next = Updated sq ; progressed = true }
-       | Prover.Delayed gs -> { next = Branched gs ; progressed = true })
+       | Prover.Solved sq ->
+           { next = Updated sq ; progressed = true ; skip_seen = false }
+       | Prover.Delayed gs ->
+           { next = Branched gs ; progressed = true ; skip_seen = false })
   | Exists (_, ews) ->
       let+ sq =
         List.fold_left
           (fun acc ew ->
             let* sq = acc in
-            Prover.exists_tac sq ew
-            |> Result.map_error Prover.string_of_exists_error)
+            Prover.exists_tac frames sq ew)
           (Result.ok sq) ews
       in
-      { next = Updated sq ; progressed = (ews <> []) }
+      { next = Updated sq ; progressed = (ews <> []) ; skip_seen = false }
   | Clear (cm, hs) ->
       let+ sq =
         Prover.clear sq cm hs
-        |> Result.map_error Prover.string_of_clear_error
       in
-      { next = Updated sq ; progressed = (hs <> []) }
+      { next = Updated sq ; progressed = (hs <> []) ; skip_seen = false }
   | ClearDups ->
       let len = List.length sq.Prover.hyps in
       let sq = Prover.clear_duplicates sq in
       let progressed = List.length sq.Prover.hyps <> len in
-      Result.ok { next = Updated sq ; progressed }
+      Result.ok { next = Updated sq ; progressed ; skip_seen = false }
   | Abbrev (hs, s) ->
       let ids = Iset.of_list hs in
       let progressed =
@@ -527,7 +509,7 @@ let run_atomic ~resolve sq cmd
           sq.Prover.hyps
       in
       Result.ok
-        { next = Updated (Prover.abbrev sq ids s) ; progressed }
+        { next = Updated (Prover.abbrev sq ids s) ; progressed ; skip_seen = false }
   | Unabbrev hs ->
       let ids = Iset.of_list hs in
       let progressed =
@@ -537,13 +519,12 @@ let run_atomic ~resolve sq cmd
           sq.Prover.hyps
       in
       Result.ok
-        { next = Updated (Prover.unabbrev sq ids) ; progressed }
+        { next = Updated (Prover.unabbrev sq ids) ; progressed ; skip_seen = false }
   | Rename (hfr, hto) ->
       let+ sq =
-        Prover.rename sq hfr hto
-        |> Result.map_error Prover.string_of_rename_error
+        Prover.rename frames sq hfr hto
       in
-      { next = Updated sq ; progressed = (hfr <> hto) }
+      { next = Updated sq ; progressed = (hfr <> hto) ; skip_seen = false }
   | Search bounds -> begin
       let depth =
         match bounds with
@@ -556,16 +537,14 @@ let run_atomic ~resolve sq cmd
         | _ -> WMagic
       in
       let+ gs =
-        Prover.search sq ?depth ~witness
+        Prover.search frames sq ?depth ~witness
           ~handle_witness:handle_search_witness ()
-        |> Result.map_error Prover.string_of_search_error
       in
-      { next = Branched gs ; progressed = true }
+      { next = Branched gs ; progressed = true ; skip_seen = false }
     end
   | Saturate sat ->
       let+ gs =
-        Prover.saturate sq ~hint:sat.hint ?depth:sat.depth sat.lemmas
-        |> Result.map_error Prover.string_of_saturate_error
+        Prover.saturate frames sq ~hint:sat.hint ?depth:sat.depth sat.lemmas
       in
       let progressed =
         List.exists
@@ -573,25 +552,23 @@ let run_atomic ~resolve sq cmd
             List.length g.Prover.hyps > List.length sq.Prover.hyps)
           gs
       in
-      { next = Branched gs ; progressed }
+      { next = Branched gs ; progressed ; skip_seen = false }
   | Permute (ids, h) ->
       let+ sq =
         Prover.permute sq ids h
-        |> Result.map_error Prover.string_of_permute_error
       in
-      { next = Updated sq ; progressed = (ids <> [] || h <> None) }
+      { next = Updated sq ; progressed = (ids <> [] || h <> None) ;
+        skip_seen = false }
   | Split ->
       let+ gs =
         Prover.split sq false
-        |> Result.map_error Prover.string_of_split_error
       in
-      { next = Branched gs ; progressed = true }
+      { next = Branched gs ; progressed = true ; skip_seen = false }
   | SplitStar ->
       let+ gs =
         Prover.split sq true
-        |> Result.map_error Prover.string_of_split_error
       in
-      { next = Branched gs ; progressed = true }
+      { next = Branched gs ; progressed = true ; skip_seen = false }
   | Left ->
       let progressed =
         match sq.Prover.goal with
@@ -600,11 +577,8 @@ let run_atomic ~resolve sq cmd
       in
       let+ sq =
         Prover.left sq
-        |> Result.map_error (fun (e : Prover.disjunction_error) ->
-            match e with
-            | Prover.Not_disjunction -> "Goal is not a disjunction")
       in
-      { next = Updated sq ; progressed }
+      { next = Updated sq ; progressed ; skip_seen = false }
   | Right ->
       let progressed =
         match sq.Prover.goal with
@@ -613,17 +587,13 @@ let run_atomic ~resolve sq cmd
       in
       let+ sq =
         Prover.right sq
-        |> Result.map_error (fun (e : Prover.disjunction_error) ->
-            match e with
-            | Prover.Not_disjunction -> "Goal is not a disjunction")
       in
-      { next = Updated sq ; progressed }
+      { next = Updated sq ; progressed ; skip_seen = false }
   | Unfold (cs, ss) ->
       let+ gs =
-        Prover.unfold sq cs ss
-        |> Result.map_error Prover.string_of_unfold_error
+        Prover.unfold frames sq cs ss
       in
-      { next = Branched gs ; progressed = true }
+      { next = Branched gs ; progressed = true ; skip_seen = false }
   | Intros hs ->
       let progressed =
         match sq.Prover.goal with
@@ -633,35 +603,34 @@ let run_atomic ~resolve sq cmd
         | _ -> false
       in
       let+ sq =
-        Prover.intros sq hs
-        |> Result.map_error (fun (Prover.Intros_rename e) ->
-            Prover.string_of_rename_hint_error e)
+        Prover.intros frames sq hs
       in
-      { next = Updated sq ; progressed }
+      { next = Updated sq ; progressed ; skip_seen = false }
   | Skip ->
-      istate :=
-        Some { (get_ist ()) with Prover.skip_seen = true } ;
-      Result.ok { next = Branched (Prover.skip sq) ; progressed = true }
+      Result.ok
+        { next = Branched (Prover.skip sq) ; progressed = true ;
+          skip_seen = true }
   | Induction _ | CoInduction _ | Bullet _ | SubgoalSpec _ | Abort | Undo
   | Common _ | Try _ | Then _ | Alt _ | Repeat _ ->
       [%bug] "run_atomic: non-atomic command"
 
 (* Tacticals over explicit sequents *)
 
-let rec eval_tac ~resolve sq cmd
+let rec eval_tac frames sq cmd
     : (outcome, string) result =
   match cmd with
   | Then (t1, t2) -> begin
-      match eval_tac ~resolve sq t1 with
+      match eval_tac frames sq t1 with
       | Result.Error _ as e -> e
-      | Result.Ok { next = Updated sq ; progressed = p1 } -> begin
-          match eval_tac ~resolve sq t2 with
+      | Result.Ok { next = Updated sq ; progressed = p1 ; skip_seen = s1 } -> begin
+          match eval_tac frames sq t2 with
           | Result.Error _ as e -> e
-          | Result.Ok { next ; progressed = p2 } ->
-              Result.ok { next ; progressed = (p1 || p2) }
+          | Result.Ok { next ; progressed = p2 ; skip_seen = s2 } ->
+              Result.ok
+                { next ; progressed = (p1 || p2) ; skip_seen = (s1 || s2) }
         end
-      | Result.Ok { next = Branched gs ; progressed = p1 } ->
-          let rec loop acc prog = function
+      | Result.Ok { next = Branched gs ; progressed = p1 ; skip_seen = s1 } ->
+          let rec loop acc prog skip_s = function
             | [] ->
                 let p2 =
                   match gs with
@@ -675,124 +644,126 @@ let rec eval_tac ~resolve sq cmd
                 in
                 Result.ok
                   { next = Branched all
-                  ; progressed = (p1 || p2) }
+                  ; progressed = (p1 || p2)
+                  ; skip_seen = (s1 || skip_s) }
             | g :: rest -> begin
                 let g =
                   Prover.activate_sequent g |> Prover.normalize_sequent
                 in
-                match eval_tac ~resolve g t2 with
+                match eval_tac frames g t2 with
                 | Result.Error _ as e -> e
                 | Result.Ok o ->
                     let subs =
                       List.map Prover.deactivate_sequent (outcome_list o)
                     in
-                    loop (subs :: acc) (prog || o.progressed) rest
+                    loop (subs :: acc) (prog || o.progressed)
+                      (skip_s || o.skip_seen) rest
               end
           in
-          loop [] false gs
+          loop [] false false gs
     end
   | Try t ->
       let snap = State.snapshot () in
-      begin match eval_tac ~resolve sq t with
+      begin match eval_tac frames sq t with
       | Result.Ok _ as ok -> ok
       | Result.Error _ ->
           State.reload snap ;
-          Result.ok { next = Updated sq ; progressed = false }
+          Result.ok
+            { next = Updated sq ; progressed = false ; skip_seen = false }
       | exception e when is_recoverable e ->
           State.reload snap ;
-          Result.ok { next = Updated sq ; progressed = false }
+          Result.ok
+            { next = Updated sq ; progressed = false ; skip_seen = false }
       end
   | Alt (t1, t2) ->
       let snap = State.snapshot () in
-      begin match eval_tac ~resolve sq t1 with
+      begin match eval_tac frames sq t1 with
       | Result.Ok _ as ok -> ok
       | Result.Error _ ->
           State.reload snap ;
-          eval_tac ~resolve sq t2
+          eval_tac frames sq t2
       | exception e when is_recoverable e ->
           State.reload snap ;
-          eval_tac ~resolve sq t2
+          eval_tac frames sq t2
       end
-  | Repeat (limit, t) -> repeat_tac ~resolve sq limit t
-  | _ -> run_atomic ~resolve sq cmd
+  | Repeat (limit, t) -> repeat_tac frames sq limit t
+  | _ -> run_atomic frames sq cmd
 
-and repeat_tac ~resolve ?(progressed = false) sq limit t
+and repeat_tac frames ?(progressed = false) ?(skip_seen = false) sq limit t
     : (outcome, string) result =
   match limit with
-  | Some n when n <= 0 -> Result.ok { next = Updated sq ; progressed }
+  | Some n when n <= 0 ->
+      Result.ok { next = Updated sq ; progressed ; skip_seen }
   | _ ->
       let next_limit = Option.map (fun n -> n - 1) limit in
       let snap = State.snapshot () in
-      begin match eval_tac ~resolve sq t with
+      begin match eval_tac frames sq t with
       | Result.Error _ ->
           State.reload snap ;
-          Result.ok { next = Updated sq ; progressed }
+          Result.ok { next = Updated sq ; progressed ; skip_seen }
       | exception e when is_recoverable e ->
           State.reload snap ;
-          Result.ok { next = Updated sq ; progressed }
+          Result.ok { next = Updated sq ; progressed ; skip_seen }
       | Result.Ok o -> begin
+          let skip_seen = skip_seen || o.skip_seen in
           if not o.progressed then
-            Result.ok { next = o.next ; progressed }
+            Result.ok { next = o.next ; progressed ; skip_seen }
           else
             let progressed = true in
             match o.next with
             | Updated g ->
-                repeat_tac ~resolve ~progressed g next_limit t
+                repeat_tac frames ~progressed ~skip_seen g next_limit t
             | Branched [] ->
-                Result.ok { next = Branched [] ; progressed }
+                Result.ok { next = Branched [] ; progressed ; skip_seen }
             | Branched [g] ->
                 let g =
                   Prover.activate_sequent g |> Prover.normalize_sequent
                 in
-                repeat_tac ~resolve ~progressed g next_limit t
+                repeat_tac frames ~progressed ~skip_seen g next_limit t
             | Branched gs ->
-                begin match repeat_list ~resolve gs next_limit t with
+                begin match repeat_list frames gs next_limit t with
                 | Result.Error _ as e -> e
-                | Result.Ok { next ; progressed = p } ->
+                | Result.Ok { next ; progressed = p ; skip_seen = s } ->
                     Result.ok
-                      { next ; progressed = (progressed || p) }
+                      { next ; progressed = (progressed || p) ;
+                        skip_seen = (skip_seen || s) }
                 end
         end
       end
 
-and repeat_list ~resolve gs limit t
+and repeat_list frames gs limit t
     : (outcome, string) result =
   match limit with
   | Some n when n <= 0 ->
-      Result.ok { next = Branched gs ; progressed = false }
+      Result.ok { next = Branched gs ; progressed = false ; skip_seen = false }
   | _ ->
-      let rec loop acc prog = function
+      let rec loop acc prog skip_s = function
         | [] ->
             let all =
               match List.concat (List.rev acc) with
               | [] -> []
               | first :: rest -> Prover.activate_sequent first :: rest
             in
-            Result.ok { next = Branched all ; progressed = prog }
+            Result.ok
+              { next = Branched all ; progressed = prog ; skip_seen = skip_s }
         | g :: rest -> begin
             let g =
               Prover.activate_sequent g |> Prover.normalize_sequent
             in
-            match repeat_tac ~resolve g limit t with
+            match repeat_tac frames g limit t with
             | Result.Error _ as e -> e
             | Result.Ok o ->
                 let subs =
                   List.map Prover.deactivate_sequent (outcome_list o)
                 in
-                loop (subs :: acc) (prog || o.progressed) rest
+                loop (subs :: acc) (prog || o.progressed)
+                  (skip_s || o.skip_seen) rest
           end
       in
-      loop [] false gs
+      loop [] false false gs
 
 (* Install tactic results in the owned cursor *)
 
-(* Mirror [Prover.next_subgoal]'s trailing [normalize_sequent]:
-   the newly focused subgoal is normalized under its own
-   bind state (this can rename shadowed binders); pending
-   siblings stay raw until they are focused. [Then] and
-   [Repeat] normalize branched subgoals between stages;
-   in-place [Updated] tactics do not renormalize, just like
-   the original. *)
 let normalize_focused st =
   match st.Prover.focused with
   | None -> st
@@ -800,10 +771,8 @@ let normalize_focused st =
       let sq = Prover.activate_sequent sq in
       { st with Prover.focused = Some (Prover.normalize_sequent sq) }
 
-(* Called by [process_proof_command] on the owned cursor. *)
-(* Evaluates tacticals and installs the resulting subgoals. *)
-let run_tactic ~resolve cmd =
-  let st = get_ist () in
+let run_tactic ctx cmd : Prover.proof_state =
+  let st = ctx.proof in
   match st.Prover.focused with
   | None -> begin
       match st.Prover.bullets with
@@ -811,50 +780,46 @@ let run_tactic ~resolve cmd =
           [%bug] "unfocused proof with empty bullet stack"
       | f :: _ ->
           failwith
-            (Prover.string_of_bullet_error
-               (Prover.No_focused_subgoal f.Prover.bullet))
+            (Printf.sprintf
+               "No focused subgoal. Use bullet %s to focus the next subgoal"
+               f.Prover.bullet)
     end
   | Some sq ->
       let sq = Prover.activate_sequent sq in
       let outcome =
-        try or_fail (fun s -> s) (eval_tac ~resolve sq cmd)
+        try or_fail (eval_tac ctx.frames sq cmd)
         with Prover.Strict_name msg -> failwith msg
       in
-      (* [Skip] may have set [skip_seen] on the cursor during
-         evaluation; carry it into the installed state. *)
-      let st = { st with Prover.skip_seen = (get_ist ()).Prover.skip_seen } in
+      let st =
+        { st with Prover.skip_seen = st.Prover.skip_seen || outcome.skip_seen }
+      in
       begin match outcome.next with
       | Updated sq ->
-          (* In-place: focus is unchanged and, like the
-             original, not renormalized. *)
-          set_ist { st with Prover.focused = Some sq }
+          { st with Prover.focused = Some sq }
       | Branched subs ->
           let st =
             Prover.push_subgoals { st with Prover.focused = Some sq } subs
           in
-          (* A closing tactic leaves no focus; advance to the
-             next pending subgoal, mirroring
-             [Prover.run_tactic]. *)
           let st =
             match st.Prover.focused with
             | Some _ -> st
             | None -> Prover.next_subgoal st
           in
-          set_ist (normalize_focused st)
+          normalize_focused st
       end
 
-let update_focused to_string f =
-  let st = get_ist () in
+let update_focused ctx f : Prover.proof_state =
+  let st = ctx.proof in
   match st.Prover.focused with
   | None -> failwith "No focused subgoal"
   | Some sq ->
-      let sq = or_fail to_string (f (Prover.activate_sequent sq)) in
-      set_ist { st with Prover.focused = Some sq }
+      let sq = or_fail (f (Prover.activate_sequent sq)) in
+      { st with Prover.focused = Some sq }
 
 (* Proof-state display *)
 
 let get_display ?margin () =
-  match !istate with
+  match current_proof () with
   | None -> "@\nNo proof in progress.@\n@\n"
   | Some st -> Prover.get_display ?margin st
 
@@ -863,7 +828,7 @@ let maybe_print_interactions () =
     Output.non_annot "%s" @@ get_display ()
 
 let state_json () : Json.t =
-  match !istate with
+  match current_proof () with
   | None -> [%bug] "state_json: no proof in progress"
   | Some st -> Prover.state_json st
 
@@ -871,51 +836,24 @@ let state_json () : Json.t =
 
 (* Proof lifecycle *)
 
-type processing_state =
-  | Process_top
-  | Process_proof of proof_processor
-
-and proof_processor = {
-  thm_id : int ;
-  thm : string ;
-  compile : fin -> unit ;
-  reset : unit -> unit ;
-}
-
-let processing_state : processing_state ref = State.rref Process_top
-
 let placeholder_goal () =
   termobj (const "placeholder" propty)
 
-let begin_proof ~thm_id ~thm ~compile ~reset goal
-    : processing_state =
+let begin_proof ~frames ~thm_id ~thm ~tys goal : processing_state =
   let bind = Term.get_bind_state () in
-  let schem = !Term.schematic_instantiations in
   let sq =
     Prover.(theorem (empty_sequent (placeholder_goal ())) goal)
   in
-  let init = Prover.start_proof sq in
-  istate := Some init ;
+  let proof = Prover.start_proof sq in
   let proc =
     Process_proof
-      {
-        thm_id ;
-        thm ;
-        compile ;
-        reset =
-          (fun () ->
-            Term.set_bind_state bind ;
-            Term.schematic_instantiations := schem ;
-            istate := Some init ;
-            reset ()) ;
-      }
+      { frames ; thm_id ; thm ; tys ; stmt = goal ; proof ; bind }
   in
   processing_state := proc ;
   proc
 
 let audit () =
-  ensure_no_prop_schematic_instantiation () ;
-  match !istate with
+  match current_proof () with
   | None -> ()
   | Some st ->
       let seqs =
@@ -935,58 +873,70 @@ let audit () =
 
 (* Called by [process_proof1_body] for each proof command. *)
 (* Dispatches built-ins or runs tactics; raises [End_proof]. *)
-let rec process_proof_command proc cmd =
-  let resolve = resolve_proof_cmd in
-  begin match resolve cmd with
-  | Induction (args, hint) ->
-      update_focused Prover.string_of_induction_error (fun sq ->
-          Prover.induction sq ~hint args)
-  | CoInduction hint ->
-      update_focused Prover.string_of_coinduction_error (fun sq ->
-          Prover.coinduction sq ~hint ())
-  | Bullet b ->
-      set_ist
-        (normalize_focused
-           (or_fail Prover.string_of_bullet_error
-              (Prover.bullet (get_ist ()) b)))
-  | SubgoalSpec alt ->
-      update_focused Prover.string_of_subgoal_spec_error (fun sq ->
-          Prover.subgoal_spec sq alt)
-  | Abort -> raise (Prover.End_proof `aborted)
-  | Undo | Common Back ->
-      if !Setup.mode = `interactive then State.Undo.back 2
-      else
-        failwith
-          "Cannot use interactive commands in non-interactive mode"
-  | Common Reset ->
-      if !Setup.mode = `interactive then State.Undo.reset ()
-      else
-        failwith
-          "Cannot use interactive commands in non-interactive mode"
-  | Common (Set (k, v)) -> set k v
-  | Common (Show nm) ->
-      Output.msg_format "%t" (Prover.show nm) ;
-      if !Setup.mode = `interactive then Output.blank_line () ;
-      suppress_proof_state_display := true
-  | Common (ShowModule src) ->
-      Thmod.show_module ~load:load_thmod_artifact src ;
-      if !Setup.mode = `interactive then Output.blank_line () ;
-      suppress_proof_state_display := true
-  | Common Quit -> raise End_of_file
-  | _ -> run_tactic ~resolve cmd
+let rec process_proof_command ctx cmd =
+  let proof =
+    match cmd with
+    | Induction (args, hint) ->
+        update_focused ctx (fun sq ->
+            Prover.induction ctx.frames sq ~hint args)
+    | CoInduction hint ->
+        update_focused ctx (fun sq ->
+            Prover.coinduction ctx.frames sq ~hint ())
+    | Bullet b ->
+        normalize_focused
+          (or_fail (Prover.bullet ctx.proof b))
+    | SubgoalSpec alt ->
+        update_focused ctx (fun sq ->
+            Prover.subgoal_spec sq alt)
+    | Abort -> raise (Prover.End_proof `aborted)
+    | Undo | Common Back ->
+        if !Setup.mode = `interactive then begin
+          State.Undo.back 2 ;
+          match !processing_state with
+          | Process_proof c -> c.proof
+          | Process_top _ -> ctx.proof
+        end else
+          failwith
+            "Cannot use interactive commands in non-interactive mode"
+    | Common Reset ->
+        if !Setup.mode = `interactive then begin
+          State.Undo.reset () ;
+          match !processing_state with
+          | Process_proof c -> c.proof
+          | Process_top _ -> ctx.proof
+        end else
+          failwith
+            "Cannot use interactive commands in non-interactive mode"
+    | Common (Set (k, v)) -> set k v ; ctx.proof
+    | Common (Show nm) ->
+        Output.msg_format "%t" (Prover.show ctx.frames nm) ;
+        if !Setup.mode = `interactive then Output.blank_line () ;
+        suppress_proof_state_display := true ;
+        ctx.proof
+    | Common (ShowModule src) ->
+        Thmod.show_module ~load:load_thmod_artifact ctx.frames src ;
+        if !Setup.mode = `interactive then Output.blank_line () ;
+        suppress_proof_state_display := true ;
+        ctx.proof
+    | Common Quit -> raise End_of_file
+    | _ -> run_tactic ctx cmd
+  in
+  let ctx = { ctx with proof } in
+  begin match cmd with
+  | Undo | Common Back | Common Reset -> ()
+  | _ -> processing_state := Process_proof ctx
   end ;
   audit () ;
-  begin match !istate with
-  | Some st when Prover.is_completed st ->
+  begin match !processing_state with
+  | Process_proof { proof = st ; _ } when Prover.is_completed st ->
       let fin = if st.Prover.skip_seen then Unfinished else Finished in
       raise (Prover.End_proof (`completed fin))
   | _ -> ()
-  end ;
-  ignore proc
+  end
 
 (* Called by [process_proof1] for a single proof step. *)
 (* Parses, echoes, and executes the next proof command. *)
-and process_proof1_body proc =
+and process_proof1_body ctx =
   last_pos := Extensions.ghost_pos ;
   if !Setup.mode = `interactive
      && not !suppress_proof_state_display
@@ -994,7 +944,7 @@ and process_proof1_body proc =
     Output.non_annot "%s" @@ get_display () ;
   suppress_proof_state_display := false ;
   if !Setup.mode = `interactive then
-    Output.non_annot "%s < " proc.thm ;
+    Output.non_annot "%s < " ctx.thm ;
   let input = Parser.command_start Lexer.token !Setup.lexbuf in
   last_pos := input.pos ;
   check_state_at_before input.pos ;
@@ -1010,8 +960,8 @@ and process_proof1_body proc =
       (Output.message "proof_command"
          ~fields:
            begin
-             [ "thm_id", `Int proc.thm_id ;
-               "theorem", `String proc.thm ;
+             [ "thm_id", `Int ctx.thm_id ;
+               "theorem", `String ctx.thm ;
                "start_state", state_json () ;
                "command", `String cmd_string ;
              ]
@@ -1021,11 +971,11 @@ and process_proof1_body proc =
        |> Option.some)
   in
   if not !Setup.annotate then begin
-    process_proof_command proc input.el ;
+    process_proof_command ctx input.el ;
     maybe_print_interactions () ;
     check_state_at_after input.pos
   end else
-    match process_proof_command proc input.el with
+    match process_proof_command ctx input.el with
     | () ->
         maybe_print_interactions () ;
         Option.iter
@@ -1043,31 +993,36 @@ and process_proof1_body proc =
 (* Catches [End_proof]/errors and returns the next state. *)
 and process_proof1 state =
   match state with
-  | Process_top ->
+  | Process_top _ ->
       [%bug] "process_proof1 called in top-level state"
-  | Process_proof proc -> begin
+  | Process_proof ctx -> begin
       try
-        process_proof1_body proc ;
+        process_proof1_body ctx ;
         Ok !processing_state
       with
       | Prover.End_proof reason -> begin
-          let msg =
+          Term.set_bind_state ctx.bind ;
+          let (msg, frames) =
             match reason with
-            | `completed fin -> begin
-                proc.compile fin ;
+            | `completed fin ->
+                let frames =
+                  Frame.add_lemma
+                    ctx.frames ctx.thm ctx.tys ctx.stmt fin
+                in
                 if fin = Unfinished then
-                  Setup.unfinished :=
-                    proc.thm :: !Setup.unfinished ;
-                Printf.sprintf "completed%s"
-                  (match fin with
-                   | Finished | Axiomatic -> ""
-                   | Unfinished -> " *** USING skip ***")
-              end
-            | `aborted -> "ABORTED"
+                  Setup.unfinished := ctx.thm :: !Setup.unfinished ;
+                let msg =
+                  Printf.sprintf "completed%s"
+                    (match fin with
+                     | Finished | Axiomatic -> ""
+                     | Unfinished -> " *** USING skip ***")
+                in
+                (msg, frames)
+            | `aborted -> ("ABORTED", ctx.frames)
           in
           if not !Setup.quiet then Output.msg_printf "Proof %s" msg ;
-          proc.reset () ;
-          processing_state := Process_top ;
+          let next = Process_top frames in
+          processing_state := next ;
           begin match !Setup.state_at with
           | Some target when not (is_interactive ()) ->
               let (_, p2) = !last_pos in
@@ -1076,30 +1031,14 @@ and process_proof1 state =
           | _ -> ()
           end ;
           if !Setup.stop_after_target && !Setup.skip_reached then begin
-            write_compilation () ;
+            write_compilation frames ;
             Output.flush () ;
             raise @@ Setup.AbellaExit 0
           end ;
-          Ok Process_top
+          Ok next
         end
       | e -> Error (handle_process_exception e)
     end
-
-(* Top level: proofs are started with [begin_proof], which installs
-   an explicit proof state in [istate]. Everything here only
-   touches shared global tables, never the current proof state. *)
-
-and compile citem =
-  if !Setup.file_kind = `thmod || Thmod.in_module () then
-    Thmod.add_compiled citem
-  else
-    Thm.comp_content := citem :: !Thm.comp_content
-
-and record_imported citem =
-  if !Setup.file_kind = `thmod || Thmod.in_module () then
-    Thmod.add_imported_compiled citem
-  else
-    Thm.comp_content := citem :: !Thm.comp_content
 
 (* Called by the main loop and by artifact loading. *)
 (* Dispatches top/proof steps and handles [End_of_file]. *)
@@ -1109,7 +1048,7 @@ and process1 state =
   try
     let result =
       match state with
-      | Process_top -> process_top1 state
+      | Process_top frames -> process_top1 frames
       | Process_proof _ -> process_proof1 state
     in
     begin match result with
@@ -1119,8 +1058,13 @@ and process1 state =
     result
   with
   | End_of_file ->
-      check_thmod_complete () ;
-      write_compilation () ;
+      let frames = current_frames () in
+      check_thmod_complete frames ;
+      let frames =
+        if !Setup.file_kind = `thm then Frame.finalize_spec frames
+        else frames
+      in
+      write_compilation frames ;
       begin match !Setup.skip_to with
       | Some (Setup.Skip_theorem name)
           when not !Setup.skip_reached && not (is_interactive ()) ->
@@ -1132,7 +1076,7 @@ and process1 state =
       | _ -> ()
       end ;
       begin match state with
-      | Process_top ->
+      | Process_top _ ->
           if not (is_interactive ())
              && !Setup.unfinished <> []
           then begin
@@ -1157,49 +1101,35 @@ and process1 state =
 
 (* Called by [process1] in top-level state. *)
 (* Runs [process_top1_body] and normalizes exceptions. *)
-and process_top1 state =
-  match state with
-  | Process_proof _ ->
-      [%bug] "process_top1 called in proof state"
-  | Process_top -> begin
-      try
-        let next = process_top1_body () in
-        ensure_no_prop_schematic_instantiation () ;
-        Ok next
-      with
-      | e -> Error (handle_process_exception e)
-    end
+and process_top1 frames =
+  try
+    let next = process_top1_body frames in
+    Ok next
+  with
+  | e -> Error (handle_process_exception e)
 
 (* Called by [process_top1_body] when skipping is off. *)
 (* Parses one top command and delegates to [run_top_command]. *)
-and process_top1_body_normal () =
+and process_top1_body_normal frames =
   last_pos := Extensions.ghost_pos ;
   if !Setup.mode = `interactive then Output.non_annot "Abella < " ;
   let input = Parser.top_command_start Lexer.token !Setup.lexbuf in
   last_pos := input.pos ;
   check_state_at_before input.pos ;
   let cmd_string = top_command_to_string input.el in
-  run_top_command input.el input.pos cmd_string
+  run_top_command frames input.el input.pos cmd_string
 
 (* Called by [run_top_command] once setup is done. *)
-(* Executes the top-command match; single copy of it. *)
-and exec_resolved_top input thm_id =
+(* Executes the top-command match; pure over [frames]. *)
+and exec_resolved_top frames input thm_id =
   let next_state =
     begin match input.el with
     | Theorem (name, tys, thm) -> begin
-        let thm = type_umetaterm ~sr:!sr ~sign:!sign thm in
-        check_theorem ~bound:(bound_params ()) tys thm ;
-        let oldsign = !sign in
-        let thm_compile fin =
-          sign := oldsign ;
-          compile (CTheorem (name, tys, thm, fin)) ;
-          Artifact.add_lemma ~fin name tys thm
+        let thm =
+          Frame.Typing.type_umetaterm ~allow_objseq:(!Setup.file_kind <> `thmod) frames thm
         in
-        let thm_reset () = sign := oldsign in
-        let next =
-          begin_proof ~thm_id ~thm:name ~compile:thm_compile
-            ~reset:thm_reset thm
-        in
+        check_theorem ~bound:(Frame.all_params frames) tys thm ;
+        let next = begin_proof ~frames ~thm_id ~thm:name ~tys thm in
         if !Setup.annotate then
           Output.message "theorem_state"
             ~fields:
@@ -1210,46 +1140,47 @@ and exec_resolved_top input thm_id =
         next
       end
     | Axiom (name, tys, thm) ->
-        let thm = type_umetaterm ~sr:!sr ~sign:!sign thm in
-        check_theorem ~bound:(bound_params ()) tys thm ;
-        compile (CTheorem (name, tys, thm, Axiomatic)) ;
-        Artifact.add_lemma ~fin:Axiomatic name tys thm ;
-        Setup.axioms := name :: !Setup.axioms ;
-        Process_top
-    | SSplit (name, names) ->
-        let fin = Prover.get_lemma_tag name in
-        let gen_thms =
-          Prover.create_split_theorems name names
-          |> List.map (fun (n, t) ->
-              if Thmod.in_module () then (Thmod.new_name n, t)
-              else (n, t))
+        let thm =
+          Frame.Typing.type_umetaterm ~allow_objseq:(!Setup.file_kind <> `thmod) frames thm
         in
-        List.iter
-          begin fun (n, (tys, t)) ->
-            Output.msg_format "%t" (Prover.print_theorem n (tys, t)) ;
-            Artifact.add_lemma ~fin n tys t ;
-            compile (CTheorem (n, tys, t, fin))
-          end
-          gen_thms ;
+        check_theorem ~bound:(Frame.all_params frames) tys thm ;
+        let frames = Frame.add_lemma frames name tys thm Axiomatic in
+        Setup.axioms := name :: !Setup.axioms ;
+        Process_top frames
+    | SSplit (name, names) ->
+        let (_, _, fin) =
+          match Frame.get_lemma frames name with
+          | Some l -> l
+          | None -> failwithf "Could not find theorem named %S" name
+        in
+        let gen_thms = Prover.create_split_theorems frames name names in
+        let frames =
+          List.fold_left
+            (fun frames (n, (tys, t)) ->
+              Output.msg_format "%t" (Prover.print_theorem n (tys, t)) ;
+              Frame.add_lemma frames n tys t fin)
+            frames gen_thms
+        in
         if fin = Unfinished && List.mem name !Setup.unfinished then
           Setup.unfinished :=
             List.map fst gen_thms @ !Setup.unfinished ;
         if fin = Axiomatic && not (List.mem name !Setup.axioms) then
           Setup.axioms :=
             name :: List.map fst gen_thms @ !Setup.axioms ;
-        Process_top
+        Process_top frames
     | Define _ ->
-        let strat_errors = Thmod.in_module ()
-                           || !stratification_warnings_are_errors in
-        Prover.register_definition ~strat_errors
-          ~bound_tyvars:(bound_params ()) input.el
-        |> compile ;
-        Process_top
+        let strat_errors =
+          Frame.in_module frames || !stratification_warnings_are_errors
+        in
+        let (def, _) =
+          Prover.register_definition ~strat_errors
+            ~allow_objseq:(!Setup.file_kind <> `thmod)
+            ~bound_tyvars:(Frame.all_params frames) frames input.el
+        in
+        Process_top (Frame.add_define frames def)
     | Suspend (head, test) ->
-        let g = Compute.make_guard ~head ~test in
-        Compute.add_guard g ;
-        compile @@ CSuspend g ;
-        Process_top
+        let g = Compute.make_guard frames ~head ~test in
+        Process_top (Frame.add_guard frames g)
     | TopCommon Back ->
         (if !Setup.mode = `interactive then State.Undo.back 2
          else
@@ -1261,26 +1192,27 @@ and exec_resolved_top input thm_id =
          else
            failwith
              "Cannot use interactive commands in non-interactive mode") ;
-        Process_top
-    | TopCommon (Set (k, v)) -> set k v ; Process_top
+        !processing_state
+    | TopCommon (Set (k, v)) -> set k v ; Process_top frames
     | TopCommon (Show n) ->
-        Output.msg_format "%t" (Prover.show n) ;
-        Process_top
+        Output.msg_format "%t" (Prover.show frames n) ;
+        Process_top frames
     | TopCommon (ShowModule src) ->
-        Thmod.show_module ~load:load_thmod_artifact src ;
-        Process_top
+        Thmod.show_module ~load:load_thmod_artifact frames src ;
+        Process_top frames
     | TopCommon Quit -> raise End_of_file
     | Import (filename, pos, withs) ->
-        compile (CImport (filename, withs)) ;
-        Thm.import ~load:load_thm_artifact ~wrt:!Setup.input
-          pos filename withs ;
-        Process_top
+        let frames = Frame.finalize_spec frames in
+        let frames = Frame.add_import frames filename withs in
+        let frames =
+          Thm.import ~load:load_thm_artifact ~wrt:!Setup.input
+            pos filename withs frames
+        in
+        Process_top frames
     | Module (name, params) ->
-        Thmod.process_module name params ;
-        Process_top
+        Process_top (Thmod.process_module frames name params)
     | End name ->
-        Thmod.process_end name ;
-        Process_top
+        Process_top (Thmod.process_end frames name)
     | ImportModule mi -> begin
         let () = match mi.source with
           | QuoteSource (file, pos) ->
@@ -1288,34 +1220,25 @@ and exec_resolved_top input thm_id =
                 let file = Filepath.normalize ~wrt:!Setup.input file in
                 Output.link_message ~pos ~url:(file ^ ".html")
           | NameSource _ -> () in
-        Thmod.import_module ~load:load_thmod_artifact
-          ~record:record_imported mi ;
-        Process_top
+        let frames = Thmod.import_module ~load:load_thmod_artifact frames mi in
+        Process_top frames
       end
     | Specification (filename, pos) -> begin
-        if !Thm.can_read_specification then begin
-          let filename = Filepath.normalize ~wrt:!Setup.input filename in
-          Thm.read_specification filename ;
-          Thm.ensure_finalized_specification () ;
-          if !Setup.annotate then
-            Output.link_message ~pos ~url:(filename ^ ".lp.html")
-        end else
-          failwith
-            "Specification can only be read \
-             at the begining of a development." ;
-        Process_top
+        let filename = Filepath.normalize ~wrt:!Setup.input filename in
+        let frames = Thm.read_specification frames filename in
+        if !Setup.annotate then
+          Output.link_message ~pos ~url:(filename ^ ".lp.html") ;
+        Process_top frames
       end
-    | Query q -> query q ; Process_top
+    | Query q -> query frames q ; Process_top frames
     | Kind (ids, knd) ->
-        Prover.add_global_types ids knd ;
-        compile (CKind (ids, knd)) ;
-        Process_top
+        Process_top (Frame.add_kind frames ids knd)
     | Type (ids, ty) ->
         let is_declared_predicate =
           match observe_ty ty with Ty (_, aty) -> aty = propaty
         in
         let typarams =
-          if Thmod.in_module () && is_declared_predicate
+          if Frame.in_module frames && is_declared_predicate
              && contains_prop_argument ty
           then begin
             let name =
@@ -1328,65 +1251,31 @@ and exec_resolved_top input thm_id =
                prop"
               name
           end
-          else List.minus (get_typaram ty) (bound_params ())
+          else List.minus (get_typaram ty) (Frame.all_params frames)
         in
-        Prover.add_global_consts ~typarams
-          (List.map (fun id -> (id, ty)) ids) ;
-        compile @@ CType (ids, typarams, ty) ;
-        Process_top
+        Process_top (Frame.add_type frames ids typarams ty)
     | Close atys ->
-        Prover.close_types !sign !Prover.clauses atys ;
-        compile
-          (CClose
-             (List.map
-                (fun aty ->
-                  (aty, Subordination.subordinates !sr aty))
-                atys)) ;
-        Process_top
+        let sr' = Prover.close_types frames atys in
+        let sr_before = Frame.get_sr frames in
+        let pairs =
+          List.map
+            (fun aty -> (aty, Subordination.subordinates sr_before aty))
+            atys
+        in
+        Process_top (Frame.add_close frames pairs sr')
     end
   in
   if not !Setup.annotate && not !Setup.quiet then Output.blank_line () ;
   next_state
 
 (* Called by normal and skip paths with a parsed command. *)
-(* Resolves, echoes, annotates, then calls [exec_resolved_top]. *)
-and run_top_command tc pos cmd_string =
+(* Echoes, annotates, then calls [exec_resolved_top]. *)
+and run_top_command frames tc pos cmd_string =
   last_pos := pos ;
-  let input =
-    if Thmod.in_module () then
-      { el = Thmod.resolve_top tc ; pos }
-    else
-      { el = tc ; pos }
-  in
-  if !Setup.mode <> `interactive && not !Setup.quiet then
-    Output.non_annot "%s.\n%!" cmd_string ;
-  Thmod.check_structure input.el ;
-  let thm_id =
-    if not !Setup.annotate then -1
-    else
-      let annot =
-        Output.message "top_command"
-          ~fields:
-            ((if fst input.pos = Lexing.dummy_pos then []
-              else ["range", json_of_position input.pos])
-             @ ["command", `String cmd_string])
-      in
-      Output.commit_message annot ;
-      annot.id
-  in
-  let next_state = exec_resolved_top input thm_id in
-  check_state_at_after pos ;
-  next_state
-
-and admit_theorem tc pos cmd_string =
-  last_pos := pos ;
-  let tc =
-    if Thmod.in_module () then Thmod.resolve_top tc else tc
-  in
   let input = { el = tc ; pos } in
   if !Setup.mode <> `interactive && not !Setup.quiet then
     Output.non_annot "%s.\n%!" cmd_string ;
-  Thmod.check_structure input.el ;
+  Thmod.check_structure frames input.el ;
   let thm_id =
     if not !Setup.annotate then -1
     else
@@ -1400,21 +1289,46 @@ and admit_theorem tc pos cmd_string =
       Output.commit_message annot ;
       annot.id
   in
-  begin match input.el with
-  | Theorem (name, tys, thm) ->
-      let thm = type_umetaterm ~sr:!sr ~sign:!sign thm in
-      check_theorem ~bound:(bound_params ()) tys thm ;
-      compile (CTheorem (name, tys, thm, Finished)) ;
-      Artifact.add_lemma ~fin:Finished name tys thm
-  | _ -> [%bug] "admit_theorem called on non-theorem"
-  end ;
+  let next_state = exec_resolved_top frames input thm_id in
+  check_state_at_after pos ;
+  next_state
+
+and admit_theorem frames tc pos cmd_string =
+  last_pos := pos ;
+  let input = { el = tc ; pos } in
+  if !Setup.mode <> `interactive && not !Setup.quiet then
+    Output.non_annot "%s.\n%!" cmd_string ;
+  Thmod.check_structure frames input.el ;
+  let thm_id =
+    if not !Setup.annotate then -1
+    else
+      let annot =
+        Output.message "top_command"
+          ~fields:
+            ((if fst input.pos = Lexing.dummy_pos then []
+              else ["range", json_of_position input.pos])
+             @ ["command", `String cmd_string])
+      in
+      Output.commit_message annot ;
+      annot.id
+  in
+  let frames =
+    match input.el with
+    | Theorem (name, tys, thm) ->
+        let thm =
+          Frame.Typing.type_umetaterm ~allow_objseq:(!Setup.file_kind <> `thmod) frames thm
+        in
+        check_theorem ~bound:(Frame.all_params frames) tys thm ;
+        Frame.add_lemma frames name tys thm Finished
+    | _ -> [%bug] "admit_theorem called on non-theorem"
+  in
   ignore thm_id ;
   if not !Setup.annotate && not !Setup.quiet then Output.blank_line () ;
-  Process_top
+  Process_top frames
 
 (* Called by [process_top1_body] when [--skip] applies. *)
 (* Admits/ignores pre-target commands, else resumes normally. *)
-and process_top1_body_skip () =
+and process_top1_body_skip frames =
   last_pos := Extensions.ghost_pos ;
   let pre_lnum = (!Setup.lexbuf).Lexing.lex_curr_p.Lexing.pos_lnum in
   let any_input =
@@ -1435,12 +1349,7 @@ and process_top1_body_skip () =
   let is_target tc =
     match !Setup.skip_to, tc with
     | Some (Setup.Skip_theorem target), Theorem (nm, _, _) ->
-        nm = target ||
-        (Thmod.in_module () &&
-         begin match Thmod.resolve_top tc with
-         | Theorem (rn, _, _) -> rn = target
-         | _ -> false
-         end)
+        nm = target
     | _ -> false
   in
   begin match any_input.el with
@@ -1449,20 +1358,20 @@ and process_top1_body_skip () =
       if is_target tc then Setup.skip_reached := true ;
       if is_before && not (is_target tc) then
         begin match tc with
-        | Theorem _ -> admit_theorem tc any_input.pos cmd_string
-        | _ -> run_top_command tc any_input.pos cmd_string
+        | Theorem _ -> admit_theorem frames tc any_input.pos cmd_string
+        | _ -> run_top_command frames tc any_input.pos cmd_string
         end
       else begin
         check_state_at_before any_input.pos ;
-        run_top_command tc any_input.pos cmd_string
+        run_top_command frames tc any_input.pos cmd_string
       end
   | Types.ACommon cc ->
       let tc = Types.TopCommon cc in
       let cmd_string = top_command_to_string tc in
       if not is_before then check_state_at_before any_input.pos ;
-      run_top_command tc any_input.pos cmd_string
+      run_top_command frames tc any_input.pos cmd_string
   | Types.ACommand _ ->
-      if is_before then Process_top
+      if is_before then Process_top frames
       else
         begin match !Setup.skip_to with
         | Some (Setup.Skip_line n) ->
@@ -1474,10 +1383,10 @@ and process_top1_body_skip () =
 
 (* Called by [process_top1] as the top-level step. *)
 (* Dispatches to normal or skip handling via [Setup.skip_to]. *)
-and process_top1_body () =
+and process_top1_body frames =
   match !Setup.skip_to with
-  | None -> process_top1_body_normal ()
-  | Some _ -> process_top1_body_skip ()
+  | None -> process_top1_body_normal frames
+  | Some _ -> process_top1_body_skip frames
 
 (* Interactive skip step: admits theorems and ignores proof-body
    commands while keeping [Setup.mode = `interactive]. *)
@@ -1487,7 +1396,7 @@ and process1_skip state =
   match state with
   | Process_proof _ ->
       Error (Runtime_error "process1_skip called inside proof")
-  | Process_top -> begin
+  | Process_top frames -> begin
       try
         last_pos := Extensions.ghost_pos ;
         let any_input =
@@ -1497,15 +1406,14 @@ and process1_skip state =
         let next =
           match any_input.el with
           | Types.ATopCommand (Theorem _ as tc) ->
-              admit_theorem tc any_input.pos (top_command_to_string tc)
+              admit_theorem frames tc any_input.pos (top_command_to_string tc)
           | Types.ATopCommand tc ->
-              run_top_command tc any_input.pos (top_command_to_string tc)
+              run_top_command frames tc any_input.pos (top_command_to_string tc)
           | Types.ACommon cc ->
               let tc = Types.TopCommon cc in
-              run_top_command tc any_input.pos (top_command_to_string tc)
-          | Types.ACommand _ -> Process_top
+              run_top_command frames tc any_input.pos (top_command_to_string tc)
+          | Types.ACommand _ -> Process_top frames
         in
-        ensure_no_prop_schematic_instantiation () ;
         processing_state := next ;
         Ok next
       with
@@ -1513,10 +1421,29 @@ and process1_skip state =
     end
 
 and load_thm_artifact ~modname =
-  Thm.Codec.load ~process:process1 ~init:Process_top ~modname
+  Thm.Codec.load
+    ~process:process1
+    ~extract:(function
+      | Process_top fs -> Thm.extract_artifact (Frame.finalize_spec fs)
+      | Process_proof ctx ->
+          Thm.extract_artifact (Frame.finalize_spec ctx.frames))
+    ~init:(Process_top Frame.initial)
+    ~modname
 
 and load_thmod_artifact ~modname =
-  Thmod.Codec.load ~process:process1 ~init:Process_top ~modname
+  let extract = function
+    | Process_top fs ->
+        (match Frame.get_completed_thmod fs with
+         | Some tmpl -> tmpl
+         | None -> failwith "A .thmod must contain a top-level module")
+    | Process_proof _ ->
+        failwith "Incomplete proof in .thmod"
+  in
+  Thmod.Codec.load
+    ~process:process1
+    ~extract
+    ~init:(Process_top Frame.initial)
+    ~modname
 
 (* Session snapshot and greeting *)
 

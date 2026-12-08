@@ -1,9 +1,9 @@
-% Imports Keys.thmod mapping p, then aliases that instance and maps
-% the remaining key q. The axiom remains a key in both instances.
+% Imports Keys.thmod twice: once mapping p (leaving q as a key), and
+% once mapping both p and q. The axiom remains a key in both instances.
 
 Module KeysUse.
   Kind u type.
   Type r u -> prop.
   Import Module K1 = "Keys"[u] with p := r.
-  Import Module K2 = K1 with q := r.
+  Import Module K2 = "Keys"[u] with p := r, q := r.
 End KeysUse.

@@ -5,10 +5,7 @@
  * See LICENSE for licensing details.
  *)
 
-(* Module scopes, instances, name resolution, Module/End handling, and
-   the .thmodc codec for reasoning-level modules. Internal names are
-   stored relative to the top-level module: a direct item is [x], and an
-   item in the nested module [Bar] is [Bar.x]. *)
+(** Reasoning-level modules, templates, instantiation, and .thmodc codec. *)
 
 open Term
 open Typing
@@ -21,758 +18,9 @@ module Setup = Driver_setup
 let read source =
   Source.read_compiled ~suffix:".thmod" ~compiled_suffix:".thmodc" source
 
-module Item = struct
-  type sort =
-    | Kind
-    | Type
-    | Predicate
-    | Define
-    | Theorem
-    | Axiom
+(* .thmodc artifact codec *)
 
-  type t = {
-    local : string ;
-    name : string ;
-    sort : sort ;
-    ty : ty option ;
-    typarams : string list ;
-  }
-end
-
-module Template = struct
-  type t = {
-    name : string ;
-    from : string list ;
-    source : string ;
-    params : string list ;
-    content : compiled list ;
-    nested : string list ;
-  }
-end
-
-module Instance = struct
-  type t = {
-    name : string ;
-    source : string ;
-    prefix : string list ;
-    decls : compiled list ;
-    tyargs : ty list ;
-  }
-end
-
-module Scope = struct
-  type t = {
-    name : string ;
-    root : string ;
-    source : string ;
-    path : string list ;
-    params : string list ;
-    items : Item.t list ;
-    children : t list ;
-    instances : (string * Instance.t) list ;
-    content : compiled list ;      (* reverse declaration order *)
-  }
-end
-
-module Env = struct
-  type t = {
-    stack : Scope.t list ;           (* innermost first *)
-    top : Scope.t option ;
-    templates : Scope.t list ;       (* completed top-level .thm modules *)
-    instances : (string * Instance.t) list ; (* top-level .thm imports *)
-    complete : bool ;
-  }
-
-  let initial = {
-    stack = [] ;
-    top = None ;
-    templates = [] ;
-    instances = [] ;
-    complete = false ;
-  }
-end
-
-let env = State.rref Env.initial
-let frames : Subordination.sr list ref = State.rref []
-
-let identity_display name = name
-
-let reset () =
-  env := Env.initial ;
-  frames := [] ;
-  Term.display_name := identity_display
-
-let starts_with prefix s =
-  let n = String.length prefix in
-  String.length s > n && String.sub s 0 n = prefix
-
-let strip_prefix prefix name =
-  String.sub name (String.length prefix + 1)
-    (String.length name - String.length prefix - 1)
-
-let rec display_name_for prefixes name =
-  match prefixes with
-  | [] -> name
-  | path :: rest ->
-      let prefix = String.concat "." path in
-      if prefix = "" then name
-      else if starts_with (prefix ^ ".") name then
-        strip_prefix prefix name
-      else
-        display_name_for rest name
-
-let update_display () =
-  match !env.stack with
-  | [] -> Term.display_name := identity_display
-  | sc :: rest ->
-      let prefixes =
-        List.map (fun sc -> sc.Scope.path) (sc :: rest)
-      in
-      Term.display_name := fun name -> display_name_for prefixes name
-
-let current_scope () =
-  match !env.stack with
-  | sc :: _ -> Some sc
-  | [] -> None
-
-let in_module () =
-  match !env.stack with
-  | [] -> false
-  | _ -> true
-
-let current_name () =
-  match current_scope () with
-  | Some sc -> Some sc.Scope.name
-  | None -> None
-
-let current_prefix () =
-  match current_scope () with
-  | Some sc -> sc.Scope.path
-  | None -> []
-
-let instance_prefix name =
-  current_prefix () @ [name]
-
-let template_of_scope sc = Template.{
-  name = sc.Scope.name ;
-  from = sc.path ;
-  source = sc.source ;
-  params = sc.params ;
-  content = List.rev sc.content ;
-  nested = List.map (fun ch -> ch.Scope.name) sc.children ;
-}
-
-let find_template name =
-  let in_current =
-    match current_scope () with
-    | None -> None
-    | Some sc ->
-        List.find_some begin fun ch ->
-          if ch.Scope.name = name then Some (template_of_scope ch) else None
-        end sc.children
-  in
-  match in_current with
-  | Some _ as template -> template
-  | None ->
-      List.find_some begin fun sc ->
-        if sc.Scope.name = name then Some (template_of_scope sc) else None
-      end !env.templates
-
-let find_instance name =
-  match current_scope () with
-  | None -> List.assoc_opt name !env.instances
-  | Some sc -> List.assoc_opt name sc.instances
-
-let add_instance inst =
-  match !env.stack with
-  | [] ->
-      if List.mem_assoc inst.Instance.name !env.instances then
-        failwithf "Module name %s is already imported" inst.name ;
-      env := { !env with
-               instances =
-                 !env.instances @ [(inst.name, inst)] }
-  | sc :: rest ->
-      if List.mem_assoc inst.name sc.instances then
-        failwithf "Module name %s is already imported" inst.name ;
-      let sc = Scope.{ sc with
-                       instances = sc.instances @ [(inst.name, inst)] } in
-      env := { !env with stack = sc :: rest }
-
-let top_scope () = !env.top
-
-let top_name () =
-  match top_scope () with
-  | Some sc -> Some sc.name
-  | None -> None
-
-let top_params () =
-  match top_scope () with
-  | Some sc -> sc.params
-  | None -> []
-
-let enclosing_scopes () =
-  match !env.stack with
-  | [] -> []
-  | _ :: rest -> rest
-
-let all_params () =
-  List.flatten_map (fun sc -> sc.Scope.params) (List.rev !env.stack)
-
-let all_items () =
-  List.flatten_map (fun sc -> sc.Scope.items) !env.stack
-
-let lookup_item_in items name =
-  List.find_some begin fun it ->
-    if it.Item.local = name then Some it else None
-  end items
-
-let lookup_item name =
-  lookup_item_in (all_items ()) name
-
-let lookup_item_by_name name =
-  List.find_some begin fun it ->
-    if it.Item.name = name then Some it else None
-  end (all_items ())
-
-let enclosing_items () =
-  List.flatten_map (fun sc -> sc.Scope.items) (enclosing_scopes ())
-
-let all_module_names () =
-  let rec descend sc =
-    List.flatten_map descend sc.Scope.children
-  in
-  let scopes = !env.stack in
-  let names =
-    List.flatten_map (fun (sc : Scope.t) ->
-        let children =
-          List.flatten_map (fun ch -> ch.Scope.name :: descend ch) sc.children
-        in
-        children @ List.map fst sc.instances)
-      scopes
-  in
-  let templates = List.map (fun sc -> sc.Scope.name) !env.templates in
-  let instances = List.map fst !env.instances in
-  let stack_top =
-    match List.rev scopes with
-    | sc :: _ -> [sc.name]
-    | [] -> []
-  in
-  let names =
-    match !env.top with
-    | Some sc -> sc.name :: names
-    | None -> stack_top @ names
-  in
-  List.unique (templates @ instances @ names)
-
-let all_child_names () =
-  match current_scope () with
-  | None -> List.map fst !env.instances
-  | Some sc ->
-      List.map (fun ch -> ch.Scope.name) sc.Scope.children @
-      List.map fst sc.instances
-
-let split_qualified name =
-  String.split_on_char '.' name
-
-let last_segment name =
-  match List.rev (split_qualified name) with
-  | last :: _ -> last
-  | [] -> name
-
-let validate_final_segment name =
-  let last = last_segment name in
-  if List.mem last (all_module_names ()) then
-    failwithf "Module name %s is not an item" last ;
-  if List.mem last (all_params ()) then
-    failwithf "Module parameter %s is not an item" last
-
-let is_dotted name = String.contains name '.'
-
-let validate_qualified name =
-  validate_final_segment name ;
-  match split_qualified name with
-  | [] | [_] -> ()
-  | prefix :: _ ->
-      if List.mem prefix (all_params ()) then
-        failwithf "Module parameter %s is not a module" prefix ;
-      if lookup_item_in (all_items ()) name <> None then ()
-      else if List.mem prefix (all_child_names ()) then
-        let is_instance =
-          match current_scope () with
-          | Some sc -> List.mem_assoc prefix sc.instances
-          | None -> false
-        in
-        if is_instance then
-          failwithf "Unknown item %s in module %s" name prefix
-        else
-          failwithf
-            "Module %s has not been imported; item %s is not in scope"
-            prefix name
-      else
-        failwithf "Unknown module %s in qualified name %s" prefix name
-
-let resolve_dotted name =
-  validate_qualified name ;
-  match lookup_item_in (all_items ()) name with
-  | Some it -> it.name
-  | None -> name
-
-let resolve_id name =
-  if is_dotted name then resolve_dotted name
-  else begin
-    match lookup_item name with
-    | Some it -> it.name
-    | None -> name
-  end
-
-let resolve_type_name name =
-  if is_dotted name then resolve_dotted name
-  else begin
-    match lookup_item name with
-    | Some it -> it.name
-    | None -> name
-  end
-
-let new_name name =
-  match !env.stack with
-  | [] -> name
-  | sc :: _ -> String.concat "." (sc.path @ [name])
-
-let resolve_locals locals name =
-  match List.assoc_opt name locals with
-  | Some name -> name
-  | None -> resolve_id name
-
-let rec resolve_aty aty =
-  match aty with
-  | Tygenvar _ -> aty
-  | Typtr {contents=TT ty} -> Typtr (ref (TT (resolve_ty ty)))
-  | Typtr {contents=TV v} -> Typtr (ref (TV v))
-  | Tycons (name, args) ->
-      Tycons (resolve_type_name name, List.map resolve_ty args)
-
-and resolve_ty (Ty (args, aty)) =
-  Ty (List.map resolve_ty args, resolve_aty aty)
-
-let rec resolve_uterm ?(locals=[]) t =
-  match t with
-  | UCon (pos, name, None) ->
-      UCon (pos, resolve_locals locals name, None)
-  | UCon (pos, name, Some ty) ->
-      UCon (pos, resolve_locals locals name, Some (resolve_ty ty))
-  | ULam (pos, name, None, body) ->
-      ULam (pos, name, None, resolve_uterm ~locals body)
-  | ULam (pos, name, Some ty, body) ->
-      ULam (pos, name, Some (resolve_ty ty), resolve_uterm ~locals body)
-  | UApp (pos, t1, t2) ->
-      UApp (pos, resolve_uterm ~locals t1, resolve_uterm ~locals t2)
-
-let resolve_tyo tyo =
-  match tyo with
-  | None -> None
-  | Some ty -> Some (resolve_ty ty)
-
-let rec resolve_umetaterm ?(locals=[]) mt =
-  match mt with
-  | UTrue | UFalse -> mt
-  | UEq (t1, t2) ->
-      UEq (resolve_uterm ~locals t1, resolve_uterm ~locals t2)
-  | UAsyncObj (l, g, r) ->
-      UAsyncObj
-        (resolve_uterm ~locals l, resolve_uterm ~locals g, r)
-  | USyncObj (l, f, g, r) ->
-      USyncObj
-        (resolve_uterm ~locals l, resolve_uterm ~locals f,
-         resolve_uterm ~locals g, r)
-  | UArrow (a, b) ->
-      UArrow (resolve_umetaterm ~locals a, resolve_umetaterm ~locals b)
-  | UBinding (binder, tids, body) ->
-      let tids =
-        List.map (fun (id, tyo) -> (id, resolve_tyo tyo)) tids
-      in
-      UBinding (binder, tids, resolve_umetaterm ~locals body)
-  | UOr (a, b) ->
-      UOr (resolve_umetaterm ~locals a, resolve_umetaterm ~locals b)
-  | UAnd (a, b) ->
-      UAnd (resolve_umetaterm ~locals a, resolve_umetaterm ~locals b)
-  | UPred (p, r) -> UPred (resolve_uterm ~locals p, r)
-
-let check_no_module_param_listing tys =
-  match List.intersect tys (all_params ()) with
-  | [] -> ()
-  | param :: _ ->
-      failwithf
-        "Module parameter %s may not be listed as a declaration-local type \
-         parameter" param
-
-let resolve_top cmd =
-  match cmd with
-  | Theorem (name, tys, body) ->
-      check_no_module_param_listing tys ;
-      Theorem (new_name name, tys, resolve_umetaterm body)
-  | Axiom (name, tys, body) ->
-      check_no_module_param_listing tys ;
-      Axiom (new_name name, tys, resolve_umetaterm body)
-  | Define (flavor, idtys, clauses) ->
-      let locals =
-        List.map (fun (id, _) -> (id, new_name id)) idtys
-      in
-      let idtys =
-        List.map (fun (id, ty) -> (List.assoc id locals, resolve_ty ty))
-          idtys
-      in
-      let clauses =
-        List.map (fun (head, body) ->
-            (resolve_umetaterm ~locals head, resolve_umetaterm ~locals body))
-          clauses
-      in
-      Define (flavor, idtys, clauses)
-  | Kind (ids, knd) ->
-      Kind (List.map new_name ids, knd)
-  | Type (ids, ty) ->
-      Type (List.map new_name ids, resolve_ty ty)
-  | SSplit (name, names) ->
-      SSplit (resolve_id name, names)
-  | Query mt ->
-      Query (resolve_umetaterm mt)
-  | TopCommon (Show name) ->
-      TopCommon (Show (resolve_id name))
-  | Import _ | ImportModule _ | Module _ | End _ | Specification _
-  | Close _ | Suspend _ | TopCommon _ -> cmd
-
-let resolve_hyp_or_item ~is_hyp name =
-  if not (is_dotted name) && is_hyp name then name
-  else resolve_id name
-
-let resolve_clearable ~is_hyp = function
-  | Keep (name, tys) ->
-      Keep (resolve_hyp_or_item ~is_hyp name, List.map resolve_tyo tys)
-  | Remove (name, tys) ->
-      Remove (resolve_hyp_or_item ~is_hyp name, List.map resolve_tyo tys)
-
-let rec resolve_witness ~is_hyp w =
-  match w with
-  | WTrue | WReflexive | WMagic -> w
-  | WHyp _ -> w
-  | WLeft w -> WLeft (resolve_witness ~is_hyp w)
-  | WRight w -> WRight (resolve_witness ~is_hyp w)
-  | WSplit (a, b) ->
-      WSplit (resolve_witness ~is_hyp a, resolve_witness ~is_hyp b)
-  | WForall (ids, w) -> WForall (ids, resolve_witness ~is_hyp w)
-  | WIntros (ids, w) -> WIntros (ids, resolve_witness ~is_hyp w)
-  | WExists (bs, w) ->
-      let bs = List.map (fun (id, ut) -> (id, resolve_uterm ut)) bs in
-      WExists (bs, resolve_witness ~is_hyp w)
-  | WUnfold (name, n, ws) ->
-      WUnfold (resolve_id name, n,
-               List.map (resolve_witness ~is_hyp) ws)
-
-let resolve_ewitness ew =
-  match ew with
-  | ETerm t -> ETerm (resolve_uterm t)
-  | ESub (x, t) -> ESub (x, resolve_uterm t)
-
-let resolve_clause_selector = function
-  | Select_named name -> Select_named (resolve_id name)
-  | (Select_any | Select_num _) as sel -> sel
-
-let rec resolve_command ~is_hyp cmd =
-  match cmd with
-  | Induction _ | CoInduction _ | Clear _ | ClearDups | Abbrev _
-  | Unabbrev _ | Rename _ | Permute _ | Intros _ | Skip -> cmd
-  | Apply (depth, h, args, ws, hint) ->
-      let h = resolve_clearable ~is_hyp h in
-      let args = List.map (resolve_clearable ~is_hyp) args in
-      let ws =
-        List.map (fun (x, t) -> (x, resolve_uterm t)) ws
-      in
-      Apply (depth, h, args, ws, hint)
-  | Backchain (depth, h, ws) ->
-      let h = resolve_clearable ~is_hyp h in
-      let ws = List.map (fun (x, t) -> (x, resolve_uterm t)) ws in
-      Backchain (depth, h, ws)
-  | Compute (hs, gas, hint) ->
-      Compute (List.map (resolve_clearable ~is_hyp) hs, gas, hint)
-  | CutFrom (h, arg, t, hint) ->
-      CutFrom (resolve_clearable ~is_hyp h,
-               resolve_clearable ~is_hyp arg,
-               resolve_uterm t, hint)
-  | Cut (h, arg, hint) ->
-      Cut (resolve_clearable ~is_hyp h,
-           resolve_clearable ~is_hyp arg, hint)
-  | SearchCut (h, hint) ->
-      SearchCut (resolve_clearable ~is_hyp h, hint)
-  | Inst (h, ws, hint) ->
-      let ws = List.map (fun (x, t) -> (x, resolve_uterm t)) ws in
-      Inst (resolve_clearable ~is_hyp h, ws, hint)
-  | Case (h, hint) -> Case (resolve_clearable ~is_hyp h, hint)
-  | Assert (t, depth, hint) ->
-      Assert (resolve_umetaterm t, depth, hint)
-  | Monotone (h, t, hint) ->
-      Monotone (resolve_clearable ~is_hyp h, resolve_uterm t, hint)
-  | Exists (kind, ews) ->
-      Exists (kind, List.map resolve_ewitness ews)
-  | Search bounds ->
-      let bounds = match bounds with
-        | `witness w -> `witness (resolve_witness ~is_hyp w)
-        | _ -> bounds
-      in
-      Search bounds
-  | Unfold (cs, ss) ->
-      Unfold (resolve_clause_selector cs, ss)
-  | Saturate sat ->
-      let lemmas = List.map (resolve_hyp_or_item ~is_hyp) sat.lemmas in
-      Saturate ({ sat with lemmas })
-  | Common (Show name) ->
-      Common (Show (resolve_hyp_or_item ~is_hyp name))
-  | Common Quit ->
-      failwith "Quit is not allowed in a module"
-  | Bullet _ | SubgoalSpec _ | ComputeAll _ | Split | SplitStar | Left
-  | Right | Undo | Common _ -> cmd
-  | Try c ->
-      Try (resolve_command ~is_hyp c)
-  | Then (c1, c2) ->
-      Then (resolve_command ~is_hyp c1, resolve_command ~is_hyp c2)
-  | Alt (c1, c2) ->
-      Alt (resolve_command ~is_hyp c1, resolve_command ~is_hyp c2)
-  | Repeat (n, c) ->
-      Repeat (n, resolve_command ~is_hyp c)
-  | Abort ->
-      failwith "Abort is not allowed in a module"
-
-let resolve_proof_command = resolve_command
-
-(* Classification and declaration registration *)
-
-let is_predicate_ty ty =
-  match observe_ty ty with
-  | Ty (_, aty) -> aty = propaty
-
-let sort_of_compiled = function
-  | CKind _ -> Some Item.Kind
-  | CType (_, _, ty) ->
-      Some (if is_predicate_ty ty then Predicate else Type)
-  | CDefine _ -> Some Define
-  | CTheorem (_, _, _, Axiomatic) -> Some Axiom
-  | CTheorem _ -> Some Theorem
-  | CImport _ | CClose _ | CSuspend _ -> None
-
-let items_of_compiled ?(local=last_segment) citem =
-  match citem with
-  | CKind (ids, _) ->
-      List.map (fun id ->
-          Item.{ local = local id ;
-                 name = id ;
-                 sort = Kind ;
-                 ty = None ;
-                 typarams = [] }) ids
-  | CType (ids, typarams, ty) ->
-      let cls = if is_predicate_ty ty then Item.Predicate else Type in
-      List.map (fun id ->
-          Item.{ local = local id ;
-                 name = id ;
-                 sort = cls ;
-                 ty = Some ty ;
-                 typarams = typarams }) ids
-  | CDefine (_, typarams, idtys, _) ->
-      List.map (fun (id, ty) ->
-          Item.{ local = local id ;
-                 name = id ;
-                 sort = Define ;
-                 ty = Some ty ;
-                 typarams = typarams }) idtys
-  | CTheorem (id, typarams, _, fin) ->
-      [Item.{ local = local id ;
-              name = id ;
-              sort = (if fin = Axiomatic then Axiom else Theorem) ;
-              ty = None ;
-              typarams = typarams }]
-  | CImport _ | CClose _ | CSuspend _ -> []
-
-let check_shadowing sc new_items =
-  let enclosing = enclosing_items () in
-  List.iter begin fun item ->
-    if lookup_item_in enclosing item.Item.local <> None then
-      failwithf
-        "Declaration %s shadows a declaration in an enclosing module"
-        item.local ;
-    if lookup_item_in sc.Scope.items item.local <> None then
-      failwithf "Declaration %s already exists in this module"
-        item.local
-  end new_items
-
-let relative_to_current_scope id =
-  match current_scope () with
-  | None -> id
-  | Some sc ->
-      match sc.path with
-      | [] -> id
-      | _ ->
-          let prefix = String.concat "." sc.path in
-          if starts_with (prefix ^ ".") id then strip_prefix prefix id
-          else id
-
-let add_compiled ?(imported=false) citem =
-  match !env.stack with
-  | [] -> failwith "Cannot add a declaration outside a module"
-  | sc :: rest ->
-      let local =
-        if imported then relative_to_current_scope else last_segment
-      in
-      let new_items = items_of_compiled ~local citem in
-      check_shadowing sc new_items ;
-      let sc = Scope.{ sc with
-                       items = sc.items @ new_items ;
-                       content = citem :: sc.content } in
-      env := { !env with stack = sc :: rest } ;
-      update_display ()
-
-let add_imported_compiled citem = add_compiled ~imported:true citem
-
-let check_param_shadowing params =
-  if List.length params <> List.length (List.unique params) then
-    failwith "Duplicate module parameter" ;
-  List.iter begin fun param ->
-    if List.mem param (all_params ()) then
-      failwithf "Module parameter %s shadows an enclosing parameter" param
-  end params
-
-let enter_module ?(top_path=[]) name params =
-  let state = !env in
-  if state.complete then
-    failwith "Module after End is not allowed in a .thmod" ;
-  check_param_shadowing params ;
-  match state.stack with
-  | [] ->
-      if List.exists (fun sc -> sc.Scope.name = name) state.templates then
-        failwithf "Module %s is already declared" name ;
-      let sc = Scope.{ name = name ;
-                       root = name ;
-                       source = "inline:" ^ name ;
-                       path = top_path ;
-                       params = params ;
-                       items = [] ;
-                       children = [] ;
-                       instances = [] ;
-                       content = [] } in
-      env := { state with stack = [sc] } ;
-      update_display ()
-  | parent :: _ ->
-      if List.exists (fun ch -> ch.Scope.name = name) parent.Scope.children then
-        failwithf "Module %s is already declared in this module" name ;
-      if List.mem_assoc name parent.instances then
-        failwithf "Module %s is already imported in this module" name ;
-      let sc = Scope.{ name = name ;
-                       root = parent.root ;
-                       source = parent.source ^ "." ^ name ;
-                       path = parent.path @ [name] ;
-                       params = params ;
-                       items = [] ;
-                       children = [] ;
-                       instances = [] ;
-                       content = [] } in
-      env := { state with stack = sc :: state.stack } ;
-      update_display ()
-
-let leave_module ?(retain_top=false) name =
-  match !env.stack with
-  | [] -> failwith "End without a matching Module"
-  | sc :: rest ->
-      if sc.name <> name then
-        failwithf "End %s does not match Module %s" name sc.name ;
-      begin match rest with
-      | [] when retain_top ->
-          env := { !env with
-                   stack = [] ;
-                   templates = sc :: !env.templates }
-      | [] ->
-          env := { !env with
-                   stack = [] ; top = Some sc ; complete = true }
-      | parent :: parents ->
-          let parent =
-            Scope.{ parent with children = parent.children @ [sc] }
-          in
-          env := { !env with stack = parent :: parents }
-      end ;
-      update_display () ;
-      (sc, rest = [])
-
-let check_complete () =
-  let state = !env in
-  if state.top = None then
-    failwith "A .thmod must contain a top-level module" ;
-  match state.stack with
-  | sc :: _ -> failwithf "Missing End for module %s" sc.name
-  | [] -> ()
-
-let push_frame sr = frames := sr :: !frames
-
-let pop_frame () =
-  match !frames with
-  | sr :: rest -> frames := rest ; sr
-  | [] -> failwith "No saved subordination frame"
-
-let exported_content () =
-  match top_scope () with
-  | Some sc -> List.rev sc.content
-  | None -> []
-
-let exported_names () =
-  match top_scope () with
-  | Some sc -> List.map (fun it -> it.Item.name) sc.items
-  | None -> []
-
-let nested_module_names () =
-  match top_scope () with
-  | Some sc -> List.map (fun ch -> ch.Scope.name) sc.Scope.children
-  | None -> []
-
-let is_key = function
-  | Item.Predicate | Axiom -> true
-  | Kind | Type | Define | Theorem -> false
-
-let keys_of_items items =
-  List.filter (fun it -> is_key it.Item.sort) items
-
-let keys_of_decls decls =
-  List.flatten_map items_of_compiled decls |> keys_of_items
-
-(* .thmod artifacts, file structure, and source compilation *)
-
-type artifact = {
-  name : string ;
-  params : string list ;
-  content : compiled list ;
-  nested : string list ;
-  exports : string list ;
-}
-
-let sign_of_content content =
-  let ktable =
-    List.fold_left
-      (fun ktable -> function
-        | CKind (ids, knd) ->
-            List.fold_left (fun ktable id -> Itab.add id knd ktable) ktable ids
-        | _ -> ktable)
-      Itab.empty content
-  in
-  let ctable =
-    List.fold_left
-      (fun ctable -> function
-        | CType (ids, typarams, ty) ->
-            List.fold_left
-              (fun ctable id ->
-                 Itab.add id {pty = {vars = typarams ; ty} ; how = `declared} ctable)
-              ctable ids
-        | CDefine (_, typarams, idtys, _) ->
-            List.fold_left
-              (fun ctable (id, ty) ->
-                 Itab.add id {pty = {vars = typarams ; ty} ; how = `defined} ctable)
-              ctable idtys
-        | CTheorem _ | CKind _ | CImport _ | CClose _ | CSuspend _ -> ctable)
-      Itab.empty content
-  in
-  (ktable, ctable)
+type artifact = Frame.template
 
 module Spec : Artifact.SPEC with type t = artifact = struct
   type t = artifact
@@ -782,63 +30,18 @@ module Spec : Artifact.SPEC with type t = artifact = struct
   let compiled_suffix = ".thmodc"
   let compiling_key ~modname = modname ^ ".thmod"
 
-  let extract () =
-    let name = match top_name () with
-      | Some name -> name
-      | None -> failwith "Cannot write a .thmodc without a module"
-    in
-    let content = exported_content () in
-    { name = name ;
-      params = top_params () ;
-      content = content ;
-      nested = nested_module_names () ;
-      exports = exported_names () ;
-    }
-
-  let encode art =
-    let sign = sign_of_content art.content in
-    let predicates =
-      Artifact.predicates sign |>
-      List.filter (fun id -> List.mem id art.exports)
-    in
-    [
-      Obj.repr art.name ;
-      Obj.repr art.params ;
-      Obj.repr sign ;
-      Obj.repr !Setup.spec_clauses ;
-      Obj.repr predicates ;
-      Obj.repr art.content ;
-      Obj.repr art.nested ;
-      Obj.repr art.exports ;
-    ]
-
-  let decode read =
-    let name = (Obj.obj (read ()) : string) in
-    let params = (Obj.obj (read ()) : string list) in
-    ignore (Obj.obj (read ()) : Typing.sign) ;
-    ignore (Obj.obj (read ()) : clause list) ;
-    ignore (Obj.obj (read ()) : string list) ;
-    let content = (Obj.obj (read ()) : compiled list) in
-    let nested = (Obj.obj (read ()) : string list) in
-    let exports = (Obj.obj (read ()) : string list) in
-    { name = name ;
-      params = params ;
-      content = content ;
-      nested = nested ;
-      exports = exports ;
-    }
+  let encode tmpl = [Obj.repr tmpl]
+  let decode read = (Obj.obj (read ()) : Frame.template)
 end
 
 module Codec = Artifact.Make (Spec)
 
-let write_compilation () =
-  match !Setup.compiled with
-  | None -> ()
-  | Some compiled -> Codec.write_compiled compiled
+let write_compilation stack =
+  match !Setup.compiled, Frame.get_completed_thmod stack with
+  | Some compiled, Some tmpl -> Codec.write_compiled compiled tmpl
+  | _ -> ()
 
 (* File structure *)
-
-let is_complete () = (!env).complete
 
 let basename () =
   let base = Filename.basename !Setup.input in
@@ -860,13 +63,15 @@ let check_module_body cmd =
       failwith "Quit is not allowed in a module"
   | _ -> ()
 
-let check_thmod_structure cmd =
+let check_thmod_structure stack cmd =
+  let complete = Frame.get_completed_thmod stack <> None in
+  let in_mod = Frame.in_module stack in
   match cmd with
   | Module _ ->
-      if is_complete () then
+      if complete then
         failwith "Module after End is not allowed in a .thmod"
   | End _ ->
-      if current_name () = None then
+      if not in_mod then
         failwith "End without a matching Module"
   | Import _ ->
       failwith "A .thmod may not use ordinary Import"
@@ -879,57 +84,48 @@ let check_thmod_structure cmd =
   | TopCommon Quit ->
       failwith "Quit is not allowed in a .thmod"
   | _ ->
-      if is_complete () then
+      if complete then
         failwith "Commands after End are not allowed in a .thmod" ;
-      if current_name () = None then
+      if not in_mod then
         failwith "A .thmod must start with a Module command"
 
-let check_structure cmd =
+let check_structure stack cmd =
   match !Setup.file_kind with
   | `thm ->
-      if current_name () <> None then check_module_body cmd
+      if Frame.in_module stack then check_module_body cmd
   | `thmod ->
-      check_thmod_structure cmd
+      check_thmod_structure stack cmd
 
-let remove_scope_declarations sc =
-  let names =
-    List.map (fun item -> item.Item.name) sc.Scope.items
-  in
-  let (ktable, ctable) = !sign in
-  sign :=
-    (List.fold_left (fun ktable id -> Itab.remove id ktable) ktable names,
-     List.fold_left (fun ctable id -> Itab.remove id ctable) ctable names) ;
-  Prover.remove_globals names
+let check_complete stack =
+  if Frame.in_module stack then
+    let name = Option.get (Frame.current_name stack) in
+    failwithf "Missing End for module %s" name
+  else if Frame.get_completed_thmod stack = None then
+    failwith "A .thmod must contain a top-level module"
 
-let process_module name params =
-  match !Setup.file_kind with
-  | `thm ->
-      if current_name () = None && find_instance name <> None then
-        failwithf "Module name %s is already imported" name ;
-      push_frame !sr ;
-      enter_module ~top_path:[name] name params
+let process_module stack name params =
+  begin match !Setup.file_kind with
+  | `thm -> ()
   | `thmod ->
-      let is_top = current_name () = None in
-      if is_top then begin
-        if is_complete () then
+      if not (Frame.in_module stack) then begin
+        if Frame.get_completed_thmod stack <> None then
           failwith "Module after End is not allowed in a .thmod" ;
         let base = basename () in
         if name <> base then
           failwithf "Module %s does not match the file name %s.thmod"
             name base
-      end ;
-      push_frame !sr ;
-      enter_module name params
+      end
+  end ;
+  Frame.push_module stack name params
 
-let process_end name =
-  let retain_top = !Setup.file_kind = `thm in
-  let closed, is_top = leave_module ~retain_top name in
-  if retain_top || not is_top then remove_scope_declarations closed ;
-  sr := pop_frame ()
+let process_end stack name =
+  let (tmpl, stack) = Frame.pop_module stack name in
+  if !Setup.file_kind = `thmod && not (Frame.in_module stack) then
+    Frame.set_completed_thmod stack tmpl
+  else
+    stack
 
-(* Import Module and Show Module orchestration, plus the pure
-   transformations used when instantiating an imported reasoning
-   module. *)
+(* Pure renaming and type substitution for template instantiation *)
 
 module Ren = struct
   type t = {
@@ -953,7 +149,7 @@ let rec map_ty r (Ty (args, aty)) =
 and map_aty r = function
   | Tygenvar v -> Tygenvar (r.Ren.tyvar v)
   | Typtr {contents=TT ty} -> Typtr (ref (TT (map_ty r ty)))
-  | Typtr {contents=TV v} -> Typtr (ref (TV (r.tyvar v)))
+  | Typtr {contents=TV (v, o, s)} -> Typtr (ref (TV (r.tyvar v, o, s)))
   | Tycons (name, args) ->
       Tycons (r.tycons name, List.map (map_ty r) args)
 
@@ -997,8 +193,7 @@ let rec map_metaterm r mt =
 
 let map_clause r cl =
   { head = map_metaterm r cl.head ;
-    body = map_metaterm r cl.body ;
-  }
+    body = map_metaterm r cl.body }
 
 let map_compiled r comp =
   match comp with
@@ -1022,8 +217,7 @@ let map_compiled r comp =
 let map_compiled_types f comp =
   let map_clause cl =
     { head = map_on_tys f cl.head ;
-      body = map_on_tys f cl.body ;
-    }
+      body = map_on_tys f cl.body }
   in
   match comp with
   | CTheorem (id, tys, stmt, fin) ->
@@ -1077,6 +271,10 @@ let rec map_metaterm_constants f mt =
   | Pred (p, restriction) ->
       Pred (map_term_constants f p, restriction)
 
+let is_predicate_ty ty =
+  match observe_ty ty with
+  | Ty (_, aty) -> aty = propaty
+
 let ids_of_compiled = function
   | CTheorem (id, _, _, _) -> [id]
   | CDefine (_, _, idtys, _) -> List.map fst idtys
@@ -1115,61 +313,34 @@ let tyvars_of_compiled comp =
   end ;
   List.unique !vars
 
-let join_path path = String.concat "." path
-
-let strip_path prefix name =
-  match prefix with
-  | [] -> Some name
-  | _ ->
-      let prefix = join_path prefix in
-      if starts_with (prefix ^ ".") name then
-        Some (String.sub name (String.length prefix + 1)
-                (String.length name - String.length prefix - 1))
-      else None
-
-let prefix_name name prefix =
-  String.concat "." (prefix @ [name])
-
-let rename_path ~from ~to_ name =
-  let from = join_path from in
-  let to_ = join_path to_ in
-  if from = "" then
-    if to_ = "" then name else to_ ^ "." ^ name
-  else if name = from then to_
-  else if starts_with (from ^ ".") name then
-    let rest = strip_prefix from name in
-    if to_ = "" then rest else to_ ^ "." ^ rest
-  else
-    name
-
-let prefix_renamer ~from ~to_ ~const_ids ~kind_ids ~lemma_ids () =
-  let file_rename ids name =
-    if List.mem name ids then prefix_name name to_ else name
-  in
-  Ren.{
-    const = (fun name ->
-        if from = [] then file_rename const_ids name
-        else rename_path ~from ~to_ name) ;
-    tycons = (fun name ->
-        if from = [] then file_rename kind_ids name
-        else rename_path ~from ~to_ name) ;
-    lemma = (fun name ->
-        if from = [] then file_rename lemma_ids name
-        else rename_path ~from ~to_ name) ;
-    tyvar = (fun name -> name) ;
-  }
+let prefix_renamer ~alias ~const_ids ~kind_ids ~lemma_ids () =
+  match alias with
+  | None -> Ren.identity
+  | Some p ->
+      let rename ids name =
+        if List.mem name ids then p ^ "." ^ name else name
+      in
+      Ren.{
+        const = rename const_ids ;
+        tycons = rename kind_ids ;
+        lemma = rename lemma_ids ;
+        tyvar = (fun name -> name) ;
+      }
 
 let fresh_tyvar_names count used =
-  let used = ref used in
-  let rec pick i =
-    let name = "A" ^ string_of_int i in
-    if List.mem name !used then pick (i + 1)
-    else begin
-      used := name :: !used ;
-      name
-    end
+  let next = ref 1 in
+  let pick () =
+    let rec spin i =
+      let name = "A" ^ string_of_int i in
+      if List.mem name used then spin (i + 1)
+      else begin
+        next := i + 1 ;
+        name
+      end
+    in
+    spin !next
   in
-  List.init count (fun _ -> pick 1)
+  List.init count (fun _ -> pick ())
 
 let alpha_rename_decl ~avoid comp =
   match typarams_of_compiled comp with
@@ -1247,38 +418,26 @@ let metaterm_names mt =
   List.unique (constants @ !tycons)
 
 let tycons_of_ty ty =
-  match observe_ty ty with
-  | Ty (args, aty) ->
-      let names = ref [] in
-      let rec collect_ty ty =
-        match observe_ty ty with
-        | Ty (args, aty) ->
-            List.iter collect_ty args ;
-            collect_aty aty
-      and collect_aty = function
-        | Tycons (name, args) ->
-            names := name :: !names ;
-            List.iter collect_ty args
-        | Typtr {contents=TT ty} -> collect_ty ty
-        | Tygenvar _ | Typtr {contents=TV _} -> ()
-      in
-      List.iter collect_ty args ;
-      collect_aty aty ;
-      List.unique !names
-
-let summary_to_string ~name ~params ~prefix content =
-  let strip name =
-    match strip_path prefix name with
-    | Some local -> local
-    | None -> name
+  let names = ref [] in
+  let rec collect_ty ty =
+    match observe_ty ty with
+    | Ty (args, aty) ->
+        List.iter collect_ty args ;
+        collect_aty aty
+  and collect_aty = function
+    | Tycons (name, args) ->
+        names := name :: !names ;
+        List.iter collect_ty args
+    | Typtr {contents=TT ty} -> collect_ty ty
+    | Tygenvar _ | Typtr {contents=TV _} -> ()
   in
-  let renamer = Ren.{
-    const = strip ;
-    tycons = strip ;
-    lemma = strip ;
-    tyvar = (fun id -> id) ;
-  } in
-  let content = List.map (map_compiled renamer) content in
+  collect_ty ty ;
+  List.unique !names
+
+(* Summary formatting *)
+
+let summary_to_string (tmpl : Frame.template) =
+  let content = Frame.reconstruct_decls tmpl in
   let buf = Buffer.create 256 in
   let line fmt =
     Printf.ksprintf
@@ -1286,16 +445,16 @@ let summary_to_string ~name ~params ~prefix content =
       fmt
   in
   let params =
-    match params with
+    match tmpl.params with
     | [] -> ""
-    | _ -> "[" ^ String.concat ", " params ^ "]"
+    | _ -> "[" ^ String.concat ", " tmpl.params ^ "]"
   in
   let clause_to_string cl =
     let head = metaterm_to_string cl.head in
     if cl.body = True then head
     else head ^ " := " ^ metaterm_to_string cl.body
   in
-  line "Module %s%s." name params ;
+  line "Module %s%s." tmpl.name params ;
   List.iter begin function
     | CKind (ids, knd) ->
         line "  Kind %s %s." (String.concat ", " ids)
@@ -1325,8 +484,10 @@ let summary_to_string ~name ~params ~prefix content =
     | CImport _ | CClose _ | CSuspend _ ->
         failwith "Unexpected declaration in module summary"
   end content ;
-  line "End %s." name ;
+  line "End %s." tmpl.name ;
   Buffer.contents buf
+
+(* Import Module & Show Module *)
 
 module Values = struct
   type pred = {
@@ -1347,215 +508,89 @@ module Values = struct
     | Axiom of axiom
 end
 
-module Target = struct
-  type target =
-    | Template of Template.t
-    | Instance of Instance.t
+type with_key = {
+  source : string ;
+  prefixed : string ;
+  predicate : bool ;
+}
 
-  type key = {
-    source : string ;
-    prefixed : string ;
-    predicate : bool ;
-  }
-end
-
-let resolve_import_target ~(load : modname:string -> artifact) mi =
+let resolve_import_target ~(load : modname:string -> artifact) stack
+    (mi : module_import) =
   match mi.source with
   | QuoteSource (file, _) ->
       if Filename.check_suffix file ".thmod" then
         failwith "Do not include the .thmod extension in an import" ;
       let file = Filepath.normalize ~wrt:!Setup.input file in
-      let artifact = load ~modname:file in
+      let tmpl = load ~modname:file in
       let base = Filename.basename file in
-      if artifact.name <> base then
+      if tmpl.Frame.name <> base then
         failwithf "Module %s does not match the file name %s.thmod"
-          artifact.name base ;
-      let source = Source.canon (file ^ ".thmod") in
-      let template = Template.{
-        name = artifact.name ;
-        from = [] ;
-        source = source ;
-        params = artifact.params ;
-        content = artifact.content ;
-        nested = artifact.nested ;
-      } in
-      (Target.Template template, artifact.name, source)
+          tmpl.name base ;
+      (tmpl, tmpl.name)
   | NameSource name ->
-      let template = find_template name in
-      let instance = find_instance name in
-      if mi.tyargs <> [] then
-        begin match template with
-        | Some template ->
-            (Target.Template template, name, template.source)
-        | None ->
-            begin match instance with
-            | Some _ ->
-                failwithf "Module %s is already instantiated" name
-            | None ->
-                failwithf "Unknown module template %s with type arguments" name
-            end
-        end
-      else
-        begin match instance with
-        | Some instance ->
-            (Target.Instance instance, name, instance.source)
-        | None ->
-            begin match template with
-            | Some template ->
-                (Target.Template template, name, template.source)
-            | None -> failwithf "Unknown module %s" name
-            end
-        end
+      match Frame.get_template stack name with
+      | Some tmpl -> (tmpl, name)
+      | None ->
+          if List.mem name (Frame.all_params stack) then
+            failwithf "Module parameter %s is not a module" name ;
+          failwithf "Unknown module %s" name
 
-let resolve_type_args args =
+let resolve_type_args stack args =
   List.map begin fun ty ->
-    let ty = if in_module () then resolve_ty ty else ty in
-    kind_check !sign ty ;
+    Frame.Typing.kind_check stack ty ;
     if Checks.contains_prop ty then
       failwithf "Type argument %s may not contain prop"
         (ty_to_string ty) ;
     let free = get_typaram ty in
-    if in_module () then begin
-      let allowed = all_params () in
-      match List.minus free allowed with
-      | [] -> ()
-      | bad :: _ ->
+    let allowed = Frame.all_params stack in
+    begin match List.minus free allowed with
+    | [] -> ()
+    | bad :: _ ->
+        if Frame.in_module stack then
           failwithf "Type argument %s contains the free type variable %s"
             (ty_to_string ty) bad
-    end else if free <> [] then
-      failwithf "Type argument %s contains a free type variable"
-        (ty_to_string ty) ;
+        else
+          failwithf "Type argument %s contains a free type variable"
+            (ty_to_string ty)
+    end ;
     ty
   end args
 
-let target_index decls from =
-  List.flatten_map begin fun decl ->
-    List.filter_map begin fun id ->
-      match strip_path from id with
-      | Some relative -> Some (relative, id, decl)
-      | None -> None
-    end (ids_of_compiled decl)
-  end decls
-
 let find_decl_by_id id decls =
   List.find_some begin fun decl ->
-    if List.mem id (ids_of_compiled decl) then Some decl
-    else None
+    if List.mem id (ids_of_compiled decl) then Some decl else None
   end decls
 
-let materialize_import ~decls ~from ~to_ ~params ~args ~is_instance ~avoid =
-  let renamer =
-    if is_instance then
-      prefix_renamer ~from ~to_
-        ~const_ids:[] ~kind_ids:[] ~lemma_ids:[] ()
-    else
-      prefix_renamer ~from ~to_
-        ~const_ids:(const_ids decls)
-        ~kind_ids:(kind_ids decls)
-        ~lemma_ids:(lemma_ids decls) ()
-  in
-  let tysub =
-    if is_instance then [] else tyvar_subst params args
-  in
-  let avoid = avoid @ List.flatten_map get_typaram args in
-  let materialized =
-    List.map (materialize_decl ~renamer ~avoid ~tysub) decls
-  in
-  (renamer, materialized)
+let value_of_name stack ~predicate name =
+  if predicate then
+    match Frame.get_const stack name with
+    | Some { pty = { vars = typarams ; ty } ; _ } when is_predicate_ty ty ->
+        Values.Pred { name ; typarams ; ty }
+    | _ -> failwithf "%s is not a declared or defined predicate" name
+  else
+    match Frame.get_lemma stack name with
+    | Some (typarams, stmt, tag) ->
+        Values.Axiom { name ; typarams ; stmt ; tag }
+    | None -> failwithf "%s is not an axiom or theorem" name
 
-let value_of_item item =
-  match item.Item.sort with
-  | Predicate | Define ->
-      begin match item.ty with
-      | Some ty ->
-          Values.Pred {
-            name = item.name ;
-            typarams = item.typarams ;
-            ty = ty ;
-          }
-      | None -> failwithf "Missing type for predicate %s"
-                  item.name
-      end
-  | Axiom | Theorem ->
-      let (tys, stmt) = Prover.get_generic_lemma item.name in
-      let tag = Prover.get_lemma_tag item.name in
-      Values.Axiom {
-        name = item.name ;
-        typarams = tys ;
-        stmt = stmt ;
-        tag = tag ;
-      }
-  | Kind | Type ->
-      failwithf "%s is not a predicate or axiom"
-        item.name
-
-let value_of_name ~predicate name =
-  let local_name () =
-    let name = resolve_id name in
-    match lookup_item_by_name name with
-    | Some item -> Some (name, value_of_item item)
-    | None -> None
-  in
-  let value =
-    if in_module () then
-      match local_name () with
-      | Some (_, value) -> Some value
-      | None -> None
-    else None
-  in
-  match value with
-  | Some value -> value
-  | None ->
-      if predicate then
-        begin match Itab.find_opt name (snd !sign) with
-        | Some {pty = {vars = typarams ; ty} ; _} when is_predicate_ty ty ->
-            Values.Pred {
-              name = name ;
-              typarams = typarams ;
-              ty = ty ;
-            }
-        | _ -> failwithf "%s is not a declared or defined predicate" name
-        end
-      else
-        begin
-          try
-            let (tys, stmt) = Prover.get_generic_lemma name in
-            let tag = Prover.get_lemma_tag name in
-            Values.Axiom {
-              name = name ;
-              typarams = tys ;
-              stmt = stmt ;
-              tag = tag ;
-            }
-          with _ -> failwithf "%s is not an axiom or theorem" name
-        end
-
-let resolve_with_keys ~materialized ~decls ~from ~renamer withs =
-  let index = target_index decls from in
+let resolve_with_keys ~materialized ~decls ~renamer withs =
   let seen = ref [] in
   List.map begin fun (key, value) ->
     let key = qualid_to_string key in
     if List.mem key !seen then
       failwithf "Duplicate with key %s" key ;
     seen := key :: !seen ;
-    let candidates =
-      List.filter (fun (relative, _, _) -> relative = key) index
-    in
-    match candidates with
-    | [] -> failwithf "Unknown with key %s" key
-    | (_, source_id, decl) :: rest ->
-        if List.exists (fun (_, id, _) -> id <> source_id) rest then
-          failwithf "Ambiguous with key %s" key ;
+    match find_decl_by_id key decls with
+    | None -> failwithf "Unknown with key %s" key
+    | Some decl ->
         let predicate =
-          match sort_of_compiled decl with
-          | Some Predicate -> true
-          | Some Axiom -> false
-          | _ ->
-              failwithf "%s is not a declared predicate or axiom" key
+          match decl with
+          | CType (_, _, ty) when is_predicate_ty ty -> true
+          | CTheorem (_, _, _, Axiomatic) -> false
+          | _ -> failwithf "%s is not a declared predicate or axiom" key
         in
         let prefixed =
-          if predicate then renamer.Ren.const source_id
-          else renamer.lemma source_id
+          if predicate then renamer.Ren.const key else renamer.lemma key
         in
         if predicate then begin
           match find_decl_by_id prefixed materialized with
@@ -1566,73 +601,25 @@ let resolve_with_keys ~materialized ~decls ~from ~renamer withs =
                   key
           | _ -> failwithf "Cannot classify with key %s" key
         end ;
-        (Target.{ source = source_id ;
-                  prefixed = prefixed ;
-                  predicate = predicate ;
-                },
-         value)
+        ({ source = key ; prefixed ; predicate }, value)
   end withs
 
 let target_local_names ~renamer decls =
   let consts =
-    List.flatten_map (function
-        | CType (ids, _, _) -> ids
-        | CDefine (_, _, idtys, _) -> List.map fst idtys
-        | CTheorem _ | CKind _ | CImport _ | CClose _ | CSuspend _ -> [])
-      decls
-    |> List.map renamer.Ren.const
+    const_ids decls |> List.map renamer.Ren.const |> List.unique
   in
   let kinds =
-    List.flatten_map (function
-        | CKind (ids, _) -> ids
-        | _ -> [])
-      decls
-    |> List.map renamer.tycons
+    kind_ids decls |> List.map renamer.tycons |> List.unique
   in
-  (List.unique consts, List.unique kinds)
+  (consts, kinds)
 
-let replay_imported_decls ~record decls =
-  let bound_tyvars = all_params () in
-  let replay decl =
-    match decl with
-    | CImport _ ->
-        failwith "Unexpected import in a compiled reasoning module"
-    | CClose _ | CSuspend _ ->
-        failwith "Unexpected command in a compiled reasoning module"
-    | _ ->
-        Artifact.install_compiled_decl
-          ~strat_errors:true ~subordinate:true ~bound_tyvars decl ;
-        record decl
-  in
-  List.iter replay decls
-
-let can_merge_kind ktable id knd =
-  let in_scope_ok =
-    match current_scope () with
-    | None -> true
-    | Some sc ->
-        match lookup_item_in sc.Scope.items (relative_to_current_scope id) with
-        | Some it -> it.Item.sort = Item.Kind && it.name = id
-        | None -> false
-  in
-  in_scope_ok &&
-  match Itab.find_opt id ktable with
+let can_merge_kind stack id knd =
+  match Frame.get_kind stack id with
   | Some knd' -> knd = knd'
   | None -> false
 
-let can_merge_const ctable id pty =
-  let in_scope_ok =
-    match current_scope () with
-    | None -> true
-    | Some sc ->
-        match lookup_item_in sc.Scope.items (relative_to_current_scope id) with
-        | Some it ->
-            (it.Item.sort = Item.Type || it.sort = Item.Predicate) &&
-            it.name = id
-        | None -> false
-  in
-  in_scope_ok &&
-  match Itab.find_opt id ctable with
+let can_merge_const stack id pty =
+  match Frame.get_const stack id with
   | Some centry -> centry.how = `declared && eq_pty pty centry.pty
   | None -> false
 
@@ -1655,24 +642,11 @@ let rec metaterm_eq m1 m2 =
       metaterm_eq body1 body2
   | _ -> false
 
-let can_merge_define flavor typarams idtys clauses =
+let can_merge_define stack flavor typarams idtys clauses =
   match idtys with
   | [] -> false
   | (first_id, _) :: _ ->
-      let in_scope_ok =
-        match current_scope () with
-        | None -> true
-        | Some sc ->
-            List.for_all begin fun (id, _) ->
-              match
-                lookup_item_in sc.Scope.items (relative_to_current_scope id)
-              with
-              | Some it -> it.Item.sort = Item.Define && it.name = id
-              | None -> false
-            end idtys
-      in
-      in_scope_ok &&
-      match Prover.find_def_opt first_id with
+      match Frame.get_def stack first_id with
       | None -> false
       | Some def ->
           flavor = def.flavor &&
@@ -1697,9 +671,6 @@ let can_merge_define flavor typarams idtys clauses =
             end clauses def.clauses
           end (List.permute (List.length def.typarams) def.typarams)
 
-(* One-way merge order: incoming <= existing, so an existing Finished
-   theorem can discharge an incoming Axiomatic/Unfinished lemma, but an
-   existing Axiomatic/Unfinished lemma is never promoted. *)
 let fin_le ~incoming ~existing =
   match existing, incoming with
   | Finished, _ -> true
@@ -1712,162 +683,131 @@ let fin_label = function
   | Unfinished -> "unfinished theorem"
   | Axiomatic -> "axiom"
 
-let can_merge_theorem id tys stmt fin =
-  let in_scope_ok =
-    match current_scope () with
-    | None -> true
-    | Some sc ->
-        match lookup_item_in sc.Scope.items (relative_to_current_scope id) with
-        | Some it ->
-            (it.Item.sort = Item.Theorem || it.Item.sort = Item.Axiom) &&
-            it.name = id
-        | None -> false
-  in
-  if not (in_scope_ok && Prover.has_lemma id) then false
-  else
-    let (existing_tys, existing_stmt) = Prover.get_generic_lemma id in
-    let existing_tag = Prover.get_lemma_tag id in
-    if not (statements_match
-              ~key_params:tys ~key_stmt:stmt
-              ~value_params:existing_tys ~value_stmt:existing_stmt)
-    then false
-    else if fin_le ~incoming:fin ~existing:existing_tag then true
-    else
-      let local = relative_to_current_scope id in
-      let where = if in_module () then " in this module" else "" in
-      failwithf "%s %s%s cannot be merged with existing %s %s"
-        (String.capitalize_ascii (fin_label fin)) local where
-        (fin_label existing_tag) local
+let can_merge_theorem stack id tys stmt fin =
+  match Frame.get_lemma stack id with
+  | None -> false
+  | Some (existing_tys, existing_stmt, existing_tag) ->
+      if not (statements_match
+                ~key_params:tys ~key_stmt:stmt
+                ~value_params:existing_tys ~value_stmt:existing_stmt)
+      then false
+      else if fin_le ~incoming:fin ~existing:existing_tag then true
+      else
+        let where = if Frame.in_module stack then " in this module" else "" in
+        failwithf "%s %s%s cannot be merged with existing %s %s"
+          (String.capitalize_ascii (fin_label fin)) id where
+          (fin_label existing_tag) id
 
-let merge_undotted_decls decls =
-  let (ktable, ctable) = !sign in
+let merge_current_frame_decls stack decls =
+  let top = Frame.current_frame stack in
   List.filter_map begin function
     | CKind (ids, knd) ->
         let ids =
-          List.filter (fun id -> not (can_merge_kind ktable id knd)) ids
+          List.filter (fun id -> not (can_merge_kind top id knd)) ids
         in
         if ids = [] then None else Some (CKind (ids, knd))
     | CType (ids, typarams, ty) ->
         let pty = { vars = typarams ; ty } in
         let ids =
-          List.filter (fun id -> not (can_merge_const ctable id pty)) ids
+          List.filter (fun id -> not (can_merge_const top id pty)) ids
         in
         if ids = [] then None else Some (CType (ids, typarams, ty))
     | CDefine (flavor, typarams, idtys, clauses) as decl ->
-        if can_merge_define flavor typarams idtys clauses then None
+        if can_merge_define top flavor typarams idtys clauses then None
         else Some decl
     | CTheorem (id, tys, stmt, fin) as decl ->
-        if can_merge_theorem id tys stmt fin then None
+        if can_merge_theorem top id tys stmt fin then None
         else Some decl
     | decl -> Some decl
   end decls
 
-let check_import_collisions decls =
-  let (ktable, ctable) = !sign in
-  let check_decl decl =
-    begin match current_scope () with
-    | Some sc ->
-        let items =
-          items_of_compiled ~local:relative_to_current_scope decl
-        in
-        check_shadowing sc items
-    | None -> ()
-    end ;
-    match decl with
+let check_import_collisions stack decls =
+  let enclosing = match stack with _ :: rest -> rest | [] -> [] in
+  let check_dup what lookup id =
+    if lookup stack id <> None then begin
+      if List.exists (fun fr -> lookup [fr] id <> None) enclosing then
+        failwithf "%s %s shadows a declaration in an enclosing module" what id
+      else
+        failwithf "%s %s already exists in the current environment" what id
+    end
+  in
+  let check_decl = function
     | CKind (ids, _) ->
-        List.iter begin fun id ->
-          if Itab.mem id ktable then
-            failwithf
-              "Type constructor %s already exists in the current environment"
-              id
-        end ids
+        List.iter (check_dup "Type constructor" Frame.get_kind) ids
     | CType (ids, _, ty) ->
-        let kind =
-          if is_predicate_ty ty then "Predicate" else "Constant"
-        in
-        List.iter begin fun id ->
-          if Itab.mem id ctable then
-            failwithf
-              "%s %s already exists in the current environment"
-              kind id
-        end ids
+        let kind = if is_predicate_ty ty then "Predicate" else "Constant" in
+        List.iter (check_dup kind Frame.get_const) ids
     | CDefine (_, _, idtys, _) ->
-        List.iter begin fun (id, _) ->
-          if Itab.mem id ctable then
-            failwithf
-              "Predicate %s already exists in the current environment"
-              id
-        end idtys
+        List.iter (fun (id, _) -> check_dup "Predicate" Frame.get_const id) idtys
     | CTheorem (id, _, _, fin) ->
-        if Prover.has_lemma id then
-          let kind =
-            if fin = Axiomatic then "Axiom" else "Theorem"
-          in
-          failwithf
-            "%s %s already exists in the current environment"
-            kind id
+        let kind = if fin = Axiomatic then "Axiom" else "Theorem" in
+        check_dup kind Frame.get_lemma id
     | CImport _ | CClose _ | CSuspend _ -> ()
   in
   List.iter check_decl decls
 
-let import_module
-    ~(load : modname:string -> artifact) ~record mi =
-  let target, default_name, source = resolve_import_target ~load mi in
-  let name = match mi.alias with
-    | Some alias -> alias
-    | None -> default_name
-  in
+let install_imported_decls stack decls =
+  let bound_tyvars = Frame.all_params stack in
+  List.fold_left begin fun stack decl ->
+    match decl with
+    | CKind (ids, knd) ->
+        Frame.add_kind stack ids knd
+    | CType (ids, typarams, ty) ->
+        Frame.add_type stack ids typarams ty
+    | CDefine (flavor, typarams, idtys, clauses) ->
+        Checks.ensure_no_schm_clauses (typarams @ bound_tyvars) clauses ;
+        let mutual =
+          List.fold_left (fun m (id, ty) -> Itab.add id ty m)
+            Itab.empty idtys
+        in
+        let def = { flavor ; typarams ; mutual ; clauses } in
+        Frame.Checks.check_def ~errors:true stack ~def () ;
+        Frame.add_define stack def
+    | CTheorem (id, tys, stmt, fin) ->
+        if fin = Axiomatic then Setup.axioms := id :: !Setup.axioms ;
+        Frame.add_lemma stack id tys stmt fin
+    | CImport _ | CClose _ | CSuspend _ ->
+        failwith "Unexpected declaration in a reasoning module"
+  end stack decls
+
+let import_module ~(load : modname:string -> artifact) stack mi =
+  let tmpl, default_name = resolve_import_target ~load stack mi in
+  let name = Option.value ~default:default_name mi.alias in
   begin match mi.alias with
   | None -> ()
   | Some alias ->
-      if List.mem alias (all_params ()) then
+      if List.mem alias (Frame.all_params stack) then
         failwithf "Module name %s is already used as a module parameter" alias ;
-      if find_instance alias <> None then
+      if Frame.has_alias stack alias then
         failwithf "Module name %s is already imported" alias ;
-      if find_template alias <> None then
+      if Frame.get_template stack alias <> None then
         failwithf "Module name %s is already in use" alias
   end ;
-  let prefix = match mi.alias with
-    | Some alias -> instance_prefix alias
-    | None -> current_prefix ()
+  let args = resolve_type_args stack mi.tyargs in
+  if List.length args <> List.length tmpl.params then
+    failwithf "Module %s expects %d type arguments but got %d"
+      tmpl.name (List.length tmpl.params) (List.length args) ;
+  let source_decls = Frame.reconstruct_decls tmpl in
+  let renamer =
+    prefix_renamer ~alias:mi.alias
+      ~const_ids:(const_ids source_decls)
+      ~kind_ids:(kind_ids source_decls)
+      ~lemma_ids:(lemma_ids source_decls) ()
   in
-  let source_decls, from, params, args, is_instance =
-    match target with
-    | Target.Template template ->
-        let args = resolve_type_args mi.tyargs in
-        if List.length args <> List.length template.params then
-          failwithf "Module %s expects %d type arguments but got %d"
-            template.name
-            (List.length template.params)
-            (List.length args) ;
-        (template.content, template.from,
-         template.params, args, false)
-    | Target.Instance instance ->
-        if mi.tyargs <> [] then
-          failwithf "Module %s is already instantiated"
-            instance.name ;
-        (instance.decls, instance.prefix,
-         [], [], true)
+  let tysub = tyvar_subst tmpl.params args in
+  let avoid =
+    Frame.all_params stack @ List.flatten_map get_typaram args
   in
-  let args =
-    match target with
-    | Target.Template _ -> args
-    | Target.Instance instance -> instance.tyargs
-  in
-  let renamer, materialized =
-    materialize_import ~decls:source_decls ~from ~to_:prefix
-      ~params ~args ~is_instance ~avoid:(all_params ())
+  let materialized =
+    List.map (materialize_decl ~renamer ~avoid ~tysub) source_decls
   in
   let keys =
-    resolve_with_keys ~materialized ~decls:source_decls ~from ~renamer
-      mi.withs
+    resolve_with_keys ~materialized ~decls:source_decls ~renamer mi.withs
   in
   let resolved =
     List.map begin fun (key, value_name) ->
       let value_name = qualid_to_string value_name in
-      let value =
-        value_of_name ~predicate:key.Target.predicate value_name
-      in
+      let value = value_of_name stack ~predicate:key.predicate value_name in
       begin match key.predicate, value with
       | true, Values.Pred _ -> ()
       | false, Values.Axiom axiom when axiom.tag = Unfinished ->
@@ -1886,102 +826,80 @@ let import_module
   in
   let pred_pairs =
     List.filter_map begin fun (key, value) ->
-      match value with
-      | Values.Pred value -> Some (key, value)
-      | Values.Axiom _ -> None
+      match value with Values.Pred v -> Some (key, v) | _ -> None
     end resolved
   in
   let axiom_pairs =
     List.filter_map begin fun (key, value) ->
-      match value with
-      | Values.Axiom value -> Some (key, value)
-      | Values.Pred _ -> None
+      match value with Values.Axiom v -> Some (key, v) | _ -> None
     end resolved
   in
   let pred_map =
-    List.map (fun (key, (value : Values.pred)) ->
-        (key.Target.prefixed, value.name))
+    List.map (fun (key, (v : Values.pred)) -> (key.prefixed, v.name))
       pred_pairs
   in
   let substitute name =
-    match List.assoc_opt name pred_map with
-    | Some name -> name
-    | None -> name
+    Option.value ~default:name (List.assoc_opt name pred_map)
   in
-  let target_consts, target_kinds =
-    target_local_names ~renamer source_decls
-  in
+  let target_consts, target_kinds = target_local_names ~renamer source_decls in
   let target_consts =
     List.filter (fun id -> not (List.mem_assoc id pred_map)) target_consts
   in
   List.iter begin fun (key, _) ->
-    match find_decl_by_id key.Target.prefixed materialized with
+    match find_decl_by_id key.prefixed materialized with
     | Some (CType (_, _, ty)) ->
-        begin match
-            List.intersect (tycons_of_ty ty) target_kinds
-        with
+        begin match List.intersect (tycons_of_ty ty) target_kinds with
         | [] -> ()
-        | name :: _ ->
-            failwithf
-              "Predicate key %s mentions the target-local type %s"
-              key.source name
+        | bad :: _ ->
+            failwithf "Predicate key %s mentions the target-local type %s"
+              key.source bad
         end
     | _ -> failwithf "Cannot classify predicate key %s" key.source
   end pred_pairs ;
   List.iter begin fun (key, _) ->
-    match find_decl_by_id key.Target.prefixed materialized with
+    match find_decl_by_id key.prefixed materialized with
     | Some (CTheorem (_, _, stmt, _)) ->
         let stmt = map_metaterm_constants substitute stmt in
         begin match
-            List.intersect
-              (metaterm_names stmt)
-              (target_consts @ target_kinds)
+            List.intersect (metaterm_names stmt) (target_consts @ target_kinds)
         with
         | [] -> ()
-        | name :: _ ->
-            failwithf
-              "Axiom key %s mentions the target-local name %s"
-              key.source name
+        | bad :: _ ->
+            failwithf "Axiom key %s mentions the target-local name %s"
+              key.source bad
         end
-    | _ -> failwithf "Cannot classify axiom key %s" key.Target.source
+    | _ -> failwithf "Cannot classify axiom key %s" key.source
   end axiom_pairs ;
-  List.iter begin fun (key, value) ->
-    match find_decl_by_id key.Target.prefixed materialized with
+  List.iter begin fun (key, (value : Values.axiom)) ->
+    match find_decl_by_id key.prefixed materialized with
     | Some (CTheorem (_, tys, stmt, _)) ->
         let stmt = map_metaterm_constants substitute stmt in
         if not (statements_match
-                   ~key_params:tys ~key_stmt:stmt
-                   ~value_params:value.Values.typarams
-                   ~value_stmt:value.Values.stmt) then
+                  ~key_params:tys ~key_stmt:stmt
+                  ~value_params:value.typarams
+                  ~value_stmt:value.stmt) then
           failwithf
             "Axiom value %s does not have the same statement as key %s"
-            value.Values.name key.source
+            value.name key.source
     | _ -> failwithf "Cannot classify axiom key %s" key.source
   end axiom_pairs ;
   List.iter begin fun (key, (value : Values.pred)) ->
-    match find_decl_by_id key.Target.prefixed materialized with
+    match find_decl_by_id key.prefixed materialized with
     | Some (CType (_, tps, ty)) ->
         if not (scheme_matches
-                   ~key_params:tps ~key_ty:ty
-                   ~value_params:value.typarams
-                   ~value_ty:value.ty) then
+                  ~key_params:tps ~key_ty:ty
+                  ~value_params:value.typarams
+                  ~value_ty:value.ty) then
           failwithf
             "Predicate value %s does not have the same type as key %s"
-            value.Values.name key.source
+            value.name key.source
     | _ -> failwithf "Cannot classify predicate key %s" key.source
   end pred_pairs ;
   let axiom_map =
-    List.map (fun (key, (value : Values.axiom)) ->
-        (key.Target.prefixed, value))
-      axiom_pairs
+    List.map (fun (key, (v : Values.axiom)) -> (key.prefixed, v)) axiom_pairs
   in
   let is_same_axiom id (value : Values.axiom) =
-    mi.alias = None &&
-    (id = value.name ||
-     (in_module () &&
-      match lookup_item (relative_to_current_scope id) with
-      | Some it -> it.Item.name = value.name
-      | None -> false))
+    mi.alias = None && id = value.name
   in
   let final =
     List.filter_map begin fun decl ->
@@ -1995,15 +913,15 @@ let import_module
           let stmt = map_metaterm_constants substitute stmt in
           begin match List.assoc_opt id axiom_map with
           | Some value when is_same_axiom id value -> None
-          | Some value -> Some (CTheorem (id, tys, stmt, value.Values.tag))
+          | Some value -> Some (CTheorem (id, tys, stmt, value.tag))
           | None -> Some (CTheorem (id, tys, stmt, fin))
           end
       | CDefine (flavor, typarams, idtys, clauses) ->
           let clauses =
             List.map (fun cl ->
                 { head = map_metaterm_constants substitute cl.head ;
-                  body = map_metaterm_constants substitute cl.body ;
-                }) clauses
+                  body = map_metaterm_constants substitute cl.body })
+              clauses
           in
           Some (CDefine (flavor, typarams, idtys, clauses))
       | CType _ | CKind _ -> Some decl
@@ -2012,54 +930,38 @@ let import_module
     end materialized
   in
   let final =
-    if mi.alias = None then merge_undotted_decls final else final
+    if mi.alias = None then merge_current_frame_decls stack final else final
   in
-  check_import_collisions final ;
-  replay_imported_decls ~record final ;
-  begin match mi.alias with
-  | Some alias ->
-      let instance = Instance.{
-        name = alias ;
-        source = source ;
-        prefix = prefix ;
-        decls = final ;
-        tyargs = args ;
-      } in
-      add_instance instance
-  | None -> ()
-  end ;
-  Output.msg_printf "Imported module %s." name
+  check_import_collisions stack final ;
+  let stack = install_imported_decls stack final in
+  let stack =
+    match mi.alias with
+    | Some alias -> Frame.add_alias stack alias
+    | None -> stack
+  in
+  Output.msg_printf "Imported module %s." name ;
+  stack
 
-let show_module ~(load : modname:string -> artifact) src =
-  let name, params, prefix, content =
+let show_module ~(load : modname:string -> artifact) stack src =
+  let tmpl =
     match src with
     | QuoteSource (file, _) ->
         if Filename.check_suffix file ".thmod" then
           failwith "Do not include the .thmod extension in Show Module" ;
         let file = Filepath.normalize ~wrt:!Setup.input file in
-        let artifact = load ~modname:file in
+        let tmpl = load ~modname:file in
         let base = Filename.basename file in
-        if artifact.name <> base then
+        if tmpl.name <> base then
           failwithf "Module %s does not match the file name %s.thmod"
-            artifact.name base ;
-        (artifact.name, artifact.params, [],
-         artifact.content)
+            tmpl.name base ;
+        tmpl
     | NameSource name ->
-        begin match find_instance name with
-        | Some instance ->
-            (instance.name, [], instance.prefix, instance.decls)
+        begin match Frame.get_template stack name with
+        | Some tmpl -> tmpl
         | None ->
-            begin match find_template name with
-            | Some template ->
-                (template.name, template.params,
-                 template.from, template.content)
-            | None ->
-                if List.mem name (all_params ()) then
-                  failwithf "Module parameter %s is not a module" name ;
-                failwithf "Unknown module %s" name
-            end
+            if List.mem name (Frame.all_params stack) then
+              failwithf "Module parameter %s is not a module" name ;
+            failwithf "Unknown module %s" name
         end
   in
-  let summary =
-    summary_to_string ~name ~params ~prefix content in
-  Output.msg_printf "%s" summary
+  Output.msg_printf "%s" (summary_to_string tmpl)

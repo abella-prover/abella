@@ -10,7 +10,6 @@
 
 open Term
 open Typing
-open Types
 open Extensions
 
 module type SPEC = sig
@@ -20,7 +19,6 @@ module type SPEC = sig
   val suffix : string
   val compiled_suffix : string
   val compiling_key : modname:string -> string
-  val extract : unit -> t
   val encode : t -> Obj.t list
   val decode : (unit -> Obj.t) -> t
 end
@@ -30,15 +28,17 @@ module type CODEC = sig
 
   val source_compile :
     process:('state -> ('state, 'err) Result.t) ->
+    extract:('state -> t) ->
     init:'state ->
     modname:string -> string
 
   val to_bytes : ?digest:string -> t -> string
-  val write_compiled : (module Source.COMPILED) -> unit
+  val write_compiled : (module Source.COMPILED) -> t -> unit
   val read_header_and_body :
     what:string -> string -> string * string * t
   val load :
     process:('state -> ('state, 'err) Result.t) ->
+    extract:('state -> t) ->
     init:'state ->
     modname:string -> t
 end
@@ -73,8 +73,7 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
     marshal_bytes
       (Obj.repr digest :: Obj.repr Version.version :: Spec.encode art)
 
-  let write_compiled (module Compiled : Source.COMPILED) =
-    let art = Spec.extract () in
+  let write_compiled (module Compiled : Source.COMPILED) art =
     Compiled.marshal Version.source_digest ;
     Compiled.marshal Version.version ;
     List.iter Compiled.marshal (Spec.encode art) ;
@@ -107,7 +106,7 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
     let art = decode_body ~what read in
     (digest, version, art)
 
-  let source_compile ~process ~init ~modname =
+  let source_compile ~process ~extract ~init ~modname =
     let key = compiling_key ~modname in
     let path = modname ^ suffix in
     if List.mem key !Driver_setup.compiling then
@@ -116,6 +115,7 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
                 (List.rev (key :: !Driver_setup.compiling))) ;
     let saved_compiling = !Driver_setup.compiling in
     Driver_setup.with_saved begin fun () ->
+      let last_state = ref init in
       let outcome =
         try begin
           (match !Driver_setup.initial_snapshot with
@@ -142,8 +142,11 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
           Option.iter
             (fun f -> f (Source.canon key)) !Driver_setup.on_import ;
           let rec drive state : unit =
+            last_state := state ;
             match process state with
-            | Ok state -> drive state
+            | Ok state ->
+                last_state := state ;
+                drive state
             | Error _ -> raise (Driver_setup.AbellaExit 1)
           in
           drive init ;
@@ -157,7 +160,7 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
       in
       match outcome with
       | Ok () ->
-          let art = extract () in
+          let art = extract !last_state in
           let bytes = to_bytes art in
           ignore (Output.collected_messages ()) ;
           let artifact_path = modname ^ compiled_suffix in
@@ -177,8 +180,10 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
             modname msg (if text = "" then "" else "\n" ^ text)
     end
 
-  let load ~process ~init ~modname =
-    let compile_source ~modname = source_compile ~process ~init ~modname in
+  let load ~process ~extract ~init ~modname =
+    let compile_source ~modname =
+      source_compile ~process ~extract ~init ~modname
+    in
     let path = modname ^ Spec.suffix in
     let module Src = (val Source.read_compiled
         ~suffix:Spec.suffix ~compiled_suffix:Spec.compiled_suffix path) in
@@ -238,52 +243,6 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
         decode_body ~what read
     end
 end
-
-let add_lemma ?(fin=Finished) name tys thm =
-  match Prover.add_lemma ~fin name tys thm with
-  | `replace ->
-      Output.msg_printf "Warning: overriding existing lemma named %S." name
-  | _ -> ()
-
-let update_subordination_ty ty =
-  sr := Subordination.update !sr ty
-
-let update_subordination_metaterm mt =
-  ignore @@
-  Metaterm.map_on_tys (fun ty -> update_subordination_ty ty ; ty) mt
-
-let install_compiled_decl
-    ?strat_errors ?(subordinate=false) ?(bound_tyvars=[]) decl =
-  match decl with
-  | CTheorem (name, tys, stmt, fin) ->
-      if subordinate then update_subordination_metaterm stmt ;
-      if fin = Axiomatic then
-        Driver_setup.axioms := name :: !Driver_setup.axioms ;
-      add_lemma ~fin name tys stmt
-  | CDefine (flavor, typarams, idtys, clauses) ->
-      Checks.check_noredef (List.map fst idtys) ;
-      if subordinate then begin
-        List.iter (fun (_, ty) -> update_subordination_ty ty) idtys ;
-        List.iter begin fun cl ->
-          update_subordination_metaterm cl.head ;
-          update_subordination_metaterm cl.body
-        end clauses ;
-        Checks.ensure_no_schm_clauses (typarams @ bound_tyvars) clauses
-      end ;
-      let idptys =
-        List.map (fun (id, ty) -> (id, {vars = typarams ; ty})) idtys
-      in
-      sign := add_poly_consts ~how:`defined !sign idptys ;
-      Prover.add_defs ?strat_errors typarams idtys flavor clauses
-  | CKind (ids, knd) ->
-      Prover.add_global_types ids knd
-  | CType (ids, typarams, ty) ->
-      Prover.add_global_consts ~typarams
-        (List.map (fun id -> (id, ty)) ids)
-  | CImport _
-  | CClose _
-  | CSuspend _ ->
-      failwith "Unexpected declaration in compiled content"
 
 (* Declared reasoning predicates: declared constants with target type prop.
    In particular, specification-level (o-valued) constants and defined

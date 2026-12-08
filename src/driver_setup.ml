@@ -8,7 +8,6 @@
 (* Session configuration shared by the driver and the
    file-kind-specific modules, with save/restore for sub-sessions. *)
 
-open Types
 
 let compiled : (module Source.COMPILED) option ref = ref None
 let mode : [`batch | `interactive] ref = ref `interactive
@@ -20,7 +19,7 @@ let unfinished : string list ref = State.rref []
 let axioms : string list ref = State.rref []
 let import_mode : [`thc | `source | `auto] ref = ref `thc
 let trust_compiled : bool ref = ref false
-let file_kind : [`thm | `thmod] ref = Typing.file_kind
+let file_kind : [`thm | `thmod] ref = State.rref `thm
 
 let witnesses = State.rref false
 
@@ -38,12 +37,6 @@ let state_at : int option ref = ref None
 exception UserInterrupt
 exception AbellaExit of int
 
-(* Specification clauses stored in both .thc and .thmodc artifacts.  Only
-   .thm developments can read a specification, so this is normally empty
-   for .thmod files. *)
-let spec_sign : Typing.sign ref =
-  State.rref (Term.Itab.empty, Term.Itab.empty)
-let spec_clauses : clause list ref = State.rref []
 
 let on_import : (string -> unit) option ref = ref None
 

@@ -12,6 +12,7 @@ let () =
       Test_typing.tests ;
       Test_parser.tests ;
       Test_depend.tests ;
+      Test_frame.tests ;
       Test_thmod.tests ;
       Test_thm.tests ;
       Test_tactics.tests ;

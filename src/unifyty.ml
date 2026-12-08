@@ -42,7 +42,7 @@ let occurs v ty =
        let ocr =
          match aty with
          | Tygenvar _ -> false
-         | Typtr {contents=TV v'} -> v = v'
+         | Typtr {contents=TV (v', _, _)} -> v = v'
          | Tycons (_c,args) ->
             List.exists aux args
          | Typtr {contents=TT _} ->
@@ -63,23 +63,20 @@ let occurs v ty =
 *)
 let unify_constraints ?(enable_bind=false) eqns =
   let bind_ty =
-    if enable_bind then bind_ty
-    else
-      (fun aty ty -> match aty with
-                     | Typtr t -> t := TT (observe_ty ty)
-                     | _ -> [%bug] "bind_ty: expected a type pointer")
+    if enable_bind then Term.bind_ty
+    else Term.bind_ty_untrailed
   in
   let rec aux (ty1, ty2) fail =
     let ty1 = observe_ty ty1 in
     let ty2 = observe_ty ty2 in
     match ty1, ty2 with
     | _, _ when ty1 = ty2 -> ()
-    | Ty([], (Typtr {contents=TV v} as aty)), _ ->
+    | Ty([], (Typtr {contents=TV (v, _, _)} as aty)), _ ->
        if occurs v ty2 then
          fail ()
        else
          bind_ty aty ty2
-    | _, Ty([], (Typtr {contents=TV v} as aty)) ->
+    | _, Ty([], (Typtr {contents=TV (v, _, _)} as aty)) ->
        if occurs v ty1 then
          fail ()
        else

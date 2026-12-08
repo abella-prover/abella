@@ -17,9 +17,15 @@ let contains haystack needle =
   in
   spin 0
 
+module C = Checks.Make (struct
+  type t = string -> bool
+  let get_const _ _ = None
+  let is_defined f id = f id
+end)
+
 let assert_strat_failure def is_defined =
   try
-    Checks.check_def ~errors:true ~def ~is_defined () ;
+    C.check_def ~errors:true is_defined ~def () ;
     Alcotest.fail "Expected a stratification failure"
   with
   | Failure msg ->
@@ -30,7 +36,7 @@ let assert_warning def is_defined =
   let dest = !Output.dest in
   Output.collect_mode () ;
   Fun.protect ~finally:(fun () -> Output.dest := dest) begin fun () ->
-    Checks.check_def ~errors:false ~def ~is_defined () ;
+    C.check_def ~errors:false is_defined ~def () ;
     let messages =
       Output.drain () |> List.filter_map begin function
         | `Assoc fields -> begin
@@ -66,7 +72,7 @@ let tests =
                (parse_defs "russell_d := ho_decl (x \\ russell_d).")
            in
            let is_defined id = List.mem id ["russell_d" ; "ho_decl"] in
-             Checks.check_def ~errors:true ~def ~is_defined ()
+             C.check_def ~errors:true is_defined ~def ()
         );
 
       test_case "Direct negative occurrence still fails"

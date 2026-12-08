@@ -370,30 +370,30 @@ contexted_term:
   | cx=context; TURN; gl=term
     { (cx, gl) }
   | gl=term
-    { (predefined ~pos:$loc "nil", gl) }
+    { (predefined ~pos:$loc Reserved.nil, gl) }
 
 focused_term:
   | cx=context; COMMA; LBRACK; foc=term; RBRACK; TURN; goal=term
     { (cx, foc, goal) }
   | LBRACK; foc=term; RBRACK; TURN; goal=term
-    { (predefined ~pos:$loc "nil", foc, goal) }
+    { (predefined ~pos:$loc Reserved.nil, foc, goal) }
 
 context:
   | cx=context; COMMA; f=term
-    { binop ~pos:$loc "::" f cx }
+    { binop ~pos:$loc Reserved.cons f cx }
   | f=term
     { if has_capital_head f then f
-      else binop ~pos:$loc "::" f (predefined ~pos:$loc "nil") }
+      else binop ~pos:$loc Reserved.cons f (predefined ~pos:$loc Reserved.nil) }
 
 term:
   | f=term; IMP; g=term
-    { binop ~pos:$loc($2) "=>" f g }
+    { binop ~pos:$loc($2) Reserved.imp f g }
   | g=term; IF; f=term
-    { binop ~pos:$loc($2) "=>" f g }
+    { binop ~pos:$loc($2) Reserved.imp f g }
   | f=term; AMP; g=term
-    { binop ~pos:$loc($2) "&" f g }
+    { binop ~pos:$loc($2) Reserved.amp f g }
   | x=term; CONS; l=term
-    { binop ~pos:$loc($2) "::" x l }
+    { binop ~pos:$loc($2) Reserved.cons x l }
   | v=aid; BSLASH; bod=term
     { let (id, ty) = v in
       let id = deloc_id id in

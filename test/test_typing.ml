@@ -25,14 +25,14 @@ let tests =
       test_case "Should not allow pi quantification over o in clause"
         (fun () ->
            let uclause =
-             (None, ucon "a", [uapp (ucon "pi") (ulam "x" ~ty:(Some oty) (ucon "x"))])
+             (None, ucon "a", [uapp (ucon Reserved.pi) (ulam "x" ~ty:(Some oty) (ucon "x"))])
            in
              Alcotest.check_raises
                "Cannot quantify over type o in the specification logic"
                (Failure
                   "Cannot quantify over type o in the specification logic")
                (fun () ->
-                  ignore (type_uclause ~sr:!sr ~sign:!sign uclause))
+                  ignore (Frame.Typing.type_uclause !frames uclause))
         );
 
       test_case "Should not allow quantification over prop in definition"
@@ -43,7 +43,7 @@ let tests =
              Alcotest.check_raises
                "Cannot quantify over type prop"
                (Failure "Cannot quantify over type prop")
-               (fun () -> ignore (type_udef ~sr:!sr ~sign:!sign udef))
+               (fun () -> ignore (Frame.Typing.type_udef !frames udef))
         );
 
       test_case "Should not allow quantification over prop in metaterm"
@@ -54,52 +54,30 @@ let tests =
              Alcotest.check_raises
                "Cannot quantify over type prop"
                (Failure "Cannot quantify over type prop")
-               (fun () -> ignore (type_umetaterm ~sr:!sr ~sign:!sign umetaterm))
+               (fun () -> ignore (Frame.Typing.type_umetaterm !frames umetaterm))
         );
 
       test_case "Should not instantiate schematic types with prop"
         (fun () ->
-           let saved = !schematic_instantiations in
-           schematic_instantiations := [] ;
-           Fun.protect ~finally:(fun () ->
-             schematic_instantiations := saved) begin fun () ->
-             ignore (parse_metaterm "poly russell_d") ;
-             Alcotest.check_raises
-               "Schematic instantiation with prop"
-               (Failure "Schematic type variable A cannot be instantiated \
-                         with prop")
-               (fun () -> Checks.ensure_no_prop_schematic_instantiation ())
-           end
+           Alcotest.check_raises
+             "Schematic instantiation with prop"
+             (Failure "Schematic type variable A cannot be instantiated \
+                       with prop")
+             (fun () -> ignore (parse_metaterm "poly russell_d"))
         );
 
       test_case "Should not instantiate schematic types with prop inside"
         (fun () ->
-           let saved = !schematic_instantiations in
-           schematic_instantiations := [] ;
-           Fun.protect ~finally:(fun () ->
-             schematic_instantiations := saved) begin fun () ->
-             ignore (parse_metaterm "poly ho_decl") ;
-             Alcotest.check_raises
-               "Schematic instantiation with type containing prop"
-               (Failure "Schematic type variable A cannot be instantiated \
-                         with (prop -> prop) -> prop, which contains prop")
-               (fun () -> Checks.ensure_no_prop_schematic_instantiation ())
-           end
+           Alcotest.check_raises
+             "Schematic instantiation with type containing prop"
+             (Failure "Schematic type variable A cannot be instantiated \
+                       with (prop -> prop) -> prop, which contains prop")
+             (fun () -> ignore (parse_metaterm "poly ho_decl"))
         );
 
       test_case "Should allow schematic instantiation without prop"
         (fun () ->
-           let saved = !schematic_instantiations in
-           schematic_instantiations := [] ;
-           Fun.protect ~finally:(fun () ->
-             schematic_instantiations := saved) begin fun () ->
-             ignore (parse_metaterm "poly t1") ;
-             Checks.ensure_no_prop_schematic_instantiation () ;
-             Alcotest.check (Alcotest.list (Alcotest.pair
-               Alcotest.string ty_testable))
-               "instantiations should be pruned" []
-               !schematic_instantiations
-           end
+           ignore (parse_metaterm "poly t1")
         );
 
       test_case "Should not compare terms of type prop with equality"
@@ -139,7 +117,7 @@ let tests =
               uapp (ucon "p1") (ucon "X"),
               [uapp (uapp (ucon "pr") (ucon "_")) (ucon "_")])
            in
-             let (_, clause) = type_uclause ~sr:!sr ~sign:!sign uclause in
+             let (_, clause) = Frame.Typing.type_uclause !frames uclause in
              match Metaterm.clausify clause with
                | [_, _, p::_] ->
                    assert_term_pprint_equal "pr X1 X2" p
@@ -160,7 +138,7 @@ let tests =
            let a = tybase (Tygenvar "A") in
            let ty = tyarrow [a; a] propty in
            let scheme =
-             (Itab.find "item3_eq" (snd (add_consts !sign [("item3_eq", ty)]))).pty
+             (Itab.find "item3_eq" (snd (add_consts (sign ()) [("item3_eq", ty)]))).pty
            in
            let define_scheme =
              {vars = List.unique (get_typarams [ty]) ; ty}

@@ -67,7 +67,6 @@ let run_thmod dir name source =
   let path = Filename.concat dir (name ^ ".thmod") in
   write_file path source ;
   State.reload D.initial_snapshot ;
-  Thmod.reset () ;
   State.Undo.set_enabled false ;
   D.Setup.compiling := [] ;
   D.Setup.mode := `batch ;
@@ -93,7 +92,7 @@ let run_thmod dir name source =
     | D.Setup.AbellaExit n -> raise (D.Setup.AbellaExit n)
   in
   try
-    drive D.Process_top ;
+    drive (D.Process_top Frame.initial) ;
     `Ok (read_file Src.thc_path)
   with
   | D.Setup.AbellaExit _ -> `Error (Output.collected_messages ())
@@ -103,7 +102,6 @@ let run_thm dir name source =
   let path = Filename.concat dir (name ^ ".thm") in
   write_file path source ;
   State.reload D.initial_snapshot ;
-  Thmod.reset () ;
   State.Undo.set_enabled false ;
   D.Setup.compiling := [] ;
   D.Setup.mode := `batch ;
@@ -129,7 +127,7 @@ let run_thm dir name source =
     | D.Setup.AbellaExit n -> raise (D.Setup.AbellaExit n)
   in
   try
-    drive D.Process_top ;
+    drive (D.Process_top Frame.initial) ;
     `Ok (Output.collected_messages ())
   with
   | D.Setup.AbellaExit _ -> `Error (Output.collected_messages ())
@@ -173,7 +171,7 @@ let expect_thmod_error dir name source needle =
         ("expected error containing " ^ needle) true found
 
 
-let read_thmod_values bytes =
+let read_thmod_template bytes =
   let buf = Bytes.unsafe_of_string bytes in
   let pos = ref 0 in
   let read () =
@@ -183,15 +181,13 @@ let read_thmod_values bytes =
   in
   ignore (read () : string) ;
   ignore (read () : string) ;
-  let name = (read () : string) in
-  let params = (read () : string list) in
-  ignore (read () : Typing.sign) ;
-  ignore (read () : clause list) ;
-  ignore (read () : string list) ;
-  let content = (read () : compiled list) in
-  let nested = (read () : string list) in
-  let exports = (read () : string list) in
-  (name, params, content, nested, exports)
+  (read () : Frame.template)
+
+let read_thmod_values bytes =
+  let tmpl = read_thmod_template bytes in
+  let content = Frame.reconstruct_decls tmpl in
+  let exports = List.flatten_map Thmod.ids_of_compiled content in
+  (tmpl.name, tmpl.params, content, tmpl.nested, exports)
 
 let test_read_thmod_defaults () =
   with_session begin fun () ->
@@ -425,17 +421,19 @@ Module Keys.
 End Keys.
 |} in
       let (_, _, content, _, _) = read_thmod_values bytes in
+      let classify_decl = function
+        | CKind _ -> Some "kind"
+        | CType (_, _, ty) ->
+            Some (if Thmod.is_predicate_ty ty then "predicate" else "type")
+        | CDefine _ -> Some "define"
+        | CTheorem (_, _, _, Axiomatic) -> Some "axiom"
+        | CTheorem _ -> Some "theorem"
+        | CImport _ | CClose _ | CSuspend _ -> None
+      in
       let check_class label decl expected =
         Alcotest.check (Alcotest.option Alcotest.string) label
           (Some expected)
-          (Option.map (function
-               | Thmod.Item.Kind -> "kind"
-               | Type -> "type"
-               | Predicate -> "predicate"
-               | Define -> "define"
-               | Theorem -> "theorem"
-               | Axiom -> "axiom")
-             (Thmod.sort_of_compiled decl))
+          (classify_decl decl)
       in
       let find pred =
         try List.find pred content
@@ -463,8 +461,11 @@ End Keys.
              | CTheorem ("ax", _, _, Axiomatic) -> true
              | _ -> false)) "axiom" ;
       let keys =
-        Thmod.keys_of_decls content
-        |> List.map (fun it -> it.Thmod.Item.name)
+        List.flatten_map begin function
+          | CType (ids, _, ty) when Thmod.is_predicate_ty ty -> ids
+          | CTheorem (id, _, _, Axiomatic) -> [id]
+          | _ -> []
+        end content
       in
       Alcotest.check (Alcotest.list Alcotest.string)
         "remaining keys" ["p"; "z"; "ax"] keys
@@ -492,7 +493,7 @@ Module Sibling.
     Type d Bar.v.
   End Baz.
 End Sibling.
-|} "Unknown module Bar" ;
+|} "Unknown type constructor: Bar.v" ;
       expect_thmod_error dir "Parent" {|
 Module Parent.
   Kind u type.
@@ -500,7 +501,7 @@ Module Parent.
     Type d Parent.u.
   End Bar.
 End Parent.
-|} "Unknown module Parent" ;
+|} "Unknown type constructor: Parent.u" ;
       expect_thmod_error dir "ParamShadow" {|
 Module ParamShadow[T].
   Module Bar[T].
@@ -510,7 +511,7 @@ End ParamShadow.
 |} "shadows an enclosing parameter" ;
       expect_thmod_error dir "ParamList" {|
 Module ParamList[T].
-  Theorem t [T] : forall (x:prop), x -> x.
+  Theorem t [T] : forall (x:T), x = x.
   intros. search.
 End ParamList.
 |} "may not be listed" ;
@@ -521,7 +522,7 @@ Module DupNested.
   Module Bar.
   End Bar.
 End DupNested.
-|} "already declared in this module" ;
+|} "already declared" ;
       expect_thmod_error dir "BadNestedEnd" {|
 Module BadNestedEnd.
   Module Bar.
@@ -534,12 +535,12 @@ Module ModuleFinal.
   End Bar.
   Type c ModuleFinal.Bar.
 End ModuleFinal.
-|} "Module name Bar is not an item" ;
+|} "Unknown type constructor: ModuleFinal.Bar" ;
       expect_thmod_error dir "ParamFinal" {|
 Module ParamFinal[T].
   Type c ParamFinal.T.
 End ParamFinal.
-|} "Module parameter T is not an item"
+|} "Unknown type constructor: ParamFinal.T"
     end
   end
 
@@ -884,7 +885,7 @@ Module UseNestB.
   Theorem t : B.N.p c -> B.N.p c.
   intros. search.
 End UseNestB.
-|} "Unknown item B.N.p"
+|} "Unknown constant: B.N.p"
     end
   end
 
@@ -990,7 +991,7 @@ Module InstanceBrackets.
   Import Module B = "Box5"[u].
   Import Module C = B[u].
 End InstanceBrackets.
-|} "already instantiated" ;
+|} "Unknown module B" ;
       expect_thmod_error dir "NonKey" {|
 Module NonKey.
   Kind u type.
@@ -1002,7 +1003,7 @@ Module WrongValue.
   Kind u type.
   Import Module B = "Box5"[u] with p := u.
 End WrongValue.
-|} "not a predicate or axiom" ;
+|} "not a declared or defined predicate" ;
       ignore (native_compile_thmod dir "Collision" {|
 Module Collision.
   Kind u type.
@@ -1014,14 +1015,14 @@ Module Collision.
   Import Module I = Inner with q := p.
 End Collision.
 |}) ;
-      ignore (native_compile_thmod dir "Staged" {|
+      expect_thmod_error dir "Staged" {|
 Module Staged.
   Kind u type.
   Type r u -> prop.
   Import Module M1 = "M5"[u] with p := r.
   Import Module M2 = M1 with q := r.
 End Staged.
-|}) ;
+|} "Unknown module M1" ;
       expect_thmod_error dir "Unfinished" {|
 Module Unfinished.
   Kind u type.
@@ -1069,7 +1070,7 @@ Module DuplicateImportMismatch.
   Import Module "Box5"[u].
   Import Module "Box5"[v].
 End DuplicateImportMismatch.
-|} "already exists in this module" ;
+|} "already exists in the current environment" ;
       ignore (native_compile_thmod dir "EarlierInstance" {|
 Module EarlierInstance.
   Kind u type.
@@ -1228,9 +1229,8 @@ Module List[T].
   Axiom head : forall (x:T) (xs:lst), contains x (lcons x xs).
 End List.
 |} in
-      let (name, params, content, _, _) = read_thmod_values bytes in
-      let summary =
-        Thmod.summary_to_string ~name ~params ~prefix:[] content in
+      let tmpl = read_thmod_template bytes in
+      let summary = Thmod.summary_to_string tmpl in
       let expected = String.concat "\n" [
         "Module List[T]." ;
         "  Kind lst type." ;
@@ -1337,17 +1337,15 @@ split.
       | `Error msg -> Alcotest.fail msg
       end ;
       (* Unnamed re-import of an existing named instance *)
-      begin match run_thm dir "ReimportInst" {|
+      (* Instance re-import is no longer supported *)
+      expect_thm_error dir "ReimportInst" {|
 Kind u type.
 Type r u -> prop.
 Import Module K = "KeysU"[u] with p := r.
 Import Module K with q := r.
 Theorem check : forall (x:u), r x -> r x.
 intros. apply pq to H1 H1. search.
-|} with
-      | `Ok _ -> ()
-      | `Error msg -> Alcotest.fail msg
-      end ;
+|} "Unknown module K" ;
       (* Unnamed import of parameterized module with Define using enclosing module param *)
       ignore (native_compile_thmod dir "ParamList" {|
 Module ParamList[El].
@@ -1527,7 +1525,7 @@ Import Module "ColThm".
       | `Ok _ -> Alcotest.fail "expected collision error"
       | `Error _ ->
           Alcotest.check Alcotest.bool "first item not installed" false
-            (Term.Itab.mem "fresh" (fst !Typing.sign))
+            (Frame.get_kind (D.current_frames ()) "fresh" <> None)
       end ;
       (* Theorem/Axiom/Unfinished merge lattice:
          Unfinished < Finished, Axiomatic < Finished, Unfinished || Axiomatic *)
@@ -1609,8 +1607,36 @@ End ShadowEnclosing.
     end
   end
 
+let test_inline_no_shadowing () =
+  with_session begin fun () ->
+    with_temp_dir begin fun dir ->
+      expect_thm_error dir "InlineShadowKind" {|
+Kind u type.
+Module M.
+  Kind u type.
+End M.
+|} "shadows a declaration in an enclosing module" ;
+      expect_thm_error dir "InlineShadowType" {|
+Kind u type.
+Type c u.
+Module M.
+  Type c u.
+End M.
+|} "shadows a declaration in an enclosing module" ;
+      expect_thm_error dir "InlineShadowThm" {|
+Theorem t : true.
+search.
+Module M.
+  Theorem t : true.
+  search.
+End M.
+|} "shadows a declaration in an enclosing module"
+    end
+  end
+
 let tests =
   suite "thmod" [
+      test_case "inline no shadowing" test_inline_no_shadowing ;
       test_case "read_thmod defaults" test_read_thmod_defaults ;
       test_case "artifact layout" test_thmod_artifact_layout ;
       test_case "parameters are recorded" test_thmod_parameters_are_recorded ;

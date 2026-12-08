@@ -97,7 +97,7 @@ let meta_or a b = Or(a, b)
 let meta_and a b = And(a, b)
 let pred p = Pred(p, Irrelevant)
 
-let member_const = Term.const "member" (tyarrow [oty; olistty] propty)
+let member_const = Term.const Reserved.member (tyarrow [oty; olistty] propty)
 
 let member e ctx =
   pred (app member_const [e; ctx])
@@ -415,7 +415,7 @@ let iter_preds ?(parity=EVEN) ?(posity=POS) f term =
   aux parity posity term
 
 let is_member = function
-  | Pred (t,_) -> is_head_name "member" t
+  | Pred (t,_) -> is_head_name Reserved.member t
   | _ -> false
 
 let extract_member = function

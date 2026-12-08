@@ -37,8 +37,7 @@ let is_uninstantiated (x, vtm) =
 let inst_clause_types typarams clause =
   if typarams = [] then clause
   else
-    let sub = List.map (fun id -> (id, Term.fresh_tyvar ())) typarams in
-    Term.mark_schematic_tysub sub ;
+    let sub = List.map (fun id -> (id, Term.fresh_first_tyvar ~source:id ())) typarams in
     term_map_on_tys (apply_sub_ty sub) clause
 
 let freshen_clause ~used ~sr ?(support=[]) clause =
@@ -808,7 +807,7 @@ let exclaim msg vars head body =
       (List.map term_to_string body |> String.concat ", ")
   end
 
-let unfold ~sr ~mdefs ~used clause_sel sol_sel goal0 =
+let unfold ?(get_clause = fun _ -> None) ~sr ~mdefs ~used clause_sel sol_sel goal0 =
   match goal0 with
   | Pred(_, Smaller _) | Pred(_, Equal _) ->
       failwith "Cannot unfold inductively restricted predicate"
@@ -836,7 +835,7 @@ let unfold ~sr ~mdefs ~used clause_sel sol_sel goal0 =
   | Obj ({mode = Async ; _} as goal, sz) -> begin
       match clause_sel with
       | Types.Select_named nm -> begin
-          match Typing.lookup_clause nm with
+          match get_clause nm with
           | Some (tyvars,cl) ->
               normalize_obj ~parity:true ~bindstack:[] goal |>
               List.map begin fun goal ->

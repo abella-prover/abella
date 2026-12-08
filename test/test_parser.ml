@@ -582,7 +582,7 @@ let tests =
       test_case "Invalid subgoal naming hints rejected"
         (fun () ->
            assert_command_rejected "[ H1 | H2 ] =>" ;
-           assert_command_rejected "=>" ;
+           assert_command_rejected Reserved.imp ;
            assert_command_rejected "try (H => search)." ;
            let lb = Lexing.from_string "H => ; search." in
            ignore (Parser.command_start Lexer.token lb) ;

@@ -65,16 +65,16 @@ let context_to_string ctx =
   in
     aux ctx
 
-let cons = const "::" (tyarrow [oty; olistty] olistty)
-let nil = const "nil" olistty
-let imp = const "=>" (tyarrow [oty; oty] oty)
-let amp = const "&" (tyarrow [oty; oty] oty)
+let cons = const Reserved.cons (tyarrow [oty; olistty] olistty)
+let nil = const Reserved.nil olistty
+let imp = const Reserved.imp (tyarrow [oty; oty] oty)
+let amp = const Reserved.amp (tyarrow [oty; oty] oty)
 
 let is_nil t =
-  Term.is_head_name "nil" t
+  Term.is_head_name Reserved.nil t
 
 let is_cons t =
-  Term.is_head_name "::" t
+  Term.is_head_name Reserved.cons t
 
 let extract_cons t =
   match observe (hnorm t) with

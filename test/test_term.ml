@@ -106,12 +106,12 @@ let pprint_tests = [
         (fun () ->
            let a = uconst "A" in
            let b = uconst "B" in
-           let t = app (uconst "=>") [a; b] in
+           let t = app (uconst Reserved.imp) [a; b] in
              assert_term_pprint_equal "A => B" t) ;
 
       test_case "pi x\\eq x x"
         (fun () ->
-           let t = app (uconst "pi") [1 /// (app (uconst "eq") [db 1; db 1])] in
+           let t = app (uconst Reserved.pi) [1 /// (app (uconst "eq") [db 1; db 1])] in
              assert_term_pprint_equal "pi x1\\eq x1 x1" t) ;
 
       test_case "pi x\\typeof x U => typeof (R x) T"
@@ -119,14 +119,14 @@ let pprint_tests = [
            let typeofxU = app (uconst "typeof") [db 1; uconst "U"] in
            let rx = app (uconst "R") [db 1] in
            let typeofRxT = app (uconst "typeof") [rx; uconst "T"] in
-           let t = app (uconst "pi")
-             [1 /// (app (uconst "=>") [typeofxU; typeofRxT])] in
+           let t = app (uconst Reserved.pi)
+             [1 /// (app (uconst Reserved.imp) [typeofxU; typeofRxT])] in
              assert_term_pprint_equal
                "pi x1\\typeof x1 U => typeof (R x1) T" t) ;
 
       test_case "pi (A B)"
         (fun () ->
-           let t = app (uconst "pi") [app (uconst "A") [uconst "B"]] in
+           let t = app (uconst Reserved.pi) [app (uconst "A") [uconst "B"]] in
              assert_term_pprint_equal "pi (A B)" t) ;
 
       test_case "((pi x\\p x) => qx) != (pi x\\(p x => q x))"
@@ -134,9 +134,9 @@ let pprint_tests = [
           let p = const "p" (tyarrow [tybase (atybase "x")] oty) in
           let q = const "q" (tyarrow [tybase (atybase "x")] oty) in
           let mkpi x ty f =
-            app (const "pi" (tyarrow [tyarrow [ty] oty] oty)) [lambda [x, ty] f] in
+            app (const Reserved.pi (tyarrow [tyarrow [ty] oty] oty)) [lambda [x, ty] f] in
           let mkimp f g =
-            app (const "=>" (tyarrow [oty ; oty] oty)) [f ; g] in
+            app (const Reserved.imp (tyarrow [oty ; oty] oty)) [f ; g] in
           let ity = tybase (atybase "i") in
           let t1 =
             mkpi "x" ity (mkimp (app p [db 1]) (app q [db 1])) |> term_to_string in
@@ -179,7 +179,7 @@ let binding_tests = [
 
 let substitution_tests =
   let gen name = tybase (Tygenvar name) in
-  let tv name = tybase (Typtr (ref (TV name))) in
+  let tv name = tybase (Typtr (ref (TV (name, Any, None)))) in
   let list ty = tybase (Tycons ("list", [ty])) in
   [
       test_case "Gentvar substitution is simultaneous"

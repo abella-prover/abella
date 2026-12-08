@@ -5,8 +5,8 @@
  * See LICENSE for licensing details.
  *)
 
-(* .thm-specific state: specifications, the .thc artifact, and ordinary
-   source imports. *)
+(* .thm-specific operations: specifications, the .thc artifact, and
+   ordinary source imports over immutable [Frame.stack]. *)
 
 open Term
 open Metaterm
@@ -22,12 +22,10 @@ let read source =
 
 (* Specifications *)
 
-let can_read_specification = State.rref true
-
 let teyjus_only_keywords =
   ["closed"; "exportdef"; "import"; "infix"; "infixl"; "infixr"; "local";
    "localkind"; "postfix"; "posfixl"; "prefix"; "prefixr"; "typeabbrev";
-   "use_sig"; "useonly"; "sigma"]
+   "use_sig"; "useonly"; Reserved.sigma]
 
 let warn_on_teyjus_only_keywords (ktable, ctable) =
   let tokens =
@@ -42,37 +40,35 @@ let warn_on_teyjus_only_keywords (ktable, ctable) =
       (String.concat ", " used_keywords)
 
 let update_subordination_sign sr sign =
-  List.fold_left Subordination.update sr (sign_to_tys sign)
+  List.fold_left Subordination.update sr (Frame.sign_to_tys sign)
 
-let read_specification name =
+let read_specification stack name =
+  let spec = match Frame.get_spec stack with
+    | Some sp -> sp
+    | None -> failwith "Specification can only be read at top level"
+  in
+  if not spec.can_read || Frame.in_module stack then
+    failwith "Specification can only be read at the begining of a development." ;
   clear_specification_cache () ;
   if !Setup.mode = `interactive then
     Output.msg_printf "Reading specification %S." name ;
   let read_sign = get_sign name in
   let () = warn_on_teyjus_only_keywords read_sign in
-  let sign' = merge_signs [!sign; read_sign] in
-  let sr' = update_subordination_sign !sr read_sign in
-  let clauses' = get_clauses ~sr:sr' name in
-  (* Any exceptions must have been thrown by now - do actual assignments *)
-  sr := sr' ;
-  sign := sign' ;
-  Prover.add_clauses clauses'
+  let cur_sign = Frame.sign_of_stack stack in
+  let sign' = merge_signs [cur_sign; read_sign] in
+  let sr' = update_subordination_sign (Frame.get_sr stack) read_sign in
+  let (clauses', clause_map) = get_clauses_with_map ~sr:sr' name in
+  let sp = Frame.{
+    can_read = false ;
+    spec_sign = sign' ;
+    spec_clauses = clauses' ;
+    clauses = clauses' ;
+    clause_map ;
+    imported = spec.imported ;
+  } in
+  Frame.set_spec stack sr' sp
 
-let ensure_finalized_specification () =
-  if !can_read_specification then begin
-    can_read_specification := false ;
-    Setup.spec_sign := !sign ;
-    Setup.spec_clauses := !Prover.clauses
-  end
-
-(* Compiled content for a .thc artifact *)
-
-let comp_content : compiled list ref = State.rref []
-
-let add_compiled citem =
-  comp_content := citem :: !comp_content
-
-let compiled_content () = List.rev !comp_content
+(* Replacement for ordinary .thm Import ... with *)
 
 module Replacement = struct
   type target = {
@@ -86,14 +82,14 @@ module Replacement = struct
     range : Iset.t ;
   }
 
-  let make withs =
+  let make stack withs =
     let map = ref Itab.empty in
     let range = ref Iset.empty in
     List.iter begin fun (decl, defn) ->
       if Itab.mem decl !map then
         failwithf "Duplicate replacement for %s in \"with\"" decl ;
       let pred = UCon (ghost_pos, defn, None) in
-      let pred = type_uterm ~sr:!sr ~sign:!sign ~ctx:[] pred in
+      let pred = Frame.Typing.type_uterm stack ~ctx:[] pred in
       map := Itab.add decl { name = defn ; term = pred ; ty = tc [] pred } !map ;
       range := Iset.add defn !range
     end withs ;
@@ -101,12 +97,6 @@ module Replacement = struct
 
   let find repl decl = Itab.find decl repl.map
   let mem repl decl = Itab.mem decl repl.map
-
-  let term (repl : t) body =
-    let (abs, args) = Itab.fold begin fun decl defn (abs, args) ->
-        (Term.abstract decl defn.ty abs, defn.term :: args)
-      end repl.map (body, []) in
-    Term.app abs args
 
   let metaterm repl body =
     let alist =
@@ -116,9 +106,8 @@ module Replacement = struct
     replace_metaterm_vars alist body
 
   let clause repl cl =
-    let head = metaterm repl cl.head in
-    let body = metaterm repl cl.body in
-    { head ; body }
+    { head = metaterm repl cl.head ;
+      body = metaterm repl cl.body }
 
   open struct
     let rec check_no_existing ~what ~mem ids =
@@ -167,6 +156,20 @@ type artifact = {
   content : compiled list ;
 }
 
+let extract_artifact stack =
+  let root = Frame.root_frame stack in
+  let sp =
+    match root.Frame.spec with
+    | Some sp -> sp
+    | None -> [%bug] "Thm.extract_artifact: missing specification state"
+  in
+  {
+    spec_sign = sp.spec_sign ;
+    spec_clauses = sp.spec_clauses ;
+    predicates = Artifact.predicates (Frame.sign_of_stack stack) ;
+    content = Frame.reconstruct_frame_decls root ;
+  }
+
 module Spec : Artifact.SPEC with type t = artifact = struct
   type t = artifact
 
@@ -174,13 +177,6 @@ module Spec : Artifact.SPEC with type t = artifact = struct
   let suffix = ".thm"
   let compiled_suffix = ".thc"
   let compiling_key ~modname = modname
-
-  let extract () = {
-    spec_sign = !Setup.spec_sign ;
-    spec_clauses = !Setup.spec_clauses ;
-    predicates = Artifact.predicates !sign ;
-    content = compiled_content () ;
-  }
 
   let encode art = [
     Obj.repr art.spec_sign ;
@@ -199,14 +195,14 @@ end
 
 module Codec = Artifact.Make (Spec)
 
-let write_compilation () =
+let write_compilation stack =
   match !Setup.compiled with
   | None -> ()
-  | Some compiled -> Codec.write_compiled compiled
+  | Some compiled -> Codec.write_compiled compiled (extract_artifact stack)
 
 (* Importing .thm files *)
 
-let clause_eq (_,c1) (_,c2) = eq c1 c2
+let clause_eq (_, c1) (_, c2) = eq c1 c2
 
 let clauses_to_predicates clauses =
   let clauses = List.map snd clauses in
@@ -216,8 +212,9 @@ let clauses_to_predicates clauses =
   List.map (fun (_, h, _) -> term_head_name h) |>
   List.unique
 
-let ensure_valid_import imp_spec_sign imp_spec_clauses imp_predicates =
-  let (ktable, ctable) = !sign in
+let ensure_valid_import stack imp_spec_sign imp_spec_clauses imp_predicates =
+  let (ktable, ctable) = Frame.sign_of_stack stack in
+  let cur_clauses = Frame.get_clauses stack in
   let (imp_ktable, imp_ctable) = imp_spec_sign in
   let imp_ctable = Itab.filter begin fun _id centry ->
       match centry.pty.ty with
@@ -225,7 +222,6 @@ let ensure_valid_import imp_spec_sign imp_spec_clauses imp_predicates =
       | _ -> true
     end imp_ctable in
 
-  (* 1. Imported ktable must be a subset of ktable *)
   let missing_types =
     Itab.fold begin fun id knd acc ->
       match Itab.find_opt id ktable with
@@ -233,12 +229,10 @@ let ensure_valid_import imp_spec_sign imp_spec_clauses imp_predicates =
       | _ -> (id, knd) :: acc
     end imp_ktable []
   in
-  let () = if missing_types <> [] then
-      failwithf "Imported file makes reference to unknown types: %s"
-        (String.concat ", " (List.map fst missing_types))
-  in
+  if missing_types <> [] then
+    failwithf "Imported file makes reference to unknown types: %s"
+      (String.concat ", " (List.map fst missing_types)) ;
 
-  (* 2. Imported ctable must be a subset of ctable *)
   let missing_consts =
     Itab.fold begin fun id imp_centry acc ->
       match Itab.find_opt id ctable with
@@ -246,59 +240,69 @@ let ensure_valid_import imp_spec_sign imp_spec_clauses imp_predicates =
       | _ -> (id, imp_centry.pty) :: acc
     end imp_ctable []
   in
-  let () = if missing_consts <> [] then
-      failwithf "Imported file makes reference to unknown constants: %s"
-        (String.concat ", " (List.map fst missing_consts))
-  in
+  if missing_consts <> [] then
+    failwithf "Imported file makes reference to unknown constants: %s"
+      (String.concat ", " (List.map fst missing_consts)) ;
 
-  (* 3. Imported clauses must be a subset of clauses *)
   let missing_clauses =
-    List.minus ~cmp:clause_eq imp_spec_clauses !Prover.clauses
+    List.minus ~cmp:clause_eq imp_spec_clauses cur_clauses
   in
-  let () = if missing_clauses <> [] then
-      failwithf "Imported file makes reference to unknown clauses for: %s"
-        (String.concat ", " (clauses_to_predicates missing_clauses))
-  in
+  if missing_clauses <> [] then
+    failwithf "Imported file makes reference to unknown clauses for: %s"
+      (String.concat ", " (clauses_to_predicates missing_clauses)) ;
 
-  (* 4. Clauses for imported predicates must be subset of imported clauses *)
   let extended_clauses =
     List.minus ~cmp:clause_eq
       (List.find_all
-         (fun (_,clause) ->
+         (fun (_, clause) ->
             clausify clause |>
             List.map (fun (_, h, _) -> term_head_name h) |>
             List.exists (fun h -> List.mem h imp_predicates))
-         !Prover.clauses)
+         cur_clauses)
       imp_spec_clauses
   in
-  let () = if extended_clauses <> [] then
-      failwithf "Cannot import file since clauses have been extended for: %s"
-        (String.concat ", " (clauses_to_predicates extended_clauses))
-  in
-  ()
+  if extended_clauses <> [] then
+    failwithf "Cannot import file since clauses have been extended for: %s"
+      (String.concat ", " (clauses_to_predicates extended_clauses))
 
-let imported = State.rref []
+let install_decl stack decl =
+  match decl with
+  | CTheorem (name, tys, stmt, fin) ->
+      if fin = Axiomatic then Setup.axioms := name :: !Setup.axioms ;
+      if Frame.get_lemma stack name <> None then
+        Output.msg_printf "Warning: overriding existing lemma named %S." name ;
+      Frame.add_lemma ~log:false ~override:true stack name tys stmt fin
+  | CDefine (flavor, typarams, idtys, clauses) ->
+      Frame.Checks.check_noredef stack (List.map fst idtys) ;
+      Checks.ensure_no_schm_clauses typarams clauses ;
+      let mutual =
+        List.fold_left (fun m (id, ty) -> Itab.add id ty m)
+          Itab.empty idtys
+      in
+      let def = { flavor ; typarams ; mutual ; clauses } in
+      Frame.Checks.check_def stack ~def () ;
+      Frame.add_define ~log:false stack def
+  | CKind (ids, knd) ->
+      Frame.add_kind ~log:false stack ids knd
+  | CType (ids, typarams, ty) ->
+      Frame.add_type ~log:false stack ids typarams ty
+  | CImport _ | CClose _ | CSuspend _ ->
+      failwith "Unexpected declaration in compiled content"
 
-let rec process_decls
-    ?(import : (string -> (id * id) list -> unit) option)
-    ~repl ~modname decls =
+let rec process_decls ~import ~repl ~modname stack decls =
   match decls with
-  | [] -> ()
+  | [] -> stack
   | decl :: decls -> begin
       match decl with
-      | CImport(impname, withs) ->
-          begin match import with
-          | Some import ->
-              import (Filepath.normalize ~wrt:modname impname) withs
-          | None ->
-              failwith "Unexpected import in compiled content"
-          end ;
-          process_decls ?import ~repl ~modname decls
-      | CType(ids, typarams, (Ty(_, aty) as ty)) when aty = propaty -> begin
+      | CImport (impname, withs) ->
+          let stack =
+            import stack (Filepath.normalize ~wrt:modname impname) withs
+          in
+          process_decls ~import ~repl ~modname stack decls
+      | CType (ids, typarams, (Ty (_, aty) as ty)) when aty = propaty -> begin
           let check_types id =
-            let open Typing in
             let pred = Replacement.find repl id in
-            tid_ensure_fully_inferred ~sign:!sign (pred.name, pred.ty) ;
+            Frame.Typing.tid_ensure_fully_inferred stack (pred.name, pred.ty) ;
             if not (eq_ty ty pred.ty) then
               failwithf "Expected type %s:%s, got %s:%s"
                 id (ty_to_string ty)
@@ -308,20 +312,22 @@ let rec process_decls
             List.partition (Replacement.mem repl) ids
           in
           List.iter check_types replaced ;
-          begin match unreplaced with
-          | [] -> ()
-          | _ ->
-              CType (unreplaced, typarams, ty)
-              |> Replacement.compiled repl
-              |> Artifact.install_compiled_decl
-          end ;
-          List.map (Replacement.compiled repl) decls |>
-          process_decls ?import ~repl ~modname
+          let stack =
+            match unreplaced with
+            | [] -> stack
+            | _ ->
+                CType (unreplaced, typarams, ty)
+                |> Replacement.compiled repl
+                |> install_decl stack
+          in
+          let decls = List.map (Replacement.compiled repl) decls in
+          process_decls ~import ~repl ~modname stack decls
         end
-      | CClose(ty_subords) ->
+      | CClose ty_subords ->
+          let sr = Frame.get_sr stack in
           List.iter
             (fun (ty, prev) ->
-               let curr = Subordination.subordinates !sr ty in
+               let curr = Subordination.subordinates sr ty in
                match List.minus ~cmp:eq_aty curr prev with
                | [] -> ()
                | xs ->
@@ -330,33 +336,36 @@ let rec process_decls
                      (aty_to_string ty)
                      (String.concat ", " (List.map aty_to_string xs)))
             ty_subords ;
-          Prover.close_types !sign !Prover.clauses (List.map fst ty_subords) ;
-          process_decls ?import ~repl ~modname decls
+          let sr' = Prover.close_types stack (List.map fst ty_subords) in
+          let stack = Frame.add_close ~log:false stack ty_subords sr' in
+          process_decls ~import ~repl ~modname stack decls
       | CSuspend g ->
-          Compute.add_guard g ;
-          process_decls ?import ~repl ~modname decls
+          let stack = Frame.add_guard ~log:false stack g in
+          process_decls ~import ~repl ~modname stack decls
       | decl ->
-          Artifact.install_compiled_decl decl ;
-          process_decls ?import ~repl ~modname decls
+          let stack = install_decl stack decl in
+          process_decls ~import ~repl ~modname stack decls
     end
 
-let rec import ~load ~wrt pos impfile withs =
+let rec import ~load ~wrt pos impfile withs stack =
   let filename = Filepath.normalize ~wrt impfile in
-  if List.mem filename !imported then
-    Output.msg_printf "Ignoring repeated import: %S." filename
-  else begin
+  if Frame.is_imported stack filename then begin
+    Output.msg_printf "Ignoring repeated import: %S." filename ;
+    stack
+  end else begin
     Output.msg_printf "Importing: %S." filename ;
     Output.link_message ~pos ~url:(filename ^ ".html") ;
-    import_load ~load filename withs
+    import_load ~load stack filename withs
   end
 
-and import_load ~load modname withs =
-  let repl = Replacement.make withs in
-  if List.mem modname !imported then () else begin
-    imported := modname :: !imported ;
+and import_load ~load stack modname withs =
+  let repl = Replacement.make stack withs in
+  if Frame.is_imported stack modname then stack
+  else begin
+    let stack = Frame.mark_imported stack modname in
     let art = load ~modname in
-    ensure_valid_import
+    ensure_valid_import stack
       art.spec_sign art.spec_clauses art.predicates ;
     process_decls ~import:(import_load ~load)
-      ~repl ~modname art.content
+      ~repl ~modname stack art.content
   end

@@ -61,152 +61,8 @@ let var_hint_at hints i =
   | Some (Hint.Repeat base) -> Some base
   | Some System | None -> None
 
-let lemmas : (string, string list * metaterm) H.t = State.table ()
-let lemma_tags : (string, fin) H.t = State.table ()
-
 let show_instantiations = State.rref false
 let search_depth = State.rref 5
-
-(* Global signature and specification clauses *)
-
-let add_global_types tys knd =
-  sign := add_types !sign tys knd
-let add_global_consts ?typarams cs =
-  sr := List.fold_left Subordination.update !sr (List.map snd cs) ;
-  sign := add_consts ?typarams !sign cs
-
-let close_types sign clauses atys =
-  List.iter (kind_check sign) (List.map tybase atys);
-  let tys = List.map tybase atys in
-  begin match List.intersect ~cmp:eq_ty [oty; olistty; propty] tys with
-  | [] -> ()
-  | xs -> failwithf "Cannot close %s"
-            (String.concat ", " (List.map ty_to_string xs))
-  end ;
-  sr := Subordination.close !sr atys;
-  List.iter (Typing.term_ensure_subordination !sr) (List.map snd clauses)
-
-(* Clauses and definitions *)
-
-let clauses : clause list ref = State.rref []
-
-let add_clauses new_clauses =
-  clauses := !clauses @ new_clauses
-
-let defs_table : defs_table = State.table ()
-let find_def_opt name = H.find_opt defs_table name
-
-let add_defs
-    ?(strat_errors = !stratification_warnings_are_errors)
-    typarams preds flavor clauses =
-  List.iter begin fun (id, _) ->
-    if H.mem defs_table id then
-      failwithf "Predicate %s has already been defined" id ;
-  end preds ;
-  let mutual = List.fold_left begin fun mutual (id, ty) ->
-      Itab.add id ty mutual
-    end Itab.empty preds in
-  let def = {flavor ; typarams ; mutual ; clauses} in
-  let is_defined id = Itab.mem id mutual || H.mem defs_table id in
-  Checks.check_def ~errors:strat_errors ~def ~is_defined () ;
-  List.iter (fun (id, _) -> H.add defs_table id def) preds
-
-let register_definition
-    ?(strat_errors = !stratification_warnings_are_errors)
-    ?(bound_tyvars=[]) = function
-  | Define (flav, idtys, udefs) ->
-      let local_typarams ty =
-        List.minus (get_typaram ty) bound_tyvars
-      in
-      let typarams =
-        List.unique
-          (List.flatten_map (fun (_, ty) -> local_typarams ty) idtys)
-      in
-      check_typarams ~bound:bound_tyvars typarams (List.map snd idtys);
-      let ids = List.map fst idtys in
-      check_noredef ids;
-      let (basics, consts) = !sign in
-      (* Note that in order to type check the definitions, the types
-         of predicates being defined are fixed to their most generic
-         form by fixing the type variables in them to generic ones *)
-      let idptys = List.map (fun (id, ty) -> (id, {vars = [] ; ty})) idtys in
-      let consts_sign = add_poly_consts ~how:`defined (basics, consts) idptys in
-      let clauses = type_udefs ~sr:!sr ~sign:consts_sign udefs |>
-                    List.map (fun (head, body) -> {head ; body}) in
-      ensure_no_schm_clauses (typarams @ bound_tyvars) clauses;
-      let idptys = List.map (fun (id, ty) -> (id, {vars = typarams ; ty})) idtys in
-      sign := add_poly_consts ~how:`defined !sign idptys ;
-      add_defs ~strat_errors typarams idtys flav clauses ;
-      CDefine (flav, typarams, idtys, clauses)
-  | _ -> [%bug] "Not a definition!"
-
-let member_def =
-  let ty_a = tybase @@ Tygenvar "A" in
-  let ty_list_a = tybase @@ Tycons ("list", [ty_a]) in
-  let ty_member = tyarrow [ty_a ; ty_list_a] propty in
-  let const k = UCon (ghost_pos, k, None) in
-  let rec app f ts =
-    match ts with
-    | [] -> f
-    | t :: ts -> app (UApp (ghost_pos, f, t)) ts
-  in
-  let clause_nil : udef_clause =
-    let head = app (const k_member) [const "A" ;
-                                     app (const k_cons) [const "A" ;
-                                                         const "L"]] in
-    (UPred (head, Irrelevant), UTrue) in
-  let clause_cons : udef_clause =
-    let head = app (const k_member) [const "A" ;
-                                     app (const k_cons) [const "B" ;
-                                                         const "L"]] in
-    let body = app (const k_member) [const "A" ; const "L"] in
-    (UPred (head, Irrelevant), UPred (body, Irrelevant)) in
-  Define (Inductive, [(k_member, ty_member)], [clause_nil ; clause_cons])
-  |> register_definition
-
-(* Definition unfolding *)
-
-let instantiate_pred_types tysub (tbl: ty Itab.t) : ty Itab.t =
-  let res = ref Itab.empty in
-  Itab.iter begin fun id ty ->
-    let ty' = apply_sub_ty tysub ty in
-    res := Itab.add id ty' !res
-  end tbl;
-  !res
-
-let instantiate_clause tysub cl =
-  let head = map_on_tys (apply_sub_ty tysub) cl.head in
-  let body = map_on_tys (apply_sub_ty tysub) cl.body in
-  {head = head; body = body}
-
-let instantiate_clauses p def =
-  let pn = term_head_name p in
-  let pty = term_head_ty p in
-  let clauses = def.clauses in
-  let tysub = List.map (fun id -> (id, Term.fresh_tyvar ())) def.typarams in
-  mark_schematic_tysub tysub ;
-  let mutual = instantiate_pred_types tysub def.mutual in
-  let dpty = Itab.find pn mutual in
-  unify_constraints [(pty, dpty, def_cinfo)];
-  assert (ty_tyvars dpty = []);
-  let clauses = List.map (instantiate_clause tysub) clauses in
-  (mutual, clauses)
-
-let def_unfold term =
-  match term with
-  | Pred(p, _) ->
-      let pn = term_head_name p in
-      if H.mem defs_table pn then begin
-        let def = H.find defs_table pn in
-        let (mutual, clauses) = instantiate_clauses p def in
-        List.iter begin fun cl ->
-          metaterm_ensure_subordination !sr cl.head ;
-          metaterm_ensure_subordination !sr cl.body
-        end clauses;
-        (mutual,clauses)
-      end else
-        failwith "Cannot perform case-analysis on undefined atom"
-  | _ -> (Itab.empty, [])
 
 (* Subgoal display budgets *)
 
@@ -239,32 +95,8 @@ let subgoal_max_at dp =
   try Some (IntMap.find dp !subgoal_max.map)
   with Not_found -> None
 
-(* Lemmas *)
-
-let has_lemma name = H.mem lemmas name
-let add_lemma ?(fin=Finished) name tys lemma =
-  let ovr = if H.mem lemmas name then `replace else `append in
-  H.replace lemmas name (tys, lemma) ;
-  H.replace lemma_tags name fin ;
-  ovr
-let get_lemma_tag name =
-  try H.find lemma_tags name with
-  | Not_found ->
-      failwithf "Could not find theorem named %S" name
-let remove_globals names =
-  List.iter begin fun name ->
-    H.remove lemmas name ;
-    H.remove lemma_tags name ;
-    H.remove defs_table name
-  end names ;
-  clauses := List.filter (fun (_, clause) ->
-      not (List.mem (term_head_name clause) names)) !clauses
 let user_name_message kind name =
   Printf.sprintf "%s name %s is system-generated" kind name
-let get_generic_lemma name =
-  try H.find lemmas name with
-  | Not_found ->
-      failwithf "Could not find theorem named %S" name
 let stmt_name = function
   | Keep (h, _) | Remove (h, _) -> h
 exception End_proof of [`completed of fin | `aborted]
@@ -273,10 +105,7 @@ exception End_proof of [`completed of fin | `aborted]
 
 let print_theorem name (tys, thm) fmt =
   Format.fprintf fmt "@[<hv2>Theorem %s%s :@ %a@].@."
-    (!display_name name) (gen_to_string tys) format_metaterm thm
-
-let show name fmt =
-  print_theorem name (get_generic_lemma name) fmt
+    name (gen_to_string tys) format_metaterm thm
 
 (* Splitting theorems *)
 
@@ -297,7 +126,7 @@ let multiarrow arrows body =
     | [] -> body
   in
   aux arrows
-let split_theorem (tys, thm) =
+let split_theorem ?(sr=Subordination.empty) (tys, thm) =
   let foralls, nablas, body = decompose_forall_nabla thm in
   let arrows, conj = decompose_arrow body in
   let nabla_consts = List.map (fun (x, ty) -> const x ty) nablas in
@@ -305,7 +134,7 @@ let split_theorem (tys, thm) =
     let iforalls, inablas, ibody = decompose_forall_nabla t in
     (* Raise iforalls over nablas *)
     let alist, iforall_vars =
-      fresh_raised_alist ~used:[] ~sr:!sr ~tag:Constant
+      fresh_raised_alist ~used:[] ~sr ~tag:Constant
         ~support:nabla_consts iforalls
     in
     let iforalls = List.map (fun x -> (term_to_name x, tc [] x)) iforall_vars in
@@ -316,25 +145,6 @@ let split_theorem (tys, thm) =
     (tys, thm)
   in
   List.map lift (and_to_list conj)
-
-let create_split_theorems name names =
-  let thms = split_theorem (get_generic_lemma name) in
-  let local_stem =
-    match List.rev (String.split_on_char '.' name) with
-    | stem :: _ -> stem
-    | [] -> name
-  in
-  let rec loop = function
-    | n::ns, t::ts, count ->
-        (n, t) :: (loop (ns, ts, count+1))
-    | [], t::ts, count ->
-        (local_stem ^ (string_of_int count), t) ::
-        (loop ([], ts, count+1))
-    | _ -> []
-  in
-  if List.length thms = 1 then
-    failwith "Cannot split this type of theorem" ;
-  loop (names, thms, 1)
 
 (* Immutable sequents and tactics *)
 
@@ -360,10 +170,9 @@ type subgoal_origin = {
   spec_applied : bool ;
 }
 
-(* [activate] restores the global [Term] bind state (plus the
-   schematic instantiations) captured for this subgoal. The
-   input to every tactic is assumed activated; of the
-   returned subgoals the first is active ([activate] is a
+(* [activate] restores the global [Term] bind state captured for
+   this subgoal. The input to every tactic is assumed activated; of
+   the returned subgoals the first is active ([activate] is a
    no-op) and the rest are inactive. The scheduler calls
    [activate_sequent] before focusing an inactive subgoal. *)
 type sequent = {
@@ -420,13 +229,11 @@ let deactivate_sequent sq =
   if not sq.active then sq
   else
     let bs = Term.get_bind_state () in
-    let schem = !Term.schematic_instantiations in
     { sq with
       active = false ;
       activate =
         (fun () ->
-          Term.set_bind_state bs ;
-          Term.schematic_instantiations := schem) }
+          Term.set_bind_state bs) }
 
 (* Several subgoals are numbered from [next_subgoal_id];
    a single subgoal keeps its name. *)
@@ -541,84 +348,16 @@ let update_self_bound_vars sq =
 
 (* Statement resolution (pure variant of [get_stmt_clearly]) *)
 
-type stmt_error =
-  | Unknown_stmt of string
-  | Extrude_unknown of id
-  | Lemma_arity of { name : string ; expected : int ; got : int }
-  | Lemma_prop_arg of string
-
 let get_hyp sq name =
   List.find_opt (fun h -> h.id = name) sq.hyps
   |> Option.map (fun h -> h.term)
 
 let is_hyp sq name = Option.is_some (get_hyp sq name)
 
-let get_lemma ?(tys : ty option list = []) name
-    : (metaterm, stmt_error) result =
-  match Hashtbl.find_opt lemmas name with
-  | None -> Result.error (Unknown_stmt name)
-  | Some (argtys, bod) ->
-      let tys =
-        if List.length argtys > 0 && List.length tys = 0 then
-          List.map (fun _ -> fresh_tyvar ()) argtys
-        else
-          List.map
-            (function
-              | Some ty -> ty
-              | None -> fresh_tyvar ())
-            tys
-      in
-      if List.length tys <> List.length argtys then
-        Result.error
-          (Lemma_arity
-             { name ; expected = List.length argtys ;
-               got = List.length tys })
-      else if List.exists contains_prop tys then
-        Result.error (Lemma_prop_arg name)
-      else
-        let tysub = List.map2 (fun id ty -> (id, ty)) argtys tys in
-        mark_schematic_tysub tysub ;
-        Result.ok (map_on_tys (apply_sub_ty tysub) bod)
-
-let get_hyp_or_lemma sq ?(tys : ty option list = []) name =
-  match get_hyp sq name with
-  | Some t -> Result.ok t
-  | None -> get_lemma ~tys name
-
-(* [Remove (h, [])] on a hypothesis deletes it and returns
-   the updated sequent alongside the statement. *)
-let get_stmt_clearly sq h
-    : ((sequent * metaterm), stmt_error) result =
-  match h with
-  | Keep (h, tys) ->
-      let+ t = get_hyp_or_lemma sq ~tys h in
-      (sq, t)
-  | Remove (h, []) when is_hyp sq h ->
-      let stmt = Option.get (get_hyp sq h) in
-      let sq =
-        { sq with hyps = List.filter (fun hh -> hh.id <> h) sq.hyps }
-      in
-      Result.ok (sq, stmt)
-  | Remove (h, tys) ->
-      let+ t = get_lemma ~tys h in
-      (sq, t)
-
-let get_arg_clearly sq = function
-  | Keep ("_", _) -> Result.ok (sq, None)
-  | arg ->
-      let+ sq, t = get_stmt_clearly sq arg in
-      (sq, Some t)
-
 (* Renaming (pure) *)
 
-type rename_hint_error =
-  | Bad_nominal_hint of string
-  | Nominal_in_use of string
-  | Reserved_nominal_hint of string
-
 let rename_described sq ~hints ~base vars
-    : (sequent * (tag * (string * term) list) list,
-       rename_hint_error) result =
+    : (sequent * (tag * (string * term) list) list, string) result =
   let used =
     ref (List.map (fun (name, _) -> (name, ())) base.vars
          @ List.map (fun h -> (h.id, ())) sq.hyps
@@ -636,16 +375,26 @@ let rename_described sq ~hints ~base vars
             let new_name =
               if old_var.tag = Nominal then
                 if not (is_nominal_name base_name) then
-                  Result.error (Bad_nominal_hint base_name)
+                  Result.error
+                    (Printf.sprintf
+                       "Hint %S is not a valid nominal constant name; \
+                        use n<number>"
+                       base_name)
                 else
                   let used_for_hint =
                     List.remove_assoc old_var.name !used
                   in
                   if List.mem_assoc base_name used_for_hint then
-                    Result.error (Nominal_in_use base_name)
+                    Result.error
+                      (Printf.sprintf
+                         "Nominal hint %S is already free in the subgoal"
+                         base_name)
                   else Result.ok base_name
               else if is_nominal_name base_name then
-                Result.error (Reserved_nominal_hint base_name)
+                Result.error
+                  (Printf.sprintf
+                     "Hint %S is reserved for nominal constants"
+                     base_name)
               else Result.ok (fresh_name base_name !used)
             in
             begin match new_name with
@@ -709,8 +458,7 @@ let rename_described sq ~hints ~base vars
          tag_groups)
 
 let rename_new_vars sq ?(alt : Hint.alt option) ~base ()
-    : (sequent * (tag * (string * term) list) list,
-       rename_hint_error) result =
+    : (sequent * (tag * (string * term) list) list, string) result =
   let hints =
     match alt with None -> [] | Some a -> a.vars
   in
@@ -756,7 +504,7 @@ let rename_bind_state groups (bs : Term.bind_state) : Term.bind_state =
 
 (* Shared guards *)
 
-(* Map the [is_tactic_failure] exception set to a bespoke
+(* Map the [is_tactic_failure] exception set to a string
    error at the tactic boundary; anything else (bugs,
    interrupts) keeps propagating. *)
 let tactic_failure_message = function
@@ -773,13 +521,19 @@ let tactic_failure_message = function
            (ty_to_string exp) (ty_to_string act))
   | _ -> None
 
-let map_tactic_failure mk f =
+let map_tactic_failure f =
   try f ()
   with e -> begin
     match tactic_failure_message e with
-    | Some msg -> Result.error (mk msg)
+    | Some msg -> Result.error msg
     | None -> raise e
   end
+
+let logic_variable_message =
+  {|Found logic variable at toplevel.
+This usually means that the `search` tactic could not fully solve a goal.
+Note: the `search` tactic may have been invoked implicitly by `apply`,
+`backchain`, etc. with unknown arguments.|}
 
 (* Name warnings: silent unless
    [strict_names] is [`warn] (print) or [`strict]
@@ -866,44 +620,611 @@ let rec nth_product n term =
       if n = 1 then Result.ok left else nth_product (n - 1) right
   | _ -> Result.error "Can only induct on predicates and judgments"
 
-(* Induction *)
+(* Pure tactics (independent of Frame) *)
 
-type induction_error =
-  | Coinductive_goal
-  | Arity_mismatch of { expected : int ; got : int }
-  | Not_inductive of string
-  | Bad_induction_target of string
-  | Induction_tactic_failure of string
+let has_inductive_hyps hyp =
+  let rec aux term =
+    match term with
+    | Binding (Forall, _, body) -> aux body
+    | Binding (Nabla, _, body) -> aux body
+    | Arrow (Obj (_, Smaller _), _) -> true
+    | Arrow (Pred (_, Smaller _), _) -> true
+    | Arrow (_left, right) -> aux right
+    | _ -> false
+  in
+  aux hyp.term
 
-let ensure_is_inductive term =
+let remove_inductive_hypotheses hyps =
+  List.remove_all has_inductive_hyps hyps
+
+let has_coinductive_result hyp =
+  let rec aux term nested =
+    match term with
+    | Binding (Forall, _, body) -> aux body true
+    | Binding (Nabla, _, body) -> aux body true
+    | Arrow (_left, right) -> aux right true
+    | Pred (_, CoSmaller _) -> nested
+    | Pred (_, CoEqual _) -> nested
+    | _ -> false
+  in
+  aux hyp.term false
+
+let remove_coinductive_hypotheses hyps =
+  List.remove_all has_coinductive_result hyps
+
+let split sq propagate_result : (sequent list, string) result =
+  let conjs = and_to_list sq.goal in
+  if List.length conjs = 1 then Result.error "Needless use of split"
+  else
+    let bs = Term.get_bind_state () in
+    let rec build prev acc = function
+      | [] -> List.rev acc
+      | g :: rest ->
+          let intro_hyps =
+            if propagate_result then List.rev prev else []
+          in
+          let core =
+            if propagate_result then
+              List.fold_left
+                (fun sq h -> add_auto_hyp sq h)
+                { sq with goal = g } intro_hyps
+            else { sq with goal = g }
+          in
+          let core =
+            { core with
+              origin = make_origin ~base:sq ~base_goal:g
+                  ~new_hyps:intro_hyps ~raw_bind_state:bs () }
+          in
+          build (g :: prev) (core :: acc) rest
+    in
+    build [] [] conjs |> name_subgoals sq
+    |> List.mapi (fun i core ->
+        if i = 0 then { core with active = true ; activate = noop }
+        else
+          { core with
+            active = false ;
+            activate =
+              (fun () ->
+                Term.set_bind_state bs) })
+    |> Result.ok
+
+let left sq : (sequent, string) result =
+  match sq.goal with
+  | Or (l, _) -> Result.ok (keep_active sq { sq with goal = l })
+  | _ -> Result.ok (keep_active sq sq)
+
+let right sq : (sequent, string) result =
+  match sq.goal with
+  | Or (_, r) -> Result.ok (keep_active sq { sq with goal = r })
+  | _ -> Result.ok (keep_active sq sq)
+
+let rec resolve_ewitness ew tids =
+  match ew, tids with
+  | ETerm t, (id, ty) :: tids -> Result.ok (id, ty, t, tids)
+  | ESub (x, t), (id, ty) :: tids ->
+      if x = id then Result.ok (x, ty, t, tids)
+      else
+        let+ _, xty, _, rest = resolve_ewitness ew tids in
+        (x, xty, t, (id, ty) :: rest)
+  | _, [] ->
+      Result.error
+        (Printf.sprintf "Could not resolve existential witness %s"
+           (ewitness_to_string ew))
+
+let is_used sq v =
+  List.exists
+    (fun h ->
+      get_metaterm_used h.term
+      |> List.exists (fun xv -> fst xv = v))
+    sq.hyps
+
+let check_removable sq h =
+  if is_hyp sq h then Result.ok ()
+  else begin
+    match List.assoc_opt h sq.vars with
+    | None ->
+        Result.error
+          (Printf.sprintf "Unknown hypothesis or variable %s" h)
+    | Some v ->
+        if is_uninstantiated (h, v) && is_used sq h then
+          Result.error
+            (Printf.sprintf
+               "Cannot clear strict uninstantiated variable %s" h)
+        else Result.ok ()
+  end
+
+let remove_hyp sq cm name : (sequent, string) result =
+  let removed = List.find_opt (fun h -> h.id = name) sq.hyps in
+  let sq =
+    { sq with hyps = List.filter (fun h -> h.id <> name) sq.hyps }
+  in
+  match cm, removed with
+  | Clear_extro, Some h ->
+      Result.ok { sq with goal = Arrow (h.term, sq.goal) }
+  | Clear_extro, None ->
+      Result.error
+        (Printf.sprintf "Cannot extrude unknown hypothesis %s" name)
+  | _ -> Result.ok sq
+
+let remove_var sq cm h : (sequent, string) result =
+  match List.assoc_opt h sq.vars with
+  | None ->
+      Result.error
+        (Printf.sprintf "Unknown hypothesis or variable %s" h)
+  | Some tm ->
+      let v = term_to_var tm in
+      let sq =
+        { sq with
+          vars = List.filter (fun xv -> fst xv <> h) sq.vars ;
+          user_vars = Iset.remove h sq.user_vars }
+      in
+      begin match cm with
+      | Clear_extro ->
+          let goal =
+            replace_metaterm_vars ~tag:Eigen
+              [h, var Constant v.Term.name v.ts v.ty]
+              sq.goal
+          in
+          Result.ok
+            { sq with goal = forall [v.Term.name, v.ty] goal }
+      | _ -> Result.ok (keep_active sq sq)
+      end
+
+let remove_thing sq cm h =
+  if is_hyp sq h then remove_hyp sq cm h else remove_var sq cm h
+
+let clear sq cm hs : (sequent, string) result =
+  List.iter (warn_label_name sq) hs ;
+  let+ cleared =
+    List.fold_left
+      (fun acc h ->
+        match acc with
+        | Result.Error _ as e -> e
+        | Result.Ok sq -> begin
+            match check_removable sq h with
+            | Result.Error _ as e -> e
+            | Result.Ok () -> remove_thing sq cm h
+          end)
+      (Result.ok sq) hs
+  in
+  keep_active sq cleared
+
+let abbrev sq ids str =
+  Iset.iter (warn_hyp_name sq) ids ;
+  keep_active sq
+    { sq with
+      hyps = List.map
+          (fun h ->
+            if Iset.mem h.id ids then { h with abbrev = Some str }
+            else h)
+          sq.hyps }
+
+let unabbrev sq ids =
+  Iset.iter (warn_hyp_name sq) ids ;
+  keep_active sq
+    { sq with
+      hyps = List.map
+          (fun h ->
+            if Iset.mem h.id ids then { h with abbrev = None }
+            else h)
+          sq.hyps }
+
+let clear_duplicates sq =
+  let rec scan seen_preds acc = function
+    | [] -> List.rev acc
+    | (h : hyp) :: rest -> begin
+        match h.term with
+        | Pred (a, res) ->
+            if List.exists
+                (fun (oa, ores) -> res = ores && Term.eq a oa)
+                seen_preds
+            then scan seen_preds acc rest
+            else scan ((a, res) :: seen_preds) (h :: acc) rest
+        | _ -> scan seen_preds (h :: acc) rest
+      end
+  in
+  keep_active sq { sq with hyps = scan [] [] sq.hyps }
+
+let rename_hyp sq hfr hto =
+  { sq with
+    hyps = List.map
+        (fun h ->
+          if h.id = hfr then { h with id = hto ; user_named = true }
+          else h)
+        sq.hyps }
+
+let rename_var sq vfr xto : (sequent, string) result =
+  match List.assoc_opt vfr sq.vars with
+  | None ->
+      Result.error
+        (Printf.sprintf "Unknown variable or hypothesis label %S" vfr)
+  | Some tm ->
+      let ty = tc [] tm in
+      let vto = var Eigen xto 0 ty in
+      let repl = [vfr, vto] in
+      let rewrite mt = replace_metaterm_vars ~tag:Eigen repl mt in
+      Result.ok
+        { sq with
+          hyps = List.map
+              (fun h -> { h with term = rewrite h.term })
+              sq.hyps ;
+          vars = List.filter_map
+              (fun ((x, _) as v) ->
+                if x = vfr then Some (xto, vto)
+                else if x = xto then None
+                else Some v)
+              sq.vars ;
+          user_vars = Iset.add xto (Iset.remove vfr sq.user_vars) ;
+          goal = rewrite sq.goal }
+
+let permute sq ids form : (sequent, string) result =
+  Option.iter (warn_hyp_name sq) form ;
+  List.iter (warn_var_name sq) ids ;
+  if not (List.is_unique ids) then
+    Result.error "Not a permutation"
+  else
+    let term =
+      match form with
+      | None -> Result.ok sq.goal
+      | Some h -> begin
+          match get_hyp sq h with
+          | Some t -> Result.ok t
+          | None -> Result.error (Printf.sprintf "Unknown hypothesis %s" h)
+        end
+    in
+    match term with
+    | Result.Error _ as e -> e
+    | Result.Ok term ->
+        map_tactic_failure
+          (fun () ->
+            let support_alist =
+              List.map
+                (fun t -> (term_to_name t, t))
+                (metaterm_support term)
+            in
+            let perm =
+              List.map
+                (fun id ->
+                  try List.assoc id support_alist
+                  with Not_found ->
+                    nominal_var id (tybase (atybase "")))
+                ids
+            in
+            let result = Tactics.permute_nominals perm term in
+            Result.ok
+              (keep_active sq
+                 (match form with
+                  | None -> { sq with goal = result }
+                  | Some hyp -> replace_hyp sq hyp result)))
+
+let build_subgoals_full ?(mainline = 0) sq subs =
+  let n_ob = List.length subs - mainline in
+  let named =
+    List.mapi
+      (fun i (core, _) ->
+        if mainline = 0 && n_ob <= 1 then core
+        else if i < n_ob then
+          let idx = sq.next_subgoal_id + i in
+          let name =
+            if sq.name = "" then string_of_int idx
+            else sq.name ^ "." ^ string_of_int idx
+          in
+          { core with name ; next_subgoal_id = 1 }
+        else
+          { core with
+            next_subgoal_id = sq.next_subgoal_id + n_ob })
+      subs
+  in
+  let states =
+    List.map (fun (_, bs) -> bs) subs
+  in
+  let result =
+    List.mapi
+      (fun i core ->
+        if i = 0 then
+          { core with active = true ; activate = noop }
+        else
+          let bs = List.nth states i in
+          { core with
+            active = false ;
+            activate =
+              (fun () ->
+                Term.set_bind_state bs) })
+      named
+  in
+  begin match states with
+  | [] -> result
+  | bs :: _ ->
+      Term.set_bind_state bs ;
+      result
+  end
+
+let build_subgoals sq bs cores =
+  let named = name_subgoals sq cores in
+  List.mapi
+    (fun i core ->
+      if i = 0 then { core with active = true ; activate = noop }
+      else
+        { core with
+          active = false ;
+          activate =
+            (fun () ->
+              Term.set_bind_state bs) })
+    named
+
+let toplevel_bindings stmt =
+  let rec aux = function
+    | Binding (Forall, tids, t) -> tids @ aux t
+    | Binding (Nabla, tids, t) -> tids @ aux t
+    | _ -> []
+  in
+  aux stmt
+
+let check_no_restrictions term =
+  let rec aux t nested =
+    match t with
+    | Binding (Forall, _, body) -> aux body true
+    | Binding (Nabla, _, body) -> aux body true
+    | Arrow (left, right) ->
+        begin match aux left true with
+        | Result.Error _ as e -> e
+        | Result.Ok () -> aux right true
+        end
+    | Obj (_, Smaller _)
+    | Obj (_, Equal _)
+    | Pred (_, Smaller _)
+    | Pred (_, Equal _) ->
+        if nested then
+          Result.error
+            (Printf.sprintf
+               "Inductive restrictions must not occur \
+                in strict subterms:\n%s"
+               (metaterm_to_string term))
+        else Result.ok ()
+    | Pred (_, CoSmaller _)
+    | Pred (_, CoEqual _) ->
+        Result.error
+          "Co-Inductive restrictions must not be present"
+    | _ -> Result.ok ()
+  in
+  aux term false
+
+let has_logic_variable term =
+  metaterm_vars_alist Logic term <> []
+
+type delayed =
+  | Solved of sequent
+  | Delayed of sequent list
+
+let skip _sq = []
+let theorem sq thm = keep_active sq { sq with goal = thm }
+
+exception SaturateSuccess
+let is_ground f = metaterm_vars_alist Logic f = []
+
+let rec conclusion term =
+  match term with
+  | Binding (Forall, _, body) -> conclusion body
+  | Binding (Nabla, _, body) -> conclusion body
+  | Arrow (_left, right) -> conclusion right
+  | Pred (p, _) -> Result.ok p
+  | _ -> Result.error "Cannot coinduct on a goal of this form"
+
+module OverlayEnv = struct
+  type t = Frame.t * centry Itab.t
+  let get_kind (env, _) id = Frame.get_kind env id
+  let get_const (env, extra) id =
+    match Itab.find_opt id extra with
+    | Some c -> Some c
+    | None -> Frame.get_const env id
+  let get_sr (env, _) = Frame.get_sr env
+  let is_defined (env, extra) id =
+    Itab.mem id extra || Frame.is_defined env id
+end
+module OT = Typing.Make (OverlayEnv)
+module OC = Checks.Make (OverlayEnv)
+
+let close_types env atys =
+  List.iter (fun aty -> Frame.Typing.kind_check env (tybase aty)) atys ;
+  let tys = List.map tybase atys in
+  begin match List.intersect ~cmp:eq_ty [oty; olistty; propty] tys with
+  | [] -> ()
+  | xs -> failwithf "Cannot close %s"
+            (String.concat ", " (List.map ty_to_string xs))
+  end ;
+  let sr = Subordination.close (Frame.get_sr env) atys in
+  List.iter (Typing.term_ensure_subordination sr)
+    (List.map snd (Frame.get_clauses env)) ;
+  sr
+
+let register_definition
+    ?(strat_errors = !stratification_warnings_are_errors)
+    ?(allow_objseq = true)
+    ?(bound_tyvars=[]) env = function
+  | Define (flav, idtys, udefs) ->
+      let local_typarams ty =
+        List.minus (get_typaram ty) bound_tyvars
+      in
+      let typarams =
+        List.unique
+          (List.flatten_map (fun (_, ty) -> local_typarams ty) idtys)
+      in
+      check_typarams ~bound:bound_tyvars typarams (List.map snd idtys) ;
+      let ids = List.map fst idtys in
+      Frame.Checks.check_noredef env ids ;
+      let extra =
+        List.fold_left
+          (fun m (id, ty) ->
+            Itab.add id { pty = { vars = [] ; ty } ; how = `defined } m)
+          Itab.empty idtys
+      in
+      let clauses =
+        OT.type_udefs ~allow_objseq (env, extra) udefs
+        |> List.map (fun (head, body) -> { head ; body })
+      in
+      ensure_no_schm_clauses (typarams @ bound_tyvars) clauses ;
+      let mutual =
+        List.fold_left (fun m (id, ty) -> Itab.add id ty m) Itab.empty idtys
+      in
+      let def = { flavor = flav ; typarams ; mutual ; clauses } in
+      OC.check_def ~errors:strat_errors (env, extra) ~def () ;
+      (def, CDefine (flav, typarams, idtys, clauses))
+  | _ -> [%bug] "Not a definition!"
+
+let instantiate_pred_types tysub (tbl: ty Itab.t) : ty Itab.t =
+  Itab.fold
+    (fun id ty res -> Itab.add id (apply_sub_ty tysub ty) res)
+    tbl Itab.empty
+
+let instantiate_clause tysub cl =
+  { head = map_on_tys (apply_sub_ty tysub) cl.head ;
+    body = map_on_tys (apply_sub_ty tysub) cl.body }
+
+let instantiate_clauses p def =
+  let pn = term_head_name p in
+  let pty = term_head_ty p in
+  let tysub = List.map (fun id -> (id, Term.fresh_first_tyvar ~source:id ())) def.typarams in
+  let mutual = instantiate_pred_types tysub def.mutual in
+  let dpty = Itab.find pn mutual in
+  unify_constraints [(pty, dpty, def_cinfo)] ;
+  assert (ty_tyvars dpty = []) ;
+  let clauses = List.map (instantiate_clause tysub) def.clauses in
+  (mutual, clauses)
+
+let def_unfold env term =
+  match term with
+  | Pred (p, _) ->
+      let pn = term_head_name p in
+      begin match Frame.get_def env pn with
+      | Some def ->
+          let (mutual, clauses) = instantiate_clauses p def in
+          let sr = Frame.get_sr env in
+          List.iter begin fun cl ->
+            metaterm_ensure_subordination sr cl.head ;
+            metaterm_ensure_subordination sr cl.body
+          end clauses ;
+          (mutual, clauses)
+      | None ->
+          failwith "Cannot perform case-analysis on undefined atom"
+      end
+  | _ -> (Itab.empty, [])
+
+let show env name fmt =
+  match Frame.get_lemma env name with
+  | Some (tys, thm, _) -> print_theorem name (tys, thm) fmt
+  | None -> failwithf "Could not find theorem named %S" name
+
+let split_theorem env (tys, thm) =
+  split_theorem ~sr:(Frame.get_sr env) (tys, thm)
+
+let create_split_theorems env name names =
+  let (tys, thm, _) =
+    match Frame.get_lemma env name with
+    | Some l -> l
+    | None -> failwithf "Could not find theorem named %S" name
+  in
+  let thms = split_theorem env (tys, thm) in
+  let local_stem =
+    match List.rev (String.split_on_char '.' name) with
+    | stem :: _ -> stem
+    | [] -> name
+  in
+  let rec loop = function
+    | n :: ns, t :: ts, count ->
+        (n, t) :: loop (ns, ts, count + 1)
+    | [], t :: ts, count ->
+        (local_stem ^ string_of_int count, t) :: loop ([], ts, count + 1)
+    | _ -> []
+  in
+  if List.length thms = 1 then
+    failwith "Cannot split this type of theorem" ;
+  loop (names, thms, 1)
+
+let get_lemma env ?(tys : ty option list = []) name
+    : (metaterm, string) result =
+  match Frame.get_lemma env name with
+  | None ->
+      Result.error
+        (Printf.sprintf "Could not find hypothesis or lemma %s" name)
+  | Some (argtys, bod, _) ->
+      let tys =
+        if List.length argtys > 0 && List.length tys = 0 then
+          List.map (fun id -> fresh_first_tyvar ~source:id ()) argtys
+        else
+          List.mapi
+            (fun i -> function
+              | Some ty -> ty
+              | None ->
+                  let src =
+                    (try Some (List.nth argtys i) with _ -> None)
+                  in
+                  fresh_first_tyvar ?source:src ())
+            tys
+      in
+      if List.length tys <> List.length argtys then
+        Result.error
+          (Printf.sprintf
+             "Lemma %s needs mappings for %d types but got %d"
+             name (List.length argtys) (List.length tys))
+      else if List.exists contains_prop tys then
+        Result.error
+          (Printf.sprintf "Type argument %s may not contain prop" name)
+      else
+        let tysub = List.map2 (fun id ty -> (id, ty)) argtys tys in
+        Result.ok (map_on_tys (apply_sub_ty tysub) bod)
+
+let get_hyp_or_lemma env sq ?(tys : ty option list = []) name =
+  match get_hyp sq name with
+  | Some t -> Result.ok t
+  | None -> get_lemma env ~tys name
+
+let get_stmt_clearly env sq h : ((sequent * metaterm), string) result =
+  match h with
+  | Keep (h, tys) ->
+      let+ t = get_hyp_or_lemma env sq ~tys h in
+      (sq, t)
+  | Remove (h, []) when is_hyp sq h ->
+      let stmt = Option.get (get_hyp sq h) in
+      let sq =
+        { sq with hyps = List.filter (fun hh -> hh.id <> h) sq.hyps }
+      in
+      Result.ok (sq, stmt)
+  | Remove (h, tys) ->
+      let+ t = get_lemma env ~tys h in
+      (sq, t)
+
+let get_arg_clearly env sq = function
+  | Keep ("_", _) -> Result.ok (sq, None)
+  | arg ->
+      let+ sq, t = get_stmt_clearly env sq arg in
+      (sq, Some t)
+
+let ensure_is_inductive env term =
   match term with
   | Obj _ -> Result.ok ()
   | Pred (p, _) ->
       let pname = term_head_name p in
-      begin match Hashtbl.find_opt defs_table pname with
+      begin match Frame.get_def env pname with
       | Some { flavor = Inductive ; _ } -> Result.ok ()
       | Some { flavor = CoInductive ; _ } ->
-          Result.error (Not_inductive
-                          ("Cannot induct on " ^ pname
-                           ^ " since it has been coinductively defined"))
+          Result.error ("Cannot induct on " ^ pname
+                           ^ " since it has been coinductively defined")
       | None ->
-          Result.error (Not_inductive
-                          ("Cannot induct on " ^ pname
-                           ^ " since it has not been defined"))
+          Result.error ("Cannot induct on " ^ pname
+                           ^ " since it has not been defined")
       end
-  | _ -> Result.error (Bad_induction_target
-                         "Can only induct on predicates and judgments")
+  | _ -> Result.error "Can only induct on predicates and judgments"
 
-let induction sq ?hint ind_args
-    : (sequent, induction_error) result =
+let induction env sq ?hint ind_args
+    : (sequent, string) result =
   if has_coinductive_restriction sq.goal then
-    Result.error Coinductive_goal
+    Result.error "Induction within coinduction is not allowed"
   else
     let stmts = and_to_list sq.goal in
     if List.length ind_args <> List.length stmts then
       Result.error
-        (Arity_mismatch
-           { expected = List.length stmts ; got = List.length ind_args })
+        (Printf.sprintf "Expecting %d induction arguments but got %d"
+           (List.length stmts) (List.length ind_args))
     else
       let check =
         List.combine ind_args stmts
@@ -914,8 +1235,8 @@ let induction sq ?hint ind_args
             | Result.Ok () -> begin
                 match nth_product arg goal with
                 | Result.Error msg ->
-                    Result.error (Bad_induction_target msg)
-                | Result.Ok t -> ensure_is_inductive t
+                    Result.error msg
+                | Result.Ok t -> ensure_is_inductive env t
               end)
           (Result.ok ())
       in
@@ -923,7 +1244,6 @@ let induction sq ?hint ind_args
       | Result.Error _ as e -> e
       | Result.Ok () ->
           map_tactic_failure
-            (fun msg -> Induction_tactic_failure msg)
             (fun () ->
               let res_num = next_restriction sq in
               let ihs, new_goal =
@@ -936,48 +1256,29 @@ let induction sq ?hint ind_args
               Result.ok (keep_active sq { sq with goal = new_goal }))
       end
 
-(* Coinduction *)
-
-type coinduction_error =
-  | Inductive_inside
-  | Not_coinductive of string
-  | Bad_coinduction_target of string
-  | Coinduction_tactic_failure of string
-
-let rec conclusion term =
-  match term with
-  | Binding (Forall, _, body) -> conclusion body
-  | Binding (Nabla, _, body) -> conclusion body
-  | Arrow (_left, right) -> conclusion right
-  | Pred (p, _) -> Result.ok p
-  | _ -> Result.error "Cannot coinduct on a goal of this form"
-
-let ensure_is_coinductive p =
+let ensure_is_coinductive env p =
   let pname = term_head_name p in
-  match Hashtbl.find_opt defs_table pname with
+  match Frame.get_def env pname with
   | Some { flavor = CoInductive ; _ } -> Result.ok ()
   | Some { flavor = Inductive ; _ } ->
-      Result.error (Not_coinductive
-                      ("Cannot coinduct on " ^ pname
-                       ^ " since it has been inductively defined"))
+      Result.error ("Cannot coinduct on " ^ pname
+                       ^ " since it has been inductively defined")
   | None ->
-      Result.error (Not_coinductive
-                      ("Cannot coinduct on " ^ pname
-                       ^ " since it has not been defined"))
+      Result.error ("Cannot coinduct on " ^ pname
+                       ^ " since it has not been defined")
 
-let coinduction sq ?hint ()
-    : (sequent, coinduction_error) result =
+let coinduction env sq ?hint ()
+    : (sequent, string) result =
   match conclusion sq.goal with
-  | Result.Error msg -> Result.error (Bad_coinduction_target msg)
+  | Result.Error msg -> Result.error msg
   | Result.Ok p -> begin
-      match ensure_is_coinductive p with
+      match ensure_is_coinductive env p with
       | Result.Error _ as e -> e
       | Result.Ok () ->
           if has_inductive_restriction sq.goal then
-            Result.error Inductive_inside
+            Result.error "Coinduction within induction is not allowed"
           else
             map_tactic_failure
-              (fun msg -> Coinduction_tactic_failure msg)
               (fun () ->
                 let res_num = next_restriction sq in
                 let ch, new_goal =
@@ -990,18 +1291,15 @@ let coinduction sq ?hint ()
                 Result.ok (keep_active sq { sq with goal = new_goal }))
     end
 
-(* Intros *)
-
-type intros_error = Intros_rename of rename_hint_error
-
-let intros sq (alt : Hint.alt) : (sequent, intros_error) result =
+let intros env sq (alt : Hint.alt) : (sequent, string) result =
   let base = sq in
-  let rec aux sq intro_vars hyp_index term =
+  let sr = Frame.get_sr env in
+  let rec aux (sq : sequent) intro_vars hyp_index term =
     match term with
     | Binding (Forall, bindings, body) ->
         let support = metaterm_support body in
         let alist, vars =
-          fresh_raised_alist ~sr:!sr ~tag:Eigen ~used:sq.vars
+          fresh_raised_alist ~sr ~tag:Eigen ~used:sq.vars
             ~support bindings
         in
         let intro_vars =
@@ -1043,134 +1341,24 @@ let intros sq (alt : Hint.alt) : (sequent, intros_error) result =
          Term.set_bind_state
            (rename_bind_state renames (Term.get_bind_state ())) ;
          sq)
-  |> Result.map_error (fun e -> Intros_rename e)
 
-(* Search helpers (pure variants operating on an explicit sequent) *)
+let retype env sq t = Frame.Typing.type_uterm env ~ctx:sq.vars t
 
-let has_inductive_hyps hyp =
-  let rec aux term =
-    match term with
-    | Binding (Forall, _, body) -> aux body
-    | Binding (Nabla, _, body) -> aux body
-    | Arrow (Obj (_, Smaller _), _) -> true
-    | Arrow (Pred (_, Smaller _), _) -> true
-    | Arrow (_left, right) -> aux right
-    | _ -> false
-  in
-  aux hyp.term
-
-let remove_inductive_hypotheses hyps =
-  List.remove_all has_inductive_hyps hyps
-
-let has_coinductive_result hyp =
-  let rec aux term nested =
-    match term with
-    | Binding (Forall, _, body) -> aux body true
-    | Binding (Nabla, _, body) -> aux body true
-    | Arrow (_left, right) -> aux right true
-    | Pred (_, CoSmaller _) -> nested
-    | Pred (_, CoEqual _) -> nested
-    | _ -> false
-  in
-  aux hyp.term false
-
-let remove_coinductive_hypotheses hyps =
-  List.remove_all has_coinductive_result hyps
-
-let retype sq t = type_uterm ~sr:!sr ~sign:!sign ~ctx:sq.vars t
-
-let search_goal_witness sq ?depth goal witness =
+let search_goal_witness env sq ?depth goal witness =
   let hyps =
     sq.hyps |> remove_inductive_hypotheses
     |> remove_coinductive_hypotheses
     |> List.map (fun h -> (h.id, h.term))
   in
   let depth = Option.value ~default:!search_depth depth in
-  Tactics.search ~depth ~hyps ~clauses:!clauses
-    ~def_unfold:def_unfold ~sr:!sr ~retype:(retype sq)
-    ~witness goal
+  Tactics.search ~depth ~hyps ~clauses:(Frame.get_clauses env)
+    ~def_unfold:(def_unfold env) ~sr:(Frame.get_sr env)
+    ~retype:(retype env sq) ~witness goal
 
-let search_goal sq ?depth goal =
-  try Option.is_some (search_goal_witness sq ?depth goal WMagic)
-  with Failure _ -> false
+let search_goal env sq ?depth goal =
+  search_goal_witness env sq ?depth goal WMagic <> None
 
-(* Split *)
-
-type split_error = Needless_split
-
-let split sq propagate_result
-    : (sequent list, split_error) result =
-  let conjs = and_to_list sq.goal in
-  if List.length conjs = 1 then Result.error Needless_split
-  else
-    let schem = !Term.schematic_instantiations in
-    let bs = Term.get_bind_state () in
-    let rec build prev acc = function
-      | [] -> List.rev acc
-      | g :: rest ->
-          let intro_hyps =
-            if propagate_result then List.rev prev else []
-          in
-          let core =
-            if propagate_result then
-              List.fold_left
-                (fun sq h -> add_auto_hyp sq h)
-                { sq with goal = g } intro_hyps
-            else { sq with goal = g }
-          in
-          let core =
-            { core with
-              origin = make_origin ~base:sq ~base_goal:g
-                  ~new_hyps:intro_hyps ~raw_bind_state:bs () }
-          in
-          build (g :: prev) (core :: acc) rest
-    in
-    build [] [] conjs |> name_subgoals sq
-    |> List.mapi (fun i core ->
-        if i = 0 then { core with active = true ; activate = noop }
-        else
-          { core with
-            active = false ;
-            activate =
-              (fun () ->
-                Term.set_bind_state bs ;
-                Term.schematic_instantiations := schem) })
-    |> Result.ok
-
-(* Left and right side of disjunction *)
-
-type disjunction_error = Not_disjunction
-
-let left sq : (sequent, disjunction_error) result =
-  match sq.goal with
-  | Or (l, _) -> Result.ok (keep_active sq { sq with goal = l })
-  | _ -> Result.ok (keep_active sq sq)
-
-let right sq : (sequent, disjunction_error) result =
-  match sq.goal with
-  | Or (_, r) -> Result.ok (keep_active sq { sq with goal = r })
-  | _ -> Result.ok (keep_active sq sq)
-
-(* Existential witness *)
-
-type exists_error =
-  | Not_existential
-  | Unresolvable_witness of string
-  | Exists_type_error of string
-
-let rec resolve_ewitness ew tids =
-  match ew, tids with
-  | ETerm t, (id, ty) :: tids -> Result.ok (id, ty, t, tids)
-  | ESub (x, t), (id, ty) :: tids ->
-      if x = id then Result.ok (x, ty, t, tids)
-      else
-        let+ _, xty, _, rest = resolve_ewitness ew tids in
-        (x, xty, t, (id, ty) :: rest)
-  | _, [] ->
-      Result.error
-        (Unresolvable_witness (ewitness_to_string ew))
-
-let exists_tac sq ew : (sequent, exists_error) result =
+let exists_tac env sq ew : (sequent, string) result =
   match sq.goal with
   | Binding (Metaterm.Exists, tids, body) -> begin
       match resolve_ewitness ew tids with
@@ -1184,15 +1372,13 @@ let exists_tac sq ew : (sequent, exists_error) result =
                 ntids
           in
           let tres =
-            try Result.ok
-              (type_uterm ~expected_ty:ty ~sr:!sr ~sign:!sign ~ctx t)
+            try Result.ok (Frame.Typing.type_uterm ~expected_ty:ty env ~ctx t)
             with
             | TypeInferenceFailure (exp, act, _) ->
                 Result.error
-                  (Exists_type_error
-                     (Printf.sprintf "expected %s but got %s"
-                        (ty_to_string exp) (ty_to_string act)))
-            | Failure msg -> Result.error (Exists_type_error msg)
+                  (Printf.sprintf "expected %s but got %s"
+                     (ty_to_string exp) (ty_to_string act))
+            | Failure msg -> Result.error msg
           in
           begin match tres with
           | Result.Error _ as e -> e
@@ -1209,242 +1395,33 @@ let exists_tac sq ew : (sequent, exists_error) result =
     end
   | _ -> Result.ok sq
 
-(* Clear *)
-
-type clear_error =
-  | Unknown_label of id
-  | Strict_var_in_use of id
-  | Extrude_unknown of id
-
-let is_used sq v =
-  List.exists
-    (fun h ->
-      get_metaterm_used h.term
-      |> List.exists (fun xv -> fst xv = v))
-    sq.hyps
-
-let check_removable sq h =
-  if is_hyp sq h then Result.ok ()
-  else begin
-    match List.assoc_opt h sq.vars with
-    | None -> Result.error (Unknown_label h)
-    | Some v ->
-        if is_uninstantiated (h, v) && is_used sq h then
-          Result.error (Strict_var_in_use h)
-        else Result.ok ()
-  end
-
-let remove_hyp sq cm name
-    : (sequent, clear_error) result =
-  let removed = List.find_opt (fun h -> h.id = name) sq.hyps in
-  let sq =
-    { sq with hyps = List.filter (fun h -> h.id <> name) sq.hyps }
-  in
-  match cm, removed with
-  | Clear_extro, Some h ->
-      Result.ok { sq with goal = Arrow (h.term, sq.goal) }
-  | Clear_extro, None -> Result.error (Extrude_unknown name)
-  | _ -> Result.ok sq
-
-let remove_var sq cm h : (sequent, clear_error) result =
-  match List.assoc_opt h sq.vars with
-  | None -> Result.error (Unknown_label h)
-  | Some tm ->
-      let v = term_to_var tm in
-      let sq =
-        { sq with
-          vars = List.filter (fun xv -> fst xv <> h) sq.vars ;
-          user_vars = Iset.remove h sq.user_vars }
-      in
-      begin match cm with
-      | Clear_extro ->
-          let goal =
-            replace_metaterm_vars ~tag:Eigen
-              [h, var Constant v.Term.name v.ts v.ty]
-              sq.goal
-          in
-          Result.ok
-            { sq with goal = forall [v.Term.name, v.ty] goal }
-      | _ -> Result.ok (keep_active sq sq)
-      end
-
-let remove_thing sq cm h =
-  if is_hyp sq h then remove_hyp sq cm h else remove_var sq cm h
-
-let clear sq cm hs : (sequent, clear_error) result =
-  List.iter (warn_label_name sq) hs ;
-  let+ cleared =
-    List.fold_left
-      (fun acc h ->
-        match acc with
-        | Result.Error _ as e -> e
-        | Result.Ok sq -> begin
-            match check_removable sq h with
-            | Result.Error _ as e -> e
-            | Result.Ok () -> remove_thing sq cm h
-          end)
-      (Result.ok sq) hs
-  in
-  keep_active sq cleared
-
-(* Abbrev (infallible: no error type needed) *)
-
-let abbrev sq ids str =
-  Iset.iter (warn_hyp_name sq) ids ;
-  keep_active sq
-    { sq with
-      hyps = List.map
-          (fun h ->
-            if Iset.mem h.id ids then { h with abbrev = Some str }
-            else h)
-          sq.hyps }
-
-let unabbrev sq ids =
-  Iset.iter (warn_hyp_name sq) ids ;
-  keep_active sq
-    { sq with
-      hyps = List.map
-          (fun h ->
-            if Iset.mem h.id ids then { h with abbrev = None }
-            else h)
-          sq.hyps }
-
-(* Duplicate hypothesis removal (infallible) *)
-
-let clear_duplicates sq =
-  let rec scan seen_preds acc = function
-    | [] -> List.rev acc
-    | (h : hyp) :: rest -> begin
-        match h.term with
-        | Pred (a, res) ->
-            if List.exists
-                (fun (oa, ores) -> res = ores && Term.eq a oa)
-                seen_preds
-            then scan seen_preds acc rest
-            else scan ((a, res) :: seen_preds) (h :: acc) rest
-        | _ -> scan seen_preds (h :: acc) rest
-      end
-  in
-  keep_active sq { sq with hyps = scan [] [] sq.hyps }
-
-(* Rename *)
-
-type rename_error =
-  | Lemma_clash of id
-  | Hyp_clash of id
-  | Var_clash of id
-  | Unknown_rename_label of id
-
-let rename_hyp sq hfr hto =
-  { sq with
-    hyps = List.map
-        (fun h ->
-          if h.id = hfr then { h with id = hto ; user_named = true }
-          else h)
-        sq.hyps }
-
-let rename_var sq vfr xto : (sequent, rename_error) result =
-  match List.assoc_opt vfr sq.vars with
-  | None -> Result.error (Unknown_rename_label vfr)
-  | Some tm ->
-      let ty = tc [] tm in
-      let vto = var Eigen xto 0 ty in
-      let repl = [vfr, vto] in
-      let rewrite mt = replace_metaterm_vars ~tag:Eigen repl mt in
-      Result.ok
-        { sq with
-          hyps = List.map
-              (fun h -> { h with term = rewrite h.term })
-              sq.hyps ;
-          vars = List.filter_map
-              (fun ((x, _) as v) ->
-                if x = vfr then Some (xto, vto)
-                else if x = xto then None
-                else Some v)
-              sq.vars ;
-          user_vars = Iset.add xto (Iset.remove vfr sq.user_vars) ;
-          goal = rewrite sq.goal }
-
-let rename sq xfr xto : (sequent, rename_error) result =
+let rename env sq xfr xto : (sequent, string) result =
   warn_label_name sq xfr ;
-  if Hashtbl.mem lemmas xto then
-    Result.error (Lemma_clash xto)
+  if Frame.get_lemma env xto <> None then
+    Result.error (Printf.sprintf "%S already refers to a lemma" xto)
   else if List.exists (fun h -> h.id = xto) sq.hyps then
-    Result.error (Hyp_clash xto)
+    Result.error
+      (Printf.sprintf "%S already refers to an existing hypothesis" xto)
   else if
     match List.assoc_opt xto sq.vars with
     | Some t -> is_uninstantiated (xto, t)
     | None -> false
-  then Result.error (Var_clash xto)
+  then
+    Result.error
+      (Printf.sprintf "%S already refers to an existing variable" xto)
   else if List.exists (fun h -> h.id = xfr) sq.hyps then
     Result.ok (keep_active sq (rename_hyp sq xfr xto))
   else if List.mem_assoc xfr sq.vars then
     let+ renamed = rename_var sq xfr xto in
     keep_active sq renamed
-  else Result.error (Unknown_rename_label xfr)
-
-(* Permute *)
-
-type permute_error =
-  | Not_a_permutation
-  | Unknown_permute_hyp of id
-  | Permute_tactic_failure of string
-
-let permute sq ids form
-    : (sequent, permute_error) result =
-  Option.iter (warn_hyp_name sq) form ;
-  List.iter (warn_var_name sq) ids ;
-  if not (List.is_unique ids) then
-    Result.error Not_a_permutation
   else
-    let term =
-      match form with
-      | None -> Result.ok sq.goal
-      | Some h -> begin
-          match get_hyp sq h with
-          | Some t -> Result.ok t
-          | None -> Result.error (Unknown_permute_hyp h)
-        end
-    in
-    match term with
-    | Result.Error _ as e -> e
-    | Result.Ok term ->
-        map_tactic_failure
-          (fun msg -> Permute_tactic_failure msg)
-          (fun () ->
-            let support_alist =
-              List.map
-                (fun t -> (term_to_name t, t))
-                (metaterm_support term)
-            in
-            let perm =
-              List.map
-                (fun id ->
-                  try List.assoc id support_alist
-                  with Not_found ->
-                    nominal_var id (tybase (atybase "")))
-                ids
-            in
-            let result = Tactics.permute_nominals perm term in
-            Result.ok
-              (keep_active sq
-                 (match form with
-                  | None -> { sq with goal = result }
-                  | Some hyp -> replace_hyp sq hyp result)))
+    Result.error
+      (Printf.sprintf "Unknown variable or hypothesis label %S" xfr)
 
-(* Object-level instantiation *)
-
-type inst_error =
-  | Inst_stmt of stmt_error
-  | Inst_not_object
-  | Inst_nominal_not_in_support of id
-  | Inst_type_error of string
-  | Inst_tactic_failure of string
-
-let inst sq ?hint h ws : (sequent, inst_error) result =
+let inst env sq ?hint h ws : (sequent, string) result =
   warn_clearable sq h ;
-  match get_stmt_clearly sq h with
-  | Result.Error e -> Result.error (Inst_stmt e)
+  match get_stmt_clearly env sq h with
+  | Result.Error e -> Result.error e
   | Result.Ok (sq, ht) -> begin
       match ht with
       | Obj _ ->
@@ -1458,29 +1435,26 @@ let inst sq ?hint h ws : (sequent, inst_error) result =
                 begin match List.assoc_opt n ntids with
                 | None ->
                     Result.error
-                      (Inst_nominal_not_in_support n)
+                      (Printf.sprintf "Nominal constant %s not in support" n)
                 | Some nty ->
                     let ctx =
                       sq.vars
                       @ List.map
-                          (fun (id, ty) ->
-                            (id, nominal_var id ty))
+                          (fun (id, ty) -> (id, nominal_var id ty))
                           ntids
                     in
                     let tres =
                       try Result.ok
-                        (type_uterm ~expected_ty:nty ~sr:!sr
-                           ~sign:!sign ~ctx t)
+                        (Frame.Typing.type_uterm ~expected_ty:nty env ~ctx t)
                       with
                       | TypeInferenceFailure (exp, act, _) ->
                           Result.error
-                            (Inst_type_error
-                               (Printf.sprintf
-                                  "expected %s but got %s"
-                                  (ty_to_string exp)
-                                  (ty_to_string act)))
+                            (Printf.sprintf
+                               "expected %s but got %s"
+                               (ty_to_string exp)
+                               (ty_to_string act))
                       | Failure msg ->
-                          Result.error (Inst_type_error msg)
+                          Result.error msg
                     in
                     begin match tres with
                     | Result.Error _ as e -> e
@@ -1491,79 +1465,62 @@ let inst sq ?hint h ws : (sequent, inst_error) result =
                 end
           in
           map_tactic_failure
-            (fun msg -> Inst_tactic_failure msg)
             (fun () ->
               let+ instd = aux sq ht ws in
               keep_active sq instd)
-      | _ -> Result.error Inst_not_object
+      | _ -> Result.error
+          "Cannot instantiate this hypothesis\n\
+      \ Instantiation can only be used on hypotheses of the form {...}"
     end
 
-(* Object-level cut *)
-
-type cut_error =
-  | Cut_stmt of stmt_error
-  | Cut_not_object
-  | Cut_tactic_failure of string
-
-let cut sq ?hint h arg : (sequent, cut_error) result =
+let cut env sq ?hint h arg : (sequent, string) result =
   warn_clearable sq h ;
   warn_clearable sq arg ;
-  match get_stmt_clearly sq h with
-  | Result.Error e -> Result.error (Cut_stmt e)
+  match get_stmt_clearly env sq h with
+  | Result.Error e -> Result.error e
   | Result.Ok (sq, hstmt) -> begin
-      match get_stmt_clearly sq arg with
-      | Result.Error e -> Result.error (Cut_stmt e)
+      match get_stmt_clearly env sq arg with
+      | Result.Error e -> Result.error e
       | Result.Ok (sq, argstmt) -> begin
           match hstmt, argstmt with
           | Obj (obj_h, _), Obj (obj_arg, _) ->
               map_tactic_failure
-                (fun msg -> Cut_tactic_failure msg)
                 (fun () ->
                   Result.ok
                     (keep_active sq
                        (add_hyp_with_hint sq
                           (alt_for_subgoal ?hint 0)
                           (object_cut obj_h obj_arg))))
-          | _ -> Result.error Cut_not_object
+          | _ -> Result.error
+                "Cut can only be used on hypotheses of the form {...}"
         end
     end
 
-type cut_from_error =
-  | Cut_from_stmt of stmt_error
-  | Cut_from_not_object
-  | Cut_from_type_error of string
-  | Cut_from_tactic_failure of string
-
-let cut_from sq ?hint h arg term
-    : (sequent, cut_from_error) result =
+let cut_from env sq ?hint h arg term : (sequent, string) result =
   warn_clearable sq h ;
   warn_clearable sq arg ;
   let term =
-    try
-      Result.ok
-        (type_uterm ~sr:!sr ~sign:!sign ~ctx:sq.vars term)
+    try Result.ok (Frame.Typing.type_uterm env ~ctx:sq.vars term)
     with
     | TypeInferenceFailure (exp, act, _) ->
         Result.error
-          (Cut_from_type_error
-             (Printf.sprintf "expected %s but got %s"
-                (ty_to_string exp) (ty_to_string act)))
-    | Failure msg -> Result.error (Cut_from_type_error msg)
+          (Printf.sprintf "expected %s but got %s"
+             (ty_to_string exp) (ty_to_string act))
+    | Failure msg -> Result.error msg
   in
   match term with
   | Result.Error _ as e -> e
   | Result.Ok term -> begin
       warn_term_vars sq term ;
-      match get_stmt_clearly sq h with
-      | Result.Error e -> Result.error (Cut_from_stmt e)
+      match get_stmt_clearly env sq h with
+      | Result.Error e -> Result.error e
       | Result.Ok (sq, hstmt) -> begin
-          match get_stmt_clearly sq arg with
-          | Result.Error e -> Result.error (Cut_from_stmt e)
+          match get_stmt_clearly env sq arg with
+          | Result.Error e -> Result.error e
           | Result.Ok (sq, argstmt) -> begin
               match hstmt, argstmt with
               | Obj (obj_h1, _), Obj (obj_h2, _) ->
                   map_tactic_failure
-                    (fun msg -> Cut_from_tactic_failure msg)
                     (fun () ->
                       Result.ok
                         (keep_active sq
@@ -1571,28 +1528,21 @@ let cut_from sq ?hint h arg term
                               (alt_for_subgoal ?hint 0)
                               (object_cut_from obj_h1 obj_h2
                                  term))))
-              | _, _ -> Result.error Cut_from_not_object
+              | _, _ -> Result.error
+                "The cut command can only be used on \
+       hypotheses of the form {...}"
             end
         end
     end
 
-(* Search cut *)
-
-type search_cut_error =
-  | Search_cut_stmt of stmt_error
-  | Search_cut_not_object
-  | Search_cut_tactic_failure of string
-
-let search_cut sq ?hint h
-    : (sequent, search_cut_error) result =
+let search_cut env sq ?hint h : (sequent, string) result =
   warn_clearable sq h ;
-  match get_stmt_clearly sq h with
-  | Result.Error e -> Result.error (Search_cut_stmt e)
+  match get_stmt_clearly env sq h with
+  | Result.Error e -> Result.error e
   | Result.Ok (sq, ht) -> begin
       match ht with
       | Obj (obj, _) ->
           map_tactic_failure
-            (fun msg -> Search_cut_tactic_failure msg)
             (fun () ->
               Result.ok
                 (keep_active sq
@@ -1600,194 +1550,71 @@ let search_cut sq ?hint h
                       (alt_for_subgoal ?hint 0)
                       (Obj
                          (Tactics.search_cut
-                            ~search_goal:(search_goal sq) obj,
+                            ~search_goal:(search_goal env sq) obj,
                           Irrelevant)))))
-      | _ -> Result.error Search_cut_not_object
+      | _ -> Result.error
+          "Cut can only be used on hypotheses of the form {... |- ...}"
     end
 
-(* Search: closing tactic, so the result is a subgoal list *)
-
-type search_error =
-  | Search_failed
-  | Search_tactic_failure of string
-
-let search sq ?depth ~witness ~handle_witness ()
-    : (sequent list, search_error) result =
+let search env sq ?depth ~witness ~handle_witness ()
+    : (sequent list, string) result =
   warn_witness sq witness ;
   match
-    (try Result.ok (search_goal_witness sq ?depth sq.goal witness)
+    (try Result.ok (search_goal_witness env sq ?depth sq.goal witness)
      with Failure msg ->
-       Result.error (Search_tactic_failure msg))
+       Result.error msg)
   with
   | Result.Error _ as e -> e
-  | Result.Ok None -> Result.error Search_failed
+  | Result.Ok None -> Result.error "Search failed"
   | Result.Ok (Some w) ->
       handle_witness w ;
       Result.ok []
 
-(* Assemble named subgoals from cores paired with the bind
-   state each one owns. The first stays focused and its
-   binds are installed globally. With
-   [~mainline:n], the last [n] cores are mainline
-   continuations: like [add_subgoals ~mainline] they
-   keep the base name (bumping [next_subgoal_id]) instead of
-   being numbered. *)
-let build_subgoals_full ?(mainline = 0) sq subs =
-  let n_ob = List.length subs - mainline in
-  let named =
-    List.mapi
-      (fun i (core, _, _) ->
-        if mainline = 0 && n_ob <= 1 then core
-        else if i < n_ob then
-          let idx = sq.next_subgoal_id + i in
-          let name =
-            if sq.name = "" then string_of_int idx
-            else sq.name ^ "." ^ string_of_int idx
-          in
-          { core with name ; next_subgoal_id = 1 }
-        else
-          { core with
-            next_subgoal_id = sq.next_subgoal_id + n_ob })
-      subs
-  in
-  let states =
-    List.map (fun (_, bs, schem) -> (bs, schem)) subs
-  in
-  let result =
-    List.mapi
-      (fun i core ->
-        if i = 0 then
-          { core with active = true ; activate = noop }
-        else
-          let bs, schem = List.nth states i in
-          { core with
-            active = false ;
-            activate =
-              (fun () ->
-                Term.set_bind_state bs ;
-                Term.schematic_instantiations := schem) })
-      named
-  in
-  begin match states with
-  | [] -> result
-  | (bs, schem) :: _ ->
-      Term.set_bind_state bs ;
-      Term.schematic_instantiations := schem ;
-      result
-  end
-
-(* Attach activations to subgoal cores built under one bind
-   state: the first stays focused, the rest go inactive.
-   [name_subgoals] keeps driver order. *)
-let build_subgoals sq schem bs cores =
-  build_subgoals_full sq
-    (List.map (fun core -> (core, bs, schem)) cores)
-
-(* Apply *)
-
-type apply_error =
-  | Apply_stmt of stmt_error
-  | Apply_unknown_with_var of id
-  | Apply_type_error of string
-  | Apply_restriction of string
-  | Apply_logic_variable
-  | Apply_rename of rename_hint_error
-  | Apply_tactic_failure of string
-
-let toplevel_bindings stmt =
-  let rec aux = function
-    | Binding (Forall, tids, t) -> tids @ aux t
-    | Binding (Nabla, tids, t) -> tids @ aux t
-    | _ -> []
-  in
-  aux stmt
-
-let type_apply_withs sq stmt ws =
+let type_apply_withs env sq stmt ws =
   List.fold_left
     (fun acc (id, t) ->
       match acc with
       | Result.Error _ as e -> e
       | Result.Ok typed -> begin
           match List.assoc_opt id (toplevel_bindings stmt) with
-          | None ->
-              Result.error (Apply_unknown_with_var id)
+          | None -> Result.error (Printf.sprintf "Unknown variable %s" id)
           | Some ty -> begin
               try
-                let t =
-                  type_uterm ~expected_ty:ty ~sr:!sr ~sign:!sign
-                    ~ctx:sq.vars t
-                in
+                let t = Frame.Typing.type_uterm ~expected_ty:ty env ~ctx:sq.vars t in
                 warn_term_vars sq t ;
                 Result.ok (typed @ [(id, t)])
               with
               | TypeInferenceFailure (exp, act, _) ->
                   Result.error
-                    (Apply_type_error
-                       (Printf.sprintf "expected %s but got %s"
-                          (ty_to_string exp) (ty_to_string act)))
+                    (Printf.sprintf "expected %s but got %s"
+                       (ty_to_string exp) (ty_to_string act))
               | Failure msg ->
-                  Result.error (Apply_type_error msg)
+                  Result.error msg
             end
         end)
     (Result.ok []) ws
 
-let check_no_restrictions term =
-  let rec aux t nested =
-    match t with
-    | Binding (Forall, _, body) -> aux body true
-    | Binding (Nabla, _, body) -> aux body true
-    | Arrow (left, right) ->
-        begin match aux left true with
-        | Result.Error _ as e -> e
-        | Result.Ok () -> aux right true
-        end
-    | Obj (_, Smaller _)
-    | Obj (_, Equal _)
-    | Pred (_, Smaller _)
-    | Pred (_, Equal _) ->
-        if nested then
-          Result.error
-            (Printf.sprintf
-               "Inductive restrictions must not occur \
-                in strict subterms:\n%s"
-               (metaterm_to_string term))
-        else Result.ok ()
-    | Pred (_, CoSmaller _)
-    | Pred (_, CoEqual _) ->
-        Result.error
-          "Co-Inductive restrictions must not be present"
-    | _ -> Result.ok ()
-  in
-  aux term false
-
-let has_logic_variable term =
-  metaterm_vars_alist Logic term <> []
-
-(* Partition obligations into those still needing proof and
-   those discharged by search. Successful searches leave no
-   bindings behind, so all remaining obligations share one
-   bind state. *)
-let partition_obligations sq ?depth obligations =
+let partition_obligations env sq ?depth obligations =
   List.fold_left
     (fun (left, right) g ->
-      match search_goal_witness sq ?depth g WMagic with
+      match search_goal_witness env sq ?depth g WMagic with
       | Some w -> (left, (g, w) :: right)
       | None -> (g :: left, right))
     ([], []) obligations
   |> fun (left, right) -> (List.rev left, List.rev right)
 
-let apply sq ?depth ?hint ?(term_witness = ignore) h args ws
-    : (sequent list, apply_error) result =
+let apply env sq ?depth ?hint ?(term_witness = ignore) h args ws
+    : (sequent list, string) result =
   warn_clearable sq h ;
   List.iter (warn_clearable sq) args ;
-  match get_stmt_clearly sq h with
-  | Result.Error e -> Result.error (Apply_stmt e)
+  match get_stmt_clearly env sq h with
+  | Result.Error e -> Result.error e
   | Result.Ok (sq, stmt) ->
       let rec resolve_args sq acc = function
         | [] -> Result.ok (sq, List.rev acc)
         | arg :: rest -> begin
-            match get_arg_clearly sq arg with
-            | Result.Error e -> Result.error (Apply_stmt e)
+            match get_arg_clearly env sq arg with
+            | Result.Error e -> Result.error e
             | Result.Ok (sq, a) -> resolve_args sq (a :: acc) rest
           end
       in
@@ -1805,8 +1632,7 @@ let apply sq ?depth ?hint ?(term_witness = ignore) h args ws
                     | Some t -> begin
                         match check_no_restrictions t with
                         | Result.Error msg ->
-                            Result.error
-                              (Apply_restriction msg)
+                            Result.error msg
                         | Result.Ok () -> Result.ok ()
                       end
                   end)
@@ -1815,36 +1641,24 @@ let apply sq ?depth ?hint ?(term_witness = ignore) h args ws
           begin match restriction with
           | Result.Error _ as e -> e
           | Result.Ok () -> begin
-              match type_apply_withs sq stmt ws with
+              match type_apply_withs env sq stmt ws with
               | Result.Error _ as e -> e
               | Result.Ok ws ->
                   map_tactic_failure
-                    (fun msg -> Apply_tactic_failure msg)
                     (fun () ->
+                      let sr = Frame.get_sr env in
                       let result, obligations =
-                        Tactics.apply_with ~sr:!sr stmt args ws
+                        Tactics.apply_with ~sr stmt args ws
                       in
                       let remaining, witnessed =
-                        partition_obligations sq ?depth
-                          obligations
+                        partition_obligations env sq ?depth obligations
                       in
-                      if
-                        List.exists has_logic_variable
-                          obligations
-                      then Result.error Apply_logic_variable
+                      if List.exists has_logic_variable obligations
+                      then Result.error logic_variable_message
                       else if has_logic_variable result then
-                        Result.error Apply_logic_variable
+                        Result.error logic_variable_message
                       else begin
                         List.iter term_witness witnessed ;
-                        (* Obligation subgoals own the binds from
-                           before [recursive_metaterm_case]:
-                           focusing one restores them, rolling back
-                           any bindings the case analysis performed
-                           (as do [Prover]'s subgoal closures). The
-                           mainline owns the state from after. *)
-                        let schem_ob =
-                          !Term.schematic_instantiations
-                        in
                         let bs_ob = Term.get_bind_state () in
                         let subgoal_of_goal g =
                           { sq with
@@ -1852,13 +1666,11 @@ let apply sq ?depth ?hint ?(term_witness = ignore) h args ws
                             origin = make_origin ~base:sq ~base_goal:g
                                 ~raw_bind_state:bs_ob () }
                         in
-                        let ob_cores =
-                          List.map subgoal_of_goal remaining
-                        in
+                        let ob_cores = List.map subgoal_of_goal remaining in
                         let mainline =
                           match
                             recursive_metaterm_case
-                              ~used:sq.vars ~sr:!sr result
+                              ~used:sq.vars ~sr result
                           with
                           | None -> Result.ok []
                           | Some c ->
@@ -1867,15 +1679,11 @@ let apply sq ?depth ?hint ?(term_witness = ignore) h args ws
                                 alt_for_subgoal ?hint
                                   (List.length remaining)
                               in
-                              let core =
-                                { sq with goal = sq.goal }
-                              in
+                              let core = { sq with goal = sq.goal } in
                               let core =
                                 List.fold_left
-                                  (fun sq v ->
-                                    add_if_new_var sq v)
-                                  core
-                                  c.stateless_new_vars
+                                  (fun sq v -> add_if_new_var sq v)
+                                  core c.stateless_new_vars
                               in
                               let core =
                                 add_hyps_with_hint core tactic_alt
@@ -1886,12 +1694,8 @@ let apply sq ?depth ?hint ?(term_witness = ignore) h args ws
                                   ~base:sq ()
                               with
                               | Result.Error e ->
-                                  Result.error (Apply_rename e)
+                                  Result.error e
                               | Result.Ok (core, renames) ->
-                                  (* Rewrite the current binds with
-                                     the renames so that the global
-                                     bind state stays consistent
-                                     with the renamed mainline. *)
                                   Term.set_bind_state
                                     (rename_bind_state renames raw_bs) ;
                                   let origin =
@@ -1902,25 +1706,21 @@ let apply sq ?depth ?hint ?(term_witness = ignore) h args ws
                                       ?tactic_alt ()
                                   in
                                   Result.ok [{ core with origin }]
-                            end
+                              end
                         in
                         begin match mainline with
                         | Result.Error _ as e -> e
                         | Result.Ok mainline ->
-                            let schem_main =
-                              !Term.schematic_instantiations
-                            in
                             let bs_main = Term.get_bind_state () in
                             build_subgoals_full
                               ~mainline:(List.length mainline)
                               sq
                               ((List.map
-                                  (fun core ->
-                                    (core, bs_ob, schem_ob))
+                                  (fun core -> (core, bs_ob))
                                   ob_cores)
                                @ (List.map
                                     (fun core ->
-                                      (core, bs_main, schem_main))
+                                      (core, bs_main))
                                     mainline))
                             |> Result.ok
                         end
@@ -1929,74 +1729,57 @@ let apply sq ?depth ?hint ?(term_witness = ignore) h args ws
           end
       end
 
-(* Backchain *)
-
-type backchain_error =
-  | Backchain_stmt of stmt_error
-  | Backchain_unknown_with_var of id
-  | Backchain_type_error of string
-  | Backchain_logic_variable
-  | Backchain_tactic_failure of string
-
-let type_backchain_withs sq stmt ws =
+let type_backchain_withs env sq stmt ws =
   let bindings = toplevel_bindings stmt in
-  let nctx =
-    List.map term_to_pair (metaterm_support sq.goal)
-  in
+  let nctx = List.map term_to_pair (metaterm_support sq.goal) in
   List.fold_left
     (fun acc (id, t) ->
       match acc with
       | Result.Error _ as e -> e
       | Result.Ok typed -> begin
           match List.assoc_opt id bindings with
-          | None ->
-              Result.error (Backchain_unknown_with_var id)
+          | None -> Result.error (Printf.sprintf "Unknown variable %s" id)
           | Some ty -> begin
               try
                 let t =
-                  type_uterm ~expected_ty:ty ~sr:!sr
-                    ~sign:!sign ~ctx:(nctx @ sq.vars) t
+                  Frame.Typing.type_uterm ~expected_ty:ty env ~ctx:(nctx @ sq.vars) t
                 in
                 warn_term_vars sq t ;
                 Result.ok (typed @ [(id, t)])
               with
               | TypeInferenceFailure (exp, act, _) ->
                   Result.error
-                    (Backchain_type_error
-                       (Printf.sprintf "expected %s but got %s"
-                          (ty_to_string exp)
-                          (ty_to_string act)))
+                    (Printf.sprintf "expected %s but got %s"
+                       (ty_to_string exp) (ty_to_string act))
               | Failure msg ->
-                  Result.error (Backchain_type_error msg)
+                  Result.error msg
             end
         end)
     (Result.ok []) ws
 
-let backchain sq ?depth ?(term_witness = ignore) h ws
-    : (sequent list, backchain_error) result =
+let backchain env sq ?depth ?(term_witness = ignore) h ws
+    : (sequent list, string) result =
   warn_clearable sq h ;
-  match get_stmt_clearly sq h with
-  | Result.Error e -> Result.error (Backchain_stmt e)
+  match get_stmt_clearly env sq h with
+  | Result.Error e -> Result.error e
   | Result.Ok (sq, stmt) -> begin
-      match type_backchain_withs sq stmt ws with
+      match type_backchain_withs env sq stmt ws with
       | Result.Error _ as e -> e
       | Result.Ok ws ->
           map_tactic_failure
-            (fun msg -> Backchain_tactic_failure msg)
             (fun () ->
               let obligations =
-                Tactics.backchain_with ~sr:!sr stmt ws sq.goal
+                Tactics.backchain_with ~sr:(Frame.get_sr env) stmt ws sq.goal
               in
               let remaining, witnessed =
-                partition_obligations sq ?depth obligations
+                partition_obligations env sq ?depth obligations
               in
               if List.exists has_logic_variable obligations then
-                Result.error Backchain_logic_variable
+                Result.error logic_variable_message
               else begin
                 List.iter term_witness witnessed ;
-                let schem = !Term.schematic_instantiations in
                 let bs = Term.get_bind_state () in
-                build_subgoals sq schem bs
+                build_subgoals sq bs
                   (List.map
                      (fun g ->
                        { sq with
@@ -2008,36 +1791,22 @@ let backchain sq ?depth ?(term_witness = ignore) h ws
               end)
     end
 
-(* Case analysis *)
-
-type case_error =
-  | Case_stmt of stmt_error
-  | Case_undefined_atom
-  | Case_rename of rename_hint_error
-  | Case_tactic_failure of string
-
-(* Raw case split: resolve (and possibly delete) the
-   statement, then run [Tactics.case], returning the updated
-   sequent alongside the raw cases. Used by [case] and by
-   compute, which manages naming and bind states itself. *)
-let case_raw sq h
-    : ((sequent * Tactics.case list), case_error) result =
-  (* NB: support is computed before resolving (and possibly
-     deleting) the cased statement. *)
+let case_raw env sq h
+    : ((sequent * Tactics.case list), string) result =
   let global_support =
     List.flatten_map metaterm_support
       (List.map (fun h -> h.term) sq.hyps)
     @ metaterm_support sq.goal
   in
-  match get_stmt_clearly sq h with
-  | Result.Error e -> Result.error (Case_stmt e)
+  match get_stmt_clearly env sq h with
+  | Result.Error e -> Result.error e
   | Result.Ok (sq, term) ->
       let defs =
-        try Result.ok (def_unfold term)
+        try Result.ok (def_unfold env term)
         with Failure msg ->
           if msg = "Cannot perform case-analysis on undefined atom"
-          then Result.error Case_undefined_atom
-          else Result.error (Case_tactic_failure msg)
+          then Result.error "Cannot perform case-analysis on undefined atom"
+          else Result.error msg
       in
       begin match defs with
       | Result.Error _ as e -> e
@@ -2046,20 +1815,20 @@ let case_raw sq h
           try
             Result.ok
               ( sq,
-                Tactics.case ~used:sq.vars ~sr:!sr
-                  ~clauses:!clauses ~mutual ~defs
+                Tactics.case ~used:sq.vars ~sr:(Frame.get_sr env)
+                  ~clauses:(Frame.get_clauses env) ~mutual ~defs
                   ~global_support term )
           with e -> begin
             Term.set_scoped_bind_state state ;
             match tactic_failure_message e with
-            | Some msg -> Result.error (Case_tactic_failure msg)
+            | Some msg -> Result.error msg
             | None -> raise e
           end
       end
 
-let case sq ?hint h : (sequent list, case_error) result =
+let case env sq ?hint h : (sequent list, string) result =
   warn_clearable sq h ;
-  match case_raw sq h with
+  match case_raw env sq h with
   | Result.Error _ as e -> e
   | Result.Ok (sq, cases) -> begin
       let rec build i acc = function
@@ -2076,26 +1845,15 @@ let case sq ?hint h : (sequent list, case_error) result =
                 c.new_hyps
             in
             begin match
-              (* Install this case's binds first so that
-                 dereferencing during renaming below uses
-                 this subgoal's own bindings. *)
               Term.set_bind_state c.bind_state ;
               rename_new_vars core
                 ?alt:(alt_for_subgoal ?hint i)
                 ~base:sq ()
             with
             | Result.Error e ->
-                Result.error (Case_rename e)
+                Result.error e
             | Result.Ok (core, renames) ->
-                (* Rewrite the stored binds with the renames so
-                   that focusing this subgoal later restores
-                   bindings consistent with the renamed sequent.
-                   Without this, dereferencing mentions
-                   pre-rename variables absent from the
-                   sequent's variable list. *)
                 let binds = rename_bind_state renames c.bind_state in
-                (* Install the (renamed) case binds for the
-                   dereference-sensitive update below. *)
                 Term.set_bind_state binds ;
                 let core = update_self_bound_vars core in
                 let origin =
@@ -2111,10 +1869,7 @@ let case sq ?hint h : (sequent list, case_error) result =
       begin match build 0 [] cases with
       | Result.Error _ as e -> e
       | Result.Ok cores ->
-          let schem = !Term.schematic_instantiations in
-          let named =
-            name_subgoals sq (List.map fst cores)
-          in
+          let named = name_subgoals sq (List.map fst cores) in
           let bss = List.map snd cores in
           List.mapi
             (fun i core ->
@@ -2126,8 +1881,7 @@ let case sq ?hint h : (sequent list, case_error) result =
                   active = false ;
                   activate =
                     (fun () ->
-                      Term.set_bind_state bs ;
-                      Term.schematic_instantiations := schem) })
+                      Term.set_bind_state bs) })
             named
           |> Result.ok
           |> fun r ->
@@ -2135,29 +1889,14 @@ let case sq ?hint h : (sequent list, case_error) result =
           | [] -> r
           | (_, first_bs) :: _ ->
               Term.set_bind_state first_bs ;
-              Term.schematic_instantiations := schem ;
               r
           end
       end
     end
 
-(* Assert / monotone share [delay_mainline]: either the
-   detour is searched away (one subgoal) or it is stacked
-   behind the mainline (two subgoals, detour first). *)
-
-(* [delay_mainline] either discharges the detour immediately
-   ([Solved]: an in-place hypothesis addition like other
-   single-result tactics, with no normalization) or stacks
-   the detour in front of the mainline ([Delayed]:
-   branching, normalized on focus). *)
-
-type delayed =
-  | Solved of sequent
-  | Delayed of sequent list
-
-let delay_mainline sq ?hint ?depth new_hyp detour_goal
-    : (delayed, rename_hint_error) result =
-  if depth <> Some 0 && search_goal sq ?depth detour_goal then
+let delay_mainline env sq ?hint ?depth new_hyp detour_goal
+    : (delayed, string) result =
+  if depth <> Some 0 && search_goal env sq ?depth detour_goal then
     Result.ok
       (Solved
          (keep_active sq
@@ -2192,13 +1931,7 @@ let delay_mainline sq ?hint ?depth new_hyp detour_goal
             origin = make_origin ~base:sq ~new_hyps:[new_hyp]
                 ~raw_bind_state:raw_bs ?tactic_alt () }
         in
-        let schem = !Term.schematic_instantiations in
-        (* Rewrite the stored binds with the renames so that
-           focusing the mainline later restores bindings
-           consistent with the renamed sequent. *)
-        let bs =
-          rename_bind_state renames raw_bs
-        in
+        let bs = rename_bind_state renames raw_bs in
         Result.ok
           (Delayed
              [{ detour with active = true ; activate = noop } ;
@@ -2206,47 +1939,29 @@ let delay_mainline sq ?hint ?depth new_hyp detour_goal
                 active = false ;
                 activate =
                   (fun () ->
-                    Term.set_bind_state bs ;
-                    Term.schematic_instantiations := schem) }])
+                    Term.set_bind_state bs) }])
     end
 
-type assert_error =
-  | Assert_type_error of string
-  | Assert_rename of rename_hint_error
-
-let assert_hyp sq ?hint ?depth term
-    : (delayed, assert_error) result =
+let assert_hyp env sq ?hint ?depth term : (delayed, string) result =
   let typed =
-    try
-      Result.ok
-        (type_umetaterm ~sr:!sr ~sign:!sign ~ctx:sq.vars term)
+    try Result.ok (Frame.Typing.type_umetaterm env ~ctx:sq.vars term)
     with
     | TypeInferenceFailure (exp, act, _) ->
         Result.error
-          (Assert_type_error
-             (Printf.sprintf "expected %s but got %s"
-                (ty_to_string exp) (ty_to_string act)))
-    | Failure msg -> Result.error (Assert_type_error msg)
+          (Printf.sprintf "expected %s but got %s"
+             (ty_to_string exp) (ty_to_string act))
+    | Failure msg -> Result.error msg
   in
   match typed with
   | Result.Error _ as e -> e
   | Result.Ok t ->
       warn_metaterm_vars sq t ;
-      delay_mainline sq ?hint ?depth t t
-      |> Result.map_error (fun e -> Assert_rename e)
+      delay_mainline env sq ?hint ?depth t t
 
-type monotone_error =
-  | Monotone_stmt of stmt_error
-  | Monotone_not_object
-  | Monotone_type_error of string
-  | Monotone_rename of rename_hint_error
-  | Monotone_tactic_failure of string
-
-let monotone sq ?hint h t
-    : (delayed, monotone_error) result =
+let monotone env sq ?hint h t : (delayed, string) result =
   warn_clearable sq h ;
-  match get_stmt_clearly sq h with
-  | Result.Error e -> Result.error (Monotone_stmt e)
+  match get_stmt_clearly env sq h with
+  | Result.Error e -> Result.error e
   | Result.Ok (sq, ht) -> begin
       match ht with
       | Obj (obj, r) ->
@@ -2258,30 +1973,25 @@ let monotone sq ?hint h t
                 ntids
           in
           let typed =
-            try
-              Result.ok
-                (type_uterm ~expected_ty:olistty ~sr:!sr
-                   ~sign:!sign ~ctx t)
+            try Result.ok (Frame.Typing.type_uterm ~expected_ty:olistty env ~ctx t)
             with
             | TypeInferenceFailure (exp, act, _) ->
                 Result.error
-                  (Monotone_type_error
-                     (Printf.sprintf "expected %s but got %s"
-                        (ty_to_string exp) (ty_to_string act)))
+                  (Printf.sprintf "expected %s but got %s"
+                     (ty_to_string exp) (ty_to_string act))
             | Failure msg ->
-                Result.error (Monotone_type_error msg)
+                Result.error msg
           in
           begin match typed with
           | Result.Error _ as e -> e
           | Result.Ok t ->
               warn_term_vars sq t ;
               map_tactic_failure
-                (fun msg -> Monotone_tactic_failure msg)
                 (fun () ->
                   let new_obj =
                     { obj with context = Context.normalize [t] }
                   in
-                  delay_mainline sq ?hint
+                  delay_mainline env sq ?hint
                     (Obj (new_obj, r))
                     (Binding
                        ( Forall,
@@ -2290,32 +2000,25 @@ let monotone sq ?hint h t
                            ( member (Term.const "X" oty)
                                (Context.context_to_term
                                   obj.context),
-                             member (Term.const "X" oty) t ) ))
-                  |> Result.map_error (fun e ->
-                      Monotone_rename e))
+                             member (Term.const "X" oty) t ) )))
         end
-      | _ -> Result.error Monotone_not_object
+      | _ -> Result.error
+          "The monotone command can only be used on hypotheses \
+       of the form {...}"
     end
 
-(* Unfold *)
-
-type unfold_error =
-  | Unfold_tactic_failure of string
-
-let unfold sq clause_sel sol_sel
-    : (sequent list, unfold_error) result =
+let unfold env sq clause_sel sol_sel : (sequent list, string) result =
   map_tactic_failure
-    (fun msg -> Unfold_tactic_failure msg)
     (fun () ->
-      let mdefs = def_unfold sq.goal in
+      let mdefs = def_unfold env sq.goal in
       let goals =
-        Tactics.unfold ~sr:!sr ~used:sq.vars ~mdefs clause_sel
+        Tactics.unfold ~get_clause:(Frame.get_clause env)
+          ~sr:(Frame.get_sr env) ~used:sq.vars ~mdefs clause_sel
           sol_sel sq.goal
         |> List.flatten_map and_to_list
       in
-      let schem = !Term.schematic_instantiations in
       let bs = Term.get_bind_state () in
-      build_subgoals sq schem bs
+      build_subgoals sq bs
         (List.map
            (fun g ->
              { sq with
@@ -2325,32 +2028,8 @@ let unfold sq clause_sel sol_sel
            goals)
       |> Result.ok)
 
-(* Skip (infallible, closes the goal). The [skip_seen] flag
-   lives in [proof_state]; the scheduler sets it when
-   installing this result. *)
-let skip _sq = []
-
-let theorem sq thm = keep_active sq { sq with goal = thm }
-
-(* Saturate: fchain-style forward reasoning. Like the other
-   branching tactics, the result is a subgoal list in driver
-   order, except Or-splits in [release] are expanded eagerly
-   (depth-first, as if focused immediately) since subgoals
-   here are plain values without continuations. A branch that
-   derives [False] contributes nothing, closing its subgoal. *)
-
-exception SaturateSuccess
-
-let is_ground f = metaterm_vars_alist Logic f = []
-
-type saturate_error =
-  | Unknown_saturate_lemma of id
-  | Saturate_rename of rename_hint_error
-  | Saturate_tactic_failure of string
-
 type saturate_case = {
   binds : Term.bind_state ;
-  schem : Term.tysub ;
   vars : (id * term) list ;
   hyps : metaterm list ;
   ts : int ;
@@ -2361,20 +2040,20 @@ type focus_outcome =
   | NoRelease
   | Released of saturate_case list
 
-let saturate sq ?hint ?depth lemmas
-    : (sequent list, saturate_error) result =
+let saturate env sq ?hint ?depth lemmas
+    : (sequent list, string) result =
   List.iter (warn_hyp_name sq) lemmas ;
+  let sr = Frame.get_sr env in
   let focus_lemmas =
     List.fold_left
       (fun acc name ->
         match acc with
         | Result.Error _ as e -> e
         | Result.Ok l -> begin
-            match get_hyp_or_lemma sq name with
+            match get_hyp_or_lemma env sq name with
             | Result.Error _ ->
-                (* Only [Unknown_stmt] is reachable here:
-                   [tys] default to fresh variables. *)
-                Result.error (Unknown_saturate_lemma name)
+                Result.error
+                  (Printf.sprintf "Could not find hypothesis or lemma %s" name)
             | Result.Ok form -> Result.ok (l @ [form])
           end)
       (Result.ok []) lemmas
@@ -2383,15 +2062,12 @@ let saturate sq ?hint ?depth lemmas
   | Result.Error _ as e -> e
   | Result.Ok focus_lemmas ->
       map_tactic_failure
-        (fun msg -> Saturate_tactic_failure msg)
         (fun () ->
           let depth0 =
             match depth with
             | None -> List.length lemmas
             | Some depth -> depth
           in
-          (* Saturate does not handle nabla, so everything is
-             raised over the global support, computed once. *)
           let global_support =
             (List.flatten_map
                (fun (h : hyp) -> metaterm_support h.term)
@@ -2406,7 +2082,7 @@ let saturate sq ?hint ?depth lemmas
               incr index ;
               i
           in
-          let leaf_with_origin sq bs schem =
+          let leaf_with_origin sq bs =
             let sq =
               match sq.origin with
               | Some _ -> sq
@@ -2414,15 +2090,14 @@ let saturate sq ?hint ?depth lemmas
                   { sq with
                     origin = make_origin ~base:sq ~raw_bind_state:bs () }
             in
-            Ok [(sq, bs, schem)]
+            Ok [(sq, bs)]
           in
           let rec loop sq depth ts =
             let orig = sq.origin in
             let sq = { (clear_duplicates sq) with origin = orig } in
             if depth <= 0 then
               let bs = Term.get_bind_state () in
-              let schem = !Term.schematic_instantiations in
-              leaf_with_origin sq bs schem
+              leaf_with_origin sq bs
             else
               let foci = List.map normalize focus_lemmas in
               try_foci sq foci depth ts
@@ -2430,8 +2105,7 @@ let saturate sq ?hint ?depth lemmas
             match foci with
             | [] ->
                 let bs = Term.get_bind_state () in
-                let schem = !Term.schematic_instantiations in
-                leaf_with_origin sq bs schem
+                leaf_with_origin sq bs
             | focus :: rest ->
                 let state = Term.get_scoped_bind_state () in
                 begin match multifocus sq ~ts [] [focus] with
@@ -2446,7 +2120,6 @@ let saturate sq ?hint ?depth lemmas
             | [] -> Ok []
             | c :: rest ->
                 Term.set_bind_state c.binds ;
-                Term.schematic_instantiations := c.schem ;
                 let alt = alt_for_subgoal ?hint c.index in
                 let core =
                   List.fold_left
@@ -2456,11 +2129,8 @@ let saturate sq ?hint ?depth lemmas
                 let core = add_hyps_with_hint core alt c.hyps in
                 begin match rename_new_vars core ?alt ~base:sq () with
                 | Result.Error e ->
-                    Result.error (Saturate_rename e)
+                    Result.error e
                 | Result.Ok (core, renames) ->
-                    (* Rewrite the installed binds with the renames
-                       to keep them consistent with the renamed
-                       sequent. *)
                     Term.set_bind_state
                       (rename_bind_state renames
                          (Term.get_bind_state ())) ;
@@ -2500,29 +2170,25 @@ let saturate sq ?hint ?depth lemmas
                     (release sq ~ts ~nvs:[] ~nhs:[] to_release)
             | form :: live -> begin
                 match form with
-                | True -> multifocus sq ~ts:ts dead live
                 | Arrow (f1, f2) ->
                     let cases = ref [] in
                     let add_proof _ts =
-                      let f1 =
-                        Metaterm.map_terms Term.deep_copy f1
-                      in
-                      let f2 =
-                        Metaterm.map_terms Term.deep_copy f2
-                      in
+                      let f1 = normalize f1 in
+                      let f2 = normalize f2 in
+                      let f1 = Metaterm.map_terms Term.deep_copy f1 in
+                      let f2 = Metaterm.map_terms Term.deep_copy f2 in
                       if is_ground f1 then
                         cases := (f1, f2) :: !cases
                     in
                     purepos sq ~ts ~succ:add_proof f1 ;
                     let live =
-                      List.rev_map (fun (_, f2) -> f2) !cases
-                      @ live
+                      List.rev_map (fun (_, f2) -> f2) !cases @ live
                     in
                     multifocus sq ~ts:ts dead live
                 | Binding (Forall, vs, form) ->
                     let ts = ts + 1 in
                     let alist =
-                      fresh_nameless_alist ~sr:!sr
+                      fresh_nameless_alist ~sr
                         ~support:global_support ~tag:Logic ~ts vs
                     in
                     let form =
@@ -2547,7 +2213,7 @@ let saturate sq ?hint ?depth lemmas
                   ~succ:(fun ts -> purepos sq ~ts ~succ f2)
             | Binding (Exists, vs, form) ->
                 let alist =
-                  fresh_nameless_alist ~sr:!sr
+                  fresh_nameless_alist ~sr
                     ~support:global_support ~tag:Logic ~ts vs
                 in
                 let form =
@@ -2568,8 +2234,7 @@ let saturate sq ?hint ?depth lemmas
                   | _ -> ()
                 end
                   (List.unique
-                     ~cmp:(fun (h1 : hyp) (h2 : hyp) ->
-                       h1.term = h2.term)
+                     ~cmp:(fun (h1 : hyp) (h2 : hyp) -> h1.term = h2.term)
                      sq.hyps)
             | Arrow _ | Binding _ | Obj _ -> ()
           and release sq ~ts ~nvs ~nhs forms =
@@ -2578,7 +2243,6 @@ let saturate sq ?hint ?depth lemmas
                 let nvs = List.rev nvs in
                 let nhs = List.rev nhs in
                 [{ binds = Term.get_bind_state () ;
-                   schem = !Term.schematic_instantiations ;
                    vars = nvs ;
                    hyps = nhs ;
                    ts = ts ;
@@ -2589,25 +2253,19 @@ let saturate sq ?hint ?depth lemmas
                 | False -> []
                 | Or (f1, f2) ->
                     let state = Term.get_scoped_bind_state () in
-                    let cs1 =
-                      release sq ~ts ~nvs ~nhs (f1 :: forms)
-                    in
+                    let cs1 = release sq ~ts ~nvs ~nhs (f1 :: forms) in
                     Term.set_scoped_bind_state state ;
-                    let cs2 =
-                      release sq ~ts ~nvs ~nhs (f2 :: forms)
-                    in
+                    let cs2 = release sq ~ts ~nvs ~nhs (f2 :: forms) in
                     cs1 @ cs2
                 | And (f1, f2) ->
                     release sq ~ts ~nvs ~nhs (f1 :: f2 :: forms)
                 | Binding (Exists, vs, form) ->
                     let (alist, vars) =
-                      fresh_raised_alist ~sr:!sr
+                      fresh_raised_alist ~sr
                         ~support:global_support
                         ~used:(nvs @ sq.vars) ~tag:Eigen vs
                     in
-                    let nvs =
-                      List.rev_map term_to_pair vars @ nvs
-                    in
+                    let nvs = List.rev_map term_to_pair vars @ nvs in
                     let form =
                       replace_metaterm_vars ~tag:Constant alist form
                     in
@@ -2619,9 +2277,7 @@ let saturate sq ?hint ?depth lemmas
                     with
                     | Some cpairs ->
                         let nhs =
-                          List.map
-                            (fun (t1, t2) -> Eq (t1, t2))
-                            cpairs @ nhs
+                          List.map (fun (t1, t2) -> Eq (t1, t2)) cpairs @ nhs
                         in
                         release sq ~ts ~nvs ~nhs forms
                     | None -> []
@@ -2629,8 +2285,7 @@ let saturate sq ?hint ?depth lemmas
                 | _ ->
                     let form = normalize form in
                     let nhs =
-                      if List.mem form nhs then nhs
-                      else form :: nhs
+                      if List.mem form nhs then nhs else form :: nhs
                     in
                     release sq ~ts ~nvs ~nhs forms
               end
@@ -2658,22 +2313,11 @@ type proof_state = {
   skip_seen : bool ;
 }
 
-type bullet_error =
-  | Bullet_already_active of string
-  | Wrong_bullet of { expected : string ; got : string }
-  | Unfocused_no_bullets
-  | No_focused_subgoal of string
-
 let start_proof sq =
   { focused = Some sq ; pending = [] ; bullets = [] ;
     skip_seen = false }
 
 (* Subgoal naming hints (hspec =>) *)
-
-type subgoal_spec_error =
-  | Not_at_subgoal_start
-  | Subgoal_spec_already_applied
-  | Subgoal_spec_rename of rename_hint_error
 
 let merge_alt ~(tactic_alt : Hint.alt option) (subgoal_alt : Hint.alt) =
   match tactic_alt with
@@ -2687,11 +2331,14 @@ let merge_alt ~(tactic_alt : Hint.alt option) (subgoal_alt : Hint.alt) =
       }
 
 let subgoal_spec sq (subgoal_alt : Hint.alt)
-    : (sequent, subgoal_spec_error) result =
+    : (sequent, string) result =
   match sq.origin with
-  | None -> Result.error Not_at_subgoal_start
+  | None ->
+      Result.error
+        "Subgoal naming hint (=>) can only be used at the start of a subgoal"
   | Some { spec_applied = true ; _ } ->
-      Result.error Subgoal_spec_already_applied
+      Result.error
+        "Subgoal naming hint (=>) has already been given for this subgoal"
   | Some orig ->
       let alt = merge_alt ~tactic_alt:orig.tactic_alt subgoal_alt in
       let saved_bs = Term.get_bind_state () in
@@ -2714,7 +2361,7 @@ let subgoal_spec sq (subgoal_alt : Hint.alt)
       begin match rename_new_vars core ~alt ~base:base_sq () with
       | Result.Error e ->
           Term.set_bind_state saved_bs ;
-          Result.error (Subgoal_spec_rename e)
+          Result.error e
       | Result.Ok (core, renames) ->
           Term.set_bind_state
             (rename_bind_state renames orig.raw_bind_state) ;
@@ -2755,11 +2402,13 @@ let is_completed st =
   && st.pending = []
   && st.bullets = []
 
-let bullet st b : (proof_state, bullet_error) result =
+let bullet st b : (proof_state, string) result =
   match st.focused with
   | Some _ ->
       if List.exists (fun f -> f.bullet = b) st.bullets then
-        Result.error (Bullet_already_active b)
+        Result.error
+          (Printf.sprintf
+             "Bullet %s is already active in an enclosing subgoal" b)
       else
         Result.ok
           { st with
@@ -2767,11 +2416,12 @@ let bullet st b : (proof_state, bullet_error) result =
             pending = [] }
   | None -> begin
       match st.bullets with
-      | [] -> Result.error Unfocused_no_bullets
+      | [] -> [%bug] "unfocused subgoal with empty bullet stack"
       | { bullet = expected ; siblings = next :: rest }
         :: stack_rest ->
           if b <> expected then
-            Result.error (Wrong_bullet { expected ; got = b })
+            Result.error
+              (Printf.sprintf "Wrong bullet %s: expected %s" b expected)
           else
             Result.ok
               { st with
@@ -2781,195 +2431,8 @@ let bullet st b : (proof_state, bullet_error) result =
                   { bullet = expected ; siblings = rest }
                   :: stack_rest }
       | { siblings = [] ; _ } :: _ ->
-          Result.error Unfocused_no_bullets
+          [%bug] "unfocused subgoal with empty bullet stack"
     end
-
-(* Error printers *)
-
-let string_of_stmt_error = function
-  | Unknown_stmt s ->
-      Printf.sprintf "Could not find hypothesis or lemma %s" s
-  | Extrude_unknown h ->
-      Printf.sprintf "Cannot extrude unknown hypothesis %s" h
-  | Lemma_arity { name ; expected ; got } ->
-      Printf.sprintf
-        "Lemma %s needs mappings for %d types but got %d"
-        name expected got
-  | Lemma_prop_arg s ->
-      Printf.sprintf "Type argument %s may not contain prop" s
-
-let string_of_rename_hint_error = function
-  | Bad_nominal_hint s ->
-      Printf.sprintf
-        "Hint %S is not a valid nominal constant name; use n<number>"
-        s
-  | Nominal_in_use s ->
-      Printf.sprintf
-        "Nominal hint %S is already free in the subgoal" s
-  | Reserved_nominal_hint s ->
-      Printf.sprintf "Hint %S is reserved for nominal constants" s
-
-let string_of_induction_error = function
-  | Coinductive_goal ->
-      "Induction within coinduction is not allowed"
-  | Arity_mismatch { expected ; got } ->
-      Printf.sprintf "Expecting %d induction arguments but got %d"
-        expected got
-  | Not_inductive s -> s
-  | Bad_induction_target s -> s
-  | Induction_tactic_failure s -> s
-
-let string_of_coinduction_error = function
-  | Inductive_inside ->
-      "Coinduction within induction is not allowed"
-  | Not_coinductive s -> s
-  | Bad_coinduction_target s -> s
-  | Coinduction_tactic_failure s -> s
-
-let string_of_split_error = function
-  | Needless_split -> "Needless use of split"
-
-let string_of_exists_error = function
-  | Not_existential ->
-      "Witness can only be given for an existential goal"
-  | Unresolvable_witness s ->
-      Printf.sprintf "Could not resolve existential witness %s" s
-  | Exists_type_error s -> s
-
-let string_of_clear_error = function
-  | Unknown_label h ->
-      Printf.sprintf "Unknown hypothesis or variable %s" h
-  | Strict_var_in_use h ->
-      Printf.sprintf
-        "Cannot clear strict uninstantiated variable %s" h
-  | Extrude_unknown h ->
-      Printf.sprintf "Cannot extrude unknown hypothesis %s" h
-
-let string_of_rename_error = function
-  | Lemma_clash s ->
-      Printf.sprintf "%S already refers to a lemma" s
-  | Hyp_clash s ->
-      Printf.sprintf
-        "%S already refers to an existing hypothesis" s
-  | Var_clash s ->
-      Printf.sprintf
-        "%S already refers to an existing variable" s
-  | Unknown_rename_label s ->
-      Printf.sprintf "Unknown variable or hypothesis label %S" s
-
-let string_of_permute_error = function
-  | Not_a_permutation -> "Not a permutation"
-  | Unknown_permute_hyp h ->
-      Printf.sprintf "Unknown hypothesis %s" h
-  | Permute_tactic_failure s -> s
-
-let string_of_inst_error = function
-  | Inst_stmt e -> string_of_stmt_error e
-  | Inst_not_object ->
-      "Cannot instantiate this hypothesis\n\
-      \ Instantiation can only be used on hypotheses of the form {...}"
-  | Inst_nominal_not_in_support n ->
-      Printf.sprintf "Nominal constant %s not in support" n
-  | Inst_type_error s -> s
-  | Inst_tactic_failure s -> s
-
-let string_of_cut_error = function
-  | Cut_stmt e -> string_of_stmt_error e
-  | Cut_not_object ->
-      "Cut can only be used on hypotheses of the form {...}"
-  | Cut_tactic_failure s -> s
-
-let string_of_cut_from_error = function
-  | Cut_from_stmt e -> string_of_stmt_error e
-  | Cut_from_not_object ->
-      "The cut command can only be used on \
-       hypotheses of the form {...}"
-  | Cut_from_type_error s -> s
-  | Cut_from_tactic_failure s -> s
-
-let string_of_search_cut_error = function
-  | Search_cut_stmt e -> string_of_stmt_error e
-  | Search_cut_not_object ->
-      "Cut can only be used on hypotheses of the form {... |- ...}"
-  | Search_cut_tactic_failure s -> s
-
-let string_of_search_error = function
-  | Search_failed -> "Search failed"
-  | Search_tactic_failure s -> s
-
-let string_of_apply_error = function
-  | Apply_stmt e -> string_of_stmt_error e
-  | Apply_unknown_with_var id ->
-      Printf.sprintf "Unknown variable %s" id
-  | Apply_type_error s -> s
-  | Apply_restriction s -> s
-  | Apply_logic_variable ->
-      {|Found logic variable at toplevel.
-This usually means that the `search` tactic could not fully solve a goal.
-Note: the `search` tactic may have been invoked implicitly by `apply`,
-`backchain`, etc. with unknown arguments.|}
-  | Apply_rename e -> string_of_rename_hint_error e
-  | Apply_tactic_failure s -> s
-
-let string_of_backchain_error = function
-  | Backchain_stmt e -> string_of_stmt_error e
-  | Backchain_unknown_with_var id ->
-      Printf.sprintf "Unknown variable %s" id
-  | Backchain_type_error s -> s
-  | Backchain_logic_variable ->
-      {|Found logic variable at toplevel.
-This usually means that the `search` tactic could not fully solve a goal.
-Note: the `search` tactic may have been invoked implicitly by `apply`,
-`backchain`, etc. with unknown arguments.|}
-  | Backchain_tactic_failure s -> s
-
-let string_of_case_error = function
-  | Case_stmt e -> string_of_stmt_error e
-  | Case_undefined_atom ->
-      "Cannot perform case-analysis on undefined atom"
-  | Case_rename e -> string_of_rename_hint_error e
-  | Case_tactic_failure s -> s
-
-let string_of_assert_error = function
-  | Assert_type_error s -> s
-  | Assert_rename e -> string_of_rename_hint_error e
-
-let string_of_monotone_error = function
-  | Monotone_stmt e -> string_of_stmt_error e
-  | Monotone_not_object ->
-      "The monotone command can only be used on hypotheses \
-       of the form {...}"
-  | Monotone_type_error s -> s
-  | Monotone_rename e -> string_of_rename_hint_error e
-  | Monotone_tactic_failure s -> s
-
-let string_of_saturate_error = function
-  | Unknown_saturate_lemma h ->
-      Printf.sprintf "Could not find hypothesis or lemma %s" h
-  | Saturate_rename e -> string_of_rename_hint_error e
-  | Saturate_tactic_failure s -> s
-
-let string_of_unfold_error = function
-  | Unfold_tactic_failure s -> s
-let string_of_bullet_error = function
-  | Bullet_already_active b ->
-      Printf.sprintf
-        "Bullet %s is already active in an enclosing subgoal" b
-  | Wrong_bullet { expected ; got } ->
-      Printf.sprintf "Wrong bullet %s: expected %s" got expected
-  | Unfocused_no_bullets ->
-      [%bug] "unfocused subgoal with empty bullet stack"
-  | No_focused_subgoal b ->
-      Printf.sprintf
-        "No focused subgoal. Use bullet %s to focus the next subgoal"
-        b
-
-let string_of_subgoal_spec_error = function
-  | Not_at_subgoal_start ->
-      "Subgoal naming hint (=>) can only be used at the start of a subgoal"
-  | Subgoal_spec_already_applied ->
-      "Subgoal naming hint (=>) has already been given for this subgoal"
-  | Subgoal_spec_rename e -> string_of_rename_hint_error e
 
 (* Display and annotations over explicit proof states *)
 

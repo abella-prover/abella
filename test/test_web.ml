@@ -31,7 +31,7 @@ let processing_state = D.processing_state
 
 let start_web_session () =
   State.reload D.initial_snapshot ;
-  processing_state := D.Process_top ;
+  processing_state := D.Process_top Frame.initial ;
   State.Undo.set_enabled true ;
   State.Undo.reset () ;
   Accumulate.clear_specification_cache () ;
@@ -228,7 +228,7 @@ let test_theorem_state () =
     (List.length (messages_of_type "theorem_state" msgs))
 
 let has_kind name =
-  Term.Itab.mem name (fst !Typing.sign)
+  Frame.get_kind (D.current_frames ()) name <> None
 
 let test_undo_back_counts () =
   let process_three prefix =
@@ -299,7 +299,7 @@ End List.
   assert_ok (fst (process_command "Type lcons lst -> lst.")) ;
   assert_ok (fst (process_command "End List.")) ;
   Alcotest.check Alcotest.bool "thmod finished" true
-    (Thmod.is_complete ())
+    (Frame.get_completed_thmod (D.current_frames ()) <> None)
 
 let test_back_across_proof_boundary () =
   Source.add_virtual "Eq.thmod" {|
@@ -486,9 +486,9 @@ End List.
   assert_contains "Type c u." (system_messages msgs) ;
   assert_ok (fst (process_command "Import Module I = M.")) ;
   let (status, msgs) = process_command "Show Module I." in
-  assert_ok status ;
-  assert_contains "Module I." (system_messages msgs) ;
-  assert_contains "Type c u." (system_messages msgs) ;
+  Alcotest.check Alcotest.bool "Show Module on instance fails" true
+    (Result.is_error status) ;
+  assert_contains "Unknown module I" (system_messages msgs) ;
   assert_ok (fst (process_command "Theorem t : true.")) ;
   assert_ok (fst (process_command "intros.")) ;
   let (status, msgs) = process_command "Show Module M." in

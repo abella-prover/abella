@@ -1,5 +1,5 @@
-% Defines a module inline in a .thm, shows it, imports it, and shows
-% the resulting instance. Also shows a module loaded from a .thmod file.
+% Defines a module inline in a .thm, shows it, imports it, and also
+% shows a module loaded from a .thmod file.
 
 Module Counter.
   Kind counter type.
@@ -12,7 +12,6 @@ End Counter.
 Show Module Counter.
 
 Import Module C = Counter.
-Show Module C.
 
 Type one C.counter.
 

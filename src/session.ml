@@ -82,7 +82,7 @@ let init
     Prover.strict_names := name_mode ;
     let file_kind = if is_thmod_path root then `thmod else `thm in
     State.reload Driver.initial_snapshot ;
-    Driver.processing_state := Driver.Process_top ;
+    Driver.processing_state := Driver.Process_top Frame.initial ;
     State.Undo.set_enabled true ;
     State.Undo.reset () ;
     Driver.Setup.compiling := [] ;
@@ -191,42 +191,38 @@ let speculative f =
 let try_command ?filename ?start command =
   speculative (fun () -> process ?filename ?start command)
 
+let current_frames () = Driver.current_frames ()
+
 let in_proof () =
   match !Driver.processing_state with
-  | Driver.Process_top -> false
+  | Driver.Process_top _ -> false
   | Driver.Process_proof _ -> true
 
 let current_theorem () =
   match !Driver.processing_state with
-  | Driver.Process_top -> None
+  | Driver.Process_top _ -> None
   | Driver.Process_proof proc -> Some proc.thm
 
 let skip_reached () = !(Driver.Setup.skip_reached)
 
 let current_state () =
-  if not (in_proof ()) then None
-  else
-    match !Driver.istate with
-    | None -> None
-    | Some st -> Some (Prover.state_json st)
+  match Driver.current_proof () with
+  | None -> None
+  | Some st -> Some (Prover.state_json st)
 
 let all_subgoals () =
-  if not (in_proof ()) then []
-  else
-    match !Driver.istate with
-    | None -> []
-    | Some st -> Prover.all_subgoals_json st
+  match Driver.current_proof () with
+  | None -> []
+  | Some st -> Prover.all_subgoals_json st
 
 let current_display ?margin () =
   if not (in_proof ()) then "\nNo proof in progress.\n\n"
   else Driver.get_display ?margin ()
 
 let next_bullet () =
-  if not (in_proof ()) then None
-  else
-    match !Driver.istate with
-    | None -> None
-    | Some st -> Prover.next_bullet st
+  match Driver.current_proof () with
+  | None -> None
+  | Some st -> Prover.next_bullet st
 
 let next_unfocused_subgoal ?(include_subgoals = false) () =
   match next_bullet () with

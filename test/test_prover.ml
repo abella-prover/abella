@@ -21,9 +21,9 @@ let placeholder_goal = Metaterm.termobj (Term.const "placeholder" Term.propty)
 let st : proof_state ref =
   State.rref (start_proof (empty_sequent placeholder_goal))
 
-let or_fail to_string = function
+let or_fail = function
   | Result.Ok x -> x
-  | Result.Error e -> failwith (to_string e)
+  | Result.Error msg -> failwith msg
 
 let focused () =
   match (!st).focused with
@@ -32,7 +32,10 @@ let focused () =
       match (!st).bullets with
       | [] -> Alcotest.fail "expected a focused subgoal"
       | f :: _ ->
-          failwith (string_of_bullet_error (No_focused_subgoal f.bullet))
+          failwith
+            (Printf.sprintf
+               "No focused subgoal. Use bullet %s to focus the next subgoal"
+               f.bullet)
     end
 
 let normalize_focused_state s =
@@ -67,8 +70,8 @@ let run_delayed f =
 
 let search ?depth () =
   run_branched (fun sq ->
-      or_fail string_of_search_error
-        (Prover.search sq ?depth ~witness:WMagic ~handle_witness:ignore ()))
+      or_fail
+        (Prover.search !frames sq ?depth ~witness:WMagic ~handle_witness:ignore ()))
 
 let assert_search_fails () =
   let outcome =
@@ -81,12 +84,20 @@ let assert_search_fails () =
 
 let add_defs_for ids flavor clauses =
   let idtys =
-    List.map (fun id -> (id, Typing.lookup_const !Typing.sign id)) ids
+    List.map (fun id -> (id, Typing.lookup_const (sign ()) id)) ids
   in
-  Prover.add_defs [] idtys flavor clauses
+  let typarams =
+    Extensions.List.unique
+      (Extensions.List.flatten_map (fun (_, ty) -> Typing.get_typaram ty) idtys)
+  in
+  let mutual =
+    List.fold_left (fun m (id, ty) -> Term.Itab.add id ty m) Term.Itab.empty idtys
+  in
+  let def = { flavor ; typarams ; mutual ; clauses } in
+  frames := Frame.add_define ~override:true !frames def
 
 let split_theorem_bodies t =
-  List.map snd (Prover.split_theorem ([], t))
+  List.map snd (Prover.split_theorem !frames ([], t))
 
 let assert_n_subgoals n =
   let s = !st in
@@ -125,67 +136,60 @@ let add_hyp ?name term =
   install_updated (Prover.add_hyp (focused ()) ?name term)
 let case ?hint h =
   run_branched (fun sq ->
-      or_fail string_of_case_error (Prover.case sq ?hint h))
+      or_fail (Prover.case !frames sq ?hint h))
 let intros alt =
   run_updated (fun sq ->
-      match Prover.intros sq alt with
-      | Result.Ok sq' -> sq'
-      | Result.Error (Intros_rename e) ->
-          failwith (string_of_rename_hint_error e))
+      or_fail (Prover.intros !frames sq alt))
 let split propagate =
   run_branched (fun sq ->
-      or_fail string_of_split_error (Prover.split sq propagate))
+      or_fail (Prover.split sq propagate))
 let left () =
   run_updated (fun sq ->
-      or_fail
-        (function Not_disjunction -> "Goal is not a disjunction")
-        (Prover.left sq))
+      or_fail (Prover.left sq))
 let right () =
   run_updated (fun sq ->
-      or_fail
-        (function Not_disjunction -> "Goal is not a disjunction")
-        (Prover.right sq))
+      or_fail (Prover.right sq))
 let exists ew =
   run_updated (fun sq ->
-      or_fail string_of_exists_error (Prover.exists_tac sq ew))
+      or_fail (Prover.exists_tac !frames sq ew))
 let apply ?depth ?hint ?(term_witness = ignore) h args ws =
   run_branched (fun sq ->
-      or_fail string_of_apply_error
-        (Prover.apply sq ?depth ?hint ~term_witness h args ws))
+      or_fail
+        (Prover.apply !frames sq ?depth ?hint ~term_witness h args ws))
 let backchain ?depth ?(term_witness = ignore) h ws =
   run_branched (fun sq ->
-      or_fail string_of_backchain_error
-        (Prover.backchain sq ?depth ~term_witness h ws))
+      or_fail
+        (Prover.backchain !frames sq ?depth ~term_witness h ws))
 let induction ?hint ind_args =
   run_updated (fun sq ->
-      or_fail string_of_induction_error
-        (Prover.induction sq ?hint ind_args))
+      or_fail
+        (Prover.induction !frames sq ?hint ind_args))
 let coinduction ?hint () =
   run_updated (fun sq ->
-      or_fail string_of_coinduction_error (Prover.coinduction sq ?hint ()))
+      or_fail (Prover.coinduction !frames sq ?hint ()))
 let assert_hyp ?hint ?depth term =
   run_delayed (fun sq ->
-      or_fail string_of_assert_error
-        (Prover.assert_hyp sq ?hint ?depth term))
+      or_fail
+        (Prover.assert_hyp !frames sq ?hint ?depth term))
 let monotone ?hint h t =
   run_delayed (fun sq ->
-      or_fail string_of_monotone_error (Prover.monotone sq ?hint h t))
+      or_fail (Prover.monotone !frames sq ?hint h t))
 let cut ?hint h arg =
   run_updated (fun sq ->
-      or_fail string_of_cut_error (Prover.cut sq ?hint h arg))
+      or_fail (Prover.cut !frames sq ?hint h arg))
 let cut_from ?hint h arg term =
   run_updated (fun sq ->
-      or_fail string_of_cut_from_error
-        (Prover.cut_from sq ?hint h arg term))
+      or_fail
+        (Prover.cut_from !frames sq ?hint h arg term))
 let search_cut ?hint h =
   run_updated (fun sq ->
-      or_fail string_of_search_cut_error (Prover.search_cut sq ?hint h))
+      or_fail (Prover.search_cut !frames sq ?hint h))
 let inst ?hint h ws =
   run_updated (fun sq ->
-      or_fail string_of_inst_error (Prover.inst sq ?hint h ws))
+      or_fail (Prover.inst !frames sq ?hint h ws))
 let clear cm hs =
   run_updated (fun sq ->
-      or_fail string_of_clear_error (Prover.clear sq cm hs))
+      or_fail (Prover.clear sq cm hs))
 let clear_duplicates () =
   install_updated (Prover.clear_duplicates (focused ()))
 let abbrev ids str =
@@ -194,36 +198,29 @@ let unabbrev ids =
   install_updated (Prover.unabbrev (focused ()) ids)
 let rename xfr xto =
   run_updated (fun sq ->
-      or_fail string_of_rename_error (Prover.rename sq xfr xto))
+      or_fail (Prover.rename !frames sq xfr xto))
 let unfold clause_sel sol_sel =
   run_branched (fun sq ->
-      or_fail string_of_unfold_error
-        (Prover.unfold sq clause_sel sol_sel))
+      or_fail
+        (Prover.unfold !frames sq clause_sel sol_sel))
 let permute_nominals ids form =
   run_updated (fun sq ->
-      or_fail string_of_permute_error (Prover.permute sq ids form))
+      or_fail (Prover.permute sq ids form))
 let saturate ?hint ?depth lemmas =
   run_branched (fun sq ->
-      or_fail string_of_saturate_error
-        (Prover.saturate sq ?hint ?depth lemmas))
-
-let string_of_compute_error = function
-  | Compute.Compute_stmt e -> string_of_stmt_error e
-  | Compute.Compute_rename e -> string_of_rename_hint_error e
-  | Compute.Compute_out_of_gas n ->
-      Printf.sprintf "Compute ran out of gas (given %d) -- looping?" n
-  | Compute.Compute_tactic_failure s -> s
+      or_fail
+        (Prover.saturate !frames sq ?hint ?depth lemmas))
 
 let compute ?hint ?gas hs =
   run_branched (fun sq ->
-      or_fail string_of_compute_error
-        (Compute.compute sq ?hint ?gas hs))
+      or_fail
+        (Compute.compute !frames sq ?hint ?gas hs))
 
 (* Mirror [Driver.eval_tac] on [Try]: recover to a no-op on [Error]. *)
 let try_compute ?hint ?gas hs =
   let sq = focused () in
   let snap = State.snapshot () in
-  begin match Compute.compute sq ?hint ?gas hs with
+  begin match Compute.compute !frames sq ?hint ?gas hs with
   | Ok subs -> install_branched sq subs
   | Error _ -> State.reload snap
   end
@@ -234,7 +231,7 @@ let repeat_compute ?(limit = 5) hs =
     if n <= 0 then Alcotest.fail "repeat_compute exceeded limit"
     else
       let snap = State.snapshot () in
-      begin match Compute.compute (focused ()) hs with
+      begin match Compute.compute !frames (focused ()) hs with
       | Error _ -> State.reload snap
       | Ok subs ->
           install_branched (focused ()) subs ;
@@ -252,34 +249,42 @@ let skip () =
 let bullet b =
   st :=
     normalize_focused_state
-      (or_fail string_of_bullet_error (Prover.bullet !st b))
+      (or_fail (Prover.bullet !st b))
 let subgoal_spec alt =
   run_updated (fun sq ->
-      or_fail string_of_subgoal_spec_error (Prover.subgoal_spec sq alt))
+      or_fail (Prover.subgoal_spec sq alt))
 let start_proof () = st := { !st with skip_seen = false ; bullets = [] }
 
 let initial_bind_state = Term.get_bind_state ()
-let initial_clauses = !clauses
-let initial_defs_table = Hashtbl.copy defs_table
+let initial_frames = !frames
 
-let setup_prover ?clauses:(clauses=[])
-    ?goal:(goal="") ?lemmas:(lemmas=[]) () =
+let setup_prover ?(clauses=[])
+    ?(goal="") ?(lemmas=[]) () =
   State.Undo.set_enabled true ;
   State.Undo.reset () ;
   Term.set_bind_state initial_bind_state ;
-  Prover.clauses := initial_clauses ;
-  Extensions.Hashtbl.assign defs_table initial_defs_table ;
-  Hashtbl.reset Prover.lemmas ;
-  Hashtbl.reset Prover.lemma_tags ;
-  Prover.add_clauses clauses ;
+  frames := initial_frames ;
+  if clauses <> [] then begin
+    let spec : Frame.spec_state = {
+      can_read = false ;
+      spec_sign = Frame.sign_of_stack !frames ;
+      spec_clauses = clauses ;
+      clauses ;
+      clause_map = Term.Itab.empty ;
+      imported = Term.Iset.empty ;
+    } in
+    frames := Frame.set_spec !frames (Frame.get_sr !frames) spec
+  end ;
   let goal =
     if goal = "" then parse_metaterm "true" else freshen goal
   in
   st := Prover.start_proof
       (theorem (empty_sequent placeholder_goal) goal) ;
-  List.iter
-    (fun (name, body) -> ignore (add_lemma name [] (parse_metaterm body)))
-    lemmas
+  frames :=
+    List.fold_left
+      (fun fr (name, body) ->
+        Frame.add_lemma ~override:true fr name [] (parse_metaterm body) Finished)
+      !frames lemmas
 
 let tests =
   suite "Prover" [
@@ -550,28 +555,25 @@ let tests =
       test_case "Get lemma should reject instantiation with prop"
         (fun () ->
            setup_prover () ;
-           Term.schematic_instantiations := [] ;
-           ignore (add_lemma "bad" ["A"]
-                     (parse_metaterm "forall (x:A), poly x")) ;
+           frames :=
+             Frame.add_lemma !frames "bad" ["A"]
+               (parse_metaterm "forall (x:A), poly x") Types.Finished ;
            Alcotest.check_raises
              "Explicit instantiation with prop"
              (Failure "Type argument bad may not contain prop")
              (fun () ->
-                ignore (or_fail string_of_stmt_error
-                          (get_lemma ~tys:[Some Term.propty] "bad"))) ;
+                ignore (or_fail
+                          (Prover.get_lemma !frames ~tys:[Some Term.propty] "bad"))) ;
            Alcotest.check_raises
              "Explicit instantiation with type containing prop"
              (Failure "Type argument bad may not contain prop")
              (fun () ->
-                ignore (or_fail string_of_stmt_error
-                          (get_lemma
+                ignore (or_fail
+                          (Prover.get_lemma !frames
                              ~tys:[Some (Term.tyarrow [Term.propty] Term.propty)]
                              "bad"))) ;
-           Term.schematic_instantiations := [] ;
-           ignore (or_fail string_of_stmt_error
-                     (get_lemma ~tys:[Some ity] "bad")) ;
-           Checks.ensure_no_prop_schematic_instantiation () ;
-           Term.schematic_instantiations := []
+           ignore (or_fail
+                     (Prover.get_lemma !frames ~tys:[Some ity] "bad"))
         ) ;
 
       test_case "Undo should restore previous save state"
@@ -947,11 +949,11 @@ let tests =
                ("Cannot close " ^ name)
                (Failure ("Cannot close " ^ msg))
                (fun () ->
-                  ignore (close_types !Typing.sign !Prover.clauses [aty]))
+                  ignore (Prover.close_types !frames [aty]))
            in
-             should_not_close "o" "o" Term.oaty ;
+             should_not_close Reserved.o Reserved.o Term.oaty ;
              should_not_close "olist" "list o" Term.olistaty ;
-             should_not_close "prop" "prop" Term.propaty ;
+             should_not_close Reserved.prop Reserved.prop Term.propaty ;
         );
 
       test_case "Saturate should add consequences as hypotheses"
@@ -1075,17 +1077,25 @@ let tests =
            setup_prover ()
              ~lemmas:[("done", "true")] ;
 
+           let get_tag name =
+             match Frame.get_lemma !frames name with
+             | Some (_, _, fin) -> fin
+             | None ->
+                 failwith ("Could not find theorem named " ^
+                           Printf.sprintf "%S" name)
+           in
            Alcotest.check Alcotest.bool "default tag should be finished"
-             true (get_lemma_tag "done" = Finished) ;
+             true (get_tag "done" = Finished) ;
 
-           ignore (add_lemma ~fin:Unfinished "skipped" []
-                     (parse_metaterm "true")) ;
+           frames :=
+             Frame.add_lemma !frames "skipped" []
+               (parse_metaterm "true") Unfinished ;
            Alcotest.check Alcotest.bool "explicit tag should be kept"
-             true (get_lemma_tag "skipped" = Unfinished) ;
+             true (get_tag "skipped" = Unfinished) ;
 
            Alcotest.check_raises "unknown lemma should fail"
              (Failure "Could not find theorem named \"unknown\"")
-             (fun () -> ignore (get_lemma_tag "unknown"))
+             (fun () -> ignore (get_tag "unknown"))
         ) ;
 
       test_case "State JSON should describe the sequent"
@@ -1151,23 +1161,6 @@ let tests =
                Alcotest.check Alcotest.string "goal differs" "{a}"
                  (string_field "goal")
            | _ -> Alcotest.fail "State JSON should be an object"
-        ) ;
-
-      test_case "Remove globals should forget lemmas and definitions"
-        (fun () ->
-           setup_prover () ;
-
-           add_defs_for ["foo"] Types.Inductive
-             (parse_defs "foo X := foo X.") ;
-           ignore (add_lemma "foo_lem" [] (parse_metaterm "foo t1")) ;
-
-           remove_globals ["foo"; "foo_lem"] ;
-
-           Alcotest.check Alcotest.bool "definition should be removed" false
-             (Hashtbl.mem defs_table "foo") ;
-           Alcotest.check_raises "lemma should be removed"
-             (Failure "Could not find theorem named \"foo_lem\"")
-             (fun () -> ignore (get_lemma_tag "foo_lem"))
         ) ;
 
       test_case "Backchain should discharge obligations by search"
@@ -1407,15 +1400,17 @@ let tests =
 
       test_case "Case analysis should preserve the lambda prefix"
         (fun () ->
+           setup_prover () ;
            process_top_command "Kind expr155 type." ;
            process_top_command
              "Type mu155 ((expr155 -> expr155) -> expr155) -> \
               expr155." ;
            process_top_command
              "Type foo155 expr155 -> expr155 -> prop." ;
-           setup_prover ()
-             ~goal:"forall E E', nabla (x:expr155), \
-                      foo155 (E x) (E' x) -> true" ;
+           st := Prover.start_proof
+               (theorem (empty_sequent placeholder_goal)
+                  (freshen "forall E E', nabla (x:expr155), \
+                            foo155 (E x) (E' x) -> true")) ;
            add_defs_for ["foo155"] Types.Inductive
              (parse_defs "foo155 (mu155 k\\ E k) \
                           (mu155 k_\\ E (o\\ o)).") ;
@@ -1759,23 +1754,18 @@ let tests =
            setup_prover ~goal:"{a}" () ;
            add_hyp (freshen "{b}") ;
            let goal_before = metaterm_to_string (focused ()).goal in
-           begin match Compute.compute (focused ()) [remove "H9"] with
+           begin match Compute.compute !frames (focused ()) [remove "H9"] with
            | Ok _ -> Alcotest.fail "compute with unknown hyp should fail"
-           | Error (Compute.Compute_stmt _) -> ()
-           | Error e ->
-               Alcotest.fail ("unexpected compute error: " ^
-                                string_of_compute_error e)
+           | Error msg ->
+               Alcotest.check Alcotest.string "error string"
+                 "Could not find hypothesis or lemma H9" msg
            end ;
            try_compute [remove "H9"] ;
            assert_n_subgoals 1 ;
            Alcotest.check Alcotest.string "goal unchanged" goal_before
              (metaterm_to_string (focused ()).goal) ;
            compute [] ;
-           assert_n_subgoals 1 ;
-           Alcotest.check Alcotest.string "error string"
-             "Could not find hypothesis or lemma H9"
-             (string_of_compute_error
-                (Compute.Compute_stmt (Unknown_stmt "H9")))
+           assert_n_subgoals 1
         ) ;
 
       test_case "Repeat compute stops on failure"
@@ -1853,9 +1843,9 @@ let tests =
                Alcotest.check_raises "H2 rejected"
                  (Failure "Unknown hypothesis or variable H2")
                  (fun () ->
-                   ignore (or_fail string_of_clear_error
+                   ignore (or_fail
                              (Prover.clear sq Clear_delete ["H2"]))) ;
-               ignore (or_fail string_of_clear_error
+               ignore (or_fail
                          (Prover.clear sq Clear_delete ["H2_override" ; "Y"])))
         ) ;
 

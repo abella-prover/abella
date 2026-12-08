@@ -2,11 +2,14 @@ open Abella_lib
 open Metaterm
 open Extensions
 open Typing
-open Accumulate
 open Types
 
-(* We make use of the global prover signature 'sign' to simply testing *)
-open Prover
+(* We make use of a shared Frame.stack to simplify testing *)
+
+let frames = ref Frame.initial
+let sign () = Frame.sign_of_stack !frames
+let sr () = Frame.get_sr !frames
+
 
 (* Parsing functions *)
 
@@ -20,13 +23,13 @@ let parse_top_command str =
   Parser.top_command_start Lexer.token (Lexing.from_string str)
 
 let parse_metaterm ?(ctx=[]) str =
-  type_umetaterm ~sr:!sr ~sign:!sign ~ctx (parse_umetaterm str)
+  Frame.Typing.type_umetaterm !frames ~ctx (parse_umetaterm str)
 
 let parse_uclauses str =
   Parser.one_mod_body Lexer.token (Lexing.from_string str)
 
 let parse_clauses str =
-  List.map (fun cl -> type_uclause ~sr:!sr ~sign:!sign cl.el) (parse_uclauses str)
+  List.map (fun cl -> Frame.Typing.type_uclause !frames cl.el) (parse_uclauses str)
 
 let parse_decls str =
   Parser.one_sig_body Lexer.token (Lexing.from_string str)
@@ -35,7 +38,7 @@ let parse_udefs str =
   Parser.one_defs Lexer.token (Lexing.from_string str)
 
 let parse_defs str =
-  type_udefs ~sr:!sr ~sign:!sign (parse_udefs str) |>
+  Frame.Typing.type_udefs !frames (parse_udefs str) |>
   List.map (fun (head, body) -> ({head = head; body = body}))
 
 let eval_sig_string = {|
@@ -58,12 +61,12 @@ let eval_clauses_string = {|
 |}
 
 let process_decls decls =
-  let decls = List.map (fun decl -> { el = decl ; pos = (Lexing.dummy_pos, Lexing.dummy_pos) }) decls in
-  sign := List.fold_left add_decl !sign decls ;
-  sr := List.fold_left Subordination.update !sr
-      (List.filter_map
-         (function { el = Types.SType(_, ty) ; _ } -> Some ty.el | _ -> None)
-         decls)
+  List.iter begin function
+    | Types.SKind (ids, knd) ->
+        frames := Frame.add_kind !frames (List.map get_el ids) knd.el
+    | Types.SType (ids, ty) ->
+        frames := Frame.add_type !frames (List.map get_el ids) [] ty.el
+  end decls
 
 let () = process_decls (parse_decls eval_sig_string)
 
@@ -102,11 +105,12 @@ let () = process_decls (parse_decls nat_sig_string)
 let process_top_command str =
   match (parse_top_command str).el with
     | Types.Kind(ids, knd) ->
-        add_global_types ids knd ;
+        frames := Frame.add_kind !frames ids knd
     | Types.Type(ids, ty) ->
-        add_global_consts (List.map (fun id -> (id, ty)) ids)
+        frames := Frame.add_type !frames ids (get_typaram ty) ty
     | Types.Close(ids) ->
-        close_types !sign !clauses ids
+        let sr = Prover.close_types !frames ids in
+        frames := Frame.add_close !frames [] sr
     | _ -> assert false
 
 let () = process_top_command "Type   foo, bar, baz     i -> prop."
@@ -141,7 +145,7 @@ let freshen str =
   let ctx = fresh_alist ~tag:Term.Eigen ~used:[] fv in
   let fv_opt = List.map (fun (id, ty) -> (id, Some ty)) fv in
   match
-    type_umetaterm ~sr:!sr ~sign:!sign ~ctx
+    Frame.Typing.type_umetaterm !frames ~ctx
       (UBinding(Metaterm.Forall, fv_opt, uterm))
   with
     | Binding(Metaterm.Forall, fv, body) ->

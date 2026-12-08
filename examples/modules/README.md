@@ -39,14 +39,12 @@ Use `Show Module` to print a module summary:
 
 ```text
 Show Module Counter.
-Show Module C.
 Show Module "List".
 ```
 
-The first form shows an in-scope module, the second an imported
-instance, and the third a module loaded from a `.thmod` file. The
-summary prints kinds, types, definitions, axioms, and theorem
-statements without proofs.
+The first form shows an in-scope module and the second a module loaded
+from a `.thmod` file. The summary prints kinds, types, definitions,
+axioms, and theorem statements without proofs.
 
 A `.thm` file imports a reasoning module with `Import Module`:
 
@@ -60,25 +58,20 @@ A quoted target names a `.thmod` file without its extension. A type
 argument list is required for a parameterized template, in the order of
 its parameters.
 
-An unquoted target names a nested module or an existing instance in
-scope. An instance is already instantiated; supplying brackets to it is
-an error.
+An unquoted target names a module template in scope (defined inline
+or nested inside the current or an enclosing module).
 
 Aliased and unaliased imports
 ----------------------------
 
 With an alias (`L = ...`), items are available under the prefix `L.`
-(such as `L.contains`, `L.lcons`), and `L` is registered as an
-imported instance. The alias changes only the import prefix; it does
-not change the target's keys. Each aliased instance gets distinct
+(such as `L.contains`, `L.lcons`). Each aliased import gets distinct
 internal `Kind` types, while parameter occurrences are replaced by the
-supplied type arguments. An instance may itself be used as an import
-target (without brackets), and nested instances are reached through
-dotted prefixes (such as `N.I.inner`).
+supplied type arguments.
 
 Without an alias (`Import Module "List"[nat].` or
 `Import Module Counter.`), items are imported directly into the current
-environment without a prefix, and no instance is registered. This
+environment without a prefix. This
 unaliased (anonymous) form is convenient for composing theories inside
 a module and for using a theory at the top level of a `.thm` file.
 Type arguments and `with` clauses work as usual.
@@ -117,8 +110,8 @@ Import Module E = "Eq"[nat] with
 
 Mapped predicates are removed and their values are not re-exported.
 Mapped axioms become aliases carrying the value's tag. Unmapped
-declared predicates and axioms remain as keys and may be mapped by a
-later aliased re-import. Key names are relative to the target,
+declared predicates and axioms remain as keys in the imported items.
+Key names are relative to the target,
 including dotted names for modules the target imported. In an
 unaliased import, mapping a key to itself is a no-op: the key's own
 declaration is dropped since the value is already in scope.
@@ -151,10 +144,8 @@ Positive examples:
   predicate and axiom mapped to defined and declared predicates and
   theorems/axioms.
 - `PropKey.thmod` and `PropKeyUse.thmod`: zero-argument predicate keys.
-- `Keys.thmod` and `KeysUse.thmod`: unmapped keys and an aliased
-  re-import.
-- `ShowModule.thm`: inline and imported module summaries, plus a
-  summary loaded from a `.thmod` file.
+- `Keys.thmod` and `KeysUse.thmod`: partial and full key mappings.
+- `ShowModule.thm`: inline and `.thmod` module summaries.
 - `test/modules/EdgeClosed.thm`: a closed-type subordination failure
   during an import of an inline module.
 

@@ -171,6 +171,13 @@ let kind_check sign ty =
 let kind_check_poly (ktable,ctable) {ty ; _} =
   kind_check (ktable,ctable) ty
 
+module type ENV = sig
+  type t
+  val get_kind  : t -> id -> knd option
+  val get_const : t -> id -> centry option
+  val get_sr    : t -> Subordination.sr
+end
+
 let eq_pty pty1 pty2 =
   let ids1, ty1 = pty1.vars, pty1.ty in
   let ids2, ty2 = pty2.vars, pty2.ty in
@@ -227,8 +234,7 @@ let add_consts ?typarams ?(how=`declared) sign idtys =
   add_poly_consts ~how sign idptys
 
 let freshen_ty {vars = ids ; ty} =
-  let sub = ids_to_fresh_tyctx ids in
-  mark_schematic_tysub sub ;
+  let sub = List.map (fun id -> (id, fresh_first_tyvar ~source:id ())) ids in
   apply_sub_ty sub ty
 
 let lookup_centry (_, ctable) id =
@@ -262,89 +268,7 @@ and desugar_ty ty =
        let aty = desugar_aty aty in
        Ty (tys,aty)
 
-(** Pervasive signature *)
-
-let k_member = "member"
-let k_cons = "::"
-let k_nil = "nil"
-
-let pervasive_sign =
-  let aty = tybase (Tygenvar "A") in
-  let alistty = tybase (atyapp (atybase "list") aty) in
-  let ktable =
-    List.fold_left (fun ktable (id, knd) -> Itab.add id knd ktable)
-      Itab.empty
-      [("o", Knd 0); ("list", Knd 1); ("prop", Knd 0)]
-  in
-  let ctable =
-    List.fold_left (fun ctable (id, pty) -> Itab.add id {pty ; how=`declared} ctable)
-      Itab.empty
-      [("pi",     {vars=["A"]; ty=tyarrow [tyarrow [aty] oty] oty}) ;
-       ("=>",     {vars=[];    ty=tyarrow [oty; oty] oty}) ;
-       ("&",      {vars=[];    ty=tyarrow [oty; oty] oty}) ;
-       (k_cons,   {vars=["A"]; ty=tyarrow [aty; alistty] alistty}) ;
-       (k_nil,    {vars=["A"]; ty=alistty}) ]
-  in
-  (ktable, ctable)
-
-let sign_to_tys sign =
-  Itab.fold (fun _ centry acc -> centry.pty.ty :: acc) (snd sign) []
-
-let pervasive_sr =
-  List.fold_left Subordination.update Subordination.empty
-    (sign_to_tys pervasive_sign)
-
 (** Typing for terms *)
-
-let infer_type_and_constraints ~sign tyctx t =
-  let eqns = ref [] in
-  let add_constraint expected actual pos =
-    eqns := (expected, actual, pos) :: !eqns
-  in
-  let rec aux tyctx t =
-    match t with
-    | UCon(p, id, tyo) ->
-        let ty =
-          match tyo with
-          | Some ty -> ty
-          | None -> fresh_tyvar ()
-        in
-        let ty' =
-          begin try
-            List.assoc id tyctx
-          with
-          | Not_found -> lookup_const sign id
-          end
-        in
-        add_constraint ty ty' (p, CArg) ;
-        (UCon(p, id, Some ty), ty)
-    | ULam(p, id, tyo, t) ->
-        let ty =
-          match tyo with
-          | Some ty -> ty
-          | None -> fresh_tyvar ()
-        in
-        let (t, body_ty) = aux ((id, ty) :: tyctx) t in
-        (ULam(p, id, Some ty, t), tyarrow [ty] body_ty)
-    | UApp(p, t1, t2) ->
-        let (t1, ty1) = aux tyctx t1 in
-        let (t2, ty2) = aux tyctx t2 in
-        let (aty, rty) =
-          match ty1 with
-          | Ty([], _) ->
-              let aty = fresh_tyvar () in
-              let rty = fresh_tyvar () in
-              add_constraint (tyarrow [aty] rty) ty1 (get_pos t1, CFun) ;
-              (aty, rty)
-          | Ty(aty::atys, bty) ->
-              (aty, Ty(atys, bty))
-        in
-        add_constraint aty ty2 (get_pos t2, CArg) ;
-        (UApp(p, t1, t2), rty)
-  in
-  let (t, ty) = aux tyctx t in
-  (t, ty, List.rev !eqns)
-
 
 let contains_tyvar ty =
   let rec aux ty =
@@ -361,46 +285,6 @@ let contains_tyvar ty =
        in
        cv || List.exists aux tys
   in aux ty
-
-let tid_ensure_fully_inferred ~sign (_id, ty) =
-  if contains_tyvar ty then
-    failwith "Types of variables are not fully determined" ;
-  kind_check sign ty
-
-let term_ensure_fully_inferred ~sign t =
-  let rec aux t =
-    match observe (hnorm t) with
-    | Var v -> tid_ensure_fully_inferred ~sign (v.name, v.ty)
-    | DB _i -> ()
-    | App(h, args) -> aux h ; List.iter aux args
-    | Lam(_tys, body) -> aux body
-    | _ -> [%bug] "term_ensure_fully_inferred: unexpected term form"
-  in
-  aux t
-
-let metaterm_ensure_fully_inferred ~sign t =
-  let rec aux t =
-    match t with
-    | True | False -> ()
-    | And(a, b) | Or(a, b) | Arrow(a, b) -> aux a; aux b
-    | Binding(_, tids, body) ->
-        List.iter (tid_ensure_fully_inferred ~sign) tids ;
-        aux body
-    | Eq(a, b) ->
-        term_ensure_fully_inferred ~sign a ;
-        term_ensure_fully_inferred ~sign b
-    | Obj(obj, _) ->
-        Context.iter (term_ensure_fully_inferred ~sign) obj.context ;
-        begin match obj.mode with
-        | Async -> ()
-        | Sync focus ->
-            term_ensure_fully_inferred ~sign focus
-        end ;
-        term_ensure_fully_inferred ~sign obj.right
-    | Pred(p, _) ->
-        term_ensure_fully_inferred ~sign p
-  in
-  aux t
 
 let uterms_extract_if test ts =
   let rec aux t =
@@ -462,39 +346,12 @@ let check_pi_quantification ts =
   ignore
     (map_vars
        (fun v ->
-          if v.name = "pi" then
+          if v.name = Reserved.pi then
             match observe_ty v.ty with
             | Ty([Ty([tau], _)], _) ->
                 check_spec_logic_quantification_type tau
             | _ -> [%bug] "check_pi_quantification: unexpected type for pi")
        ts)
-
-let type_uterm ?partial_infer ?expected_ty ~sr ~sign ~ctx t =
-  let nominal_tyctx = uterm_nominals_to_tyctx t in
-  let tyctx =
-    (List.map (fun (id, t) -> (id, tc [] t)) ctx)
-    @ nominal_tyctx
-  in
-  let (t, ty, eqns) = infer_type_and_constraints ~sign tyctx t in
-  let eqns =
-    match expected_ty with
-    | None -> eqns
-    | Some exp_ty -> (exp_ty, ty, (get_pos t, CArg)) :: eqns
-  in
-  unify_constraints eqns;
-  let ctx = ctx @ (tyctx_to_nominal_ctx nominal_tyctx) in
-  let result = replace_term_vars ctx (uterm_to_term t) in
-  (match partial_infer with
-   | None -> term_ensure_fully_inferred ~sign result
-   | Some _ -> ()) ;
-  term_ensure_subordination sr result ;
-  result
-
-let rec has_capital_head t =
-  match t with
-  | UCon(_, v, _) -> is_capital_name v
-  | UApp(_, h, _) -> has_capital_head h
-  | _ -> false
 
 let replace_underscores head body =
   let names = uterms_extract_if is_capital_name (head::body) in
@@ -518,14 +375,6 @@ let replace_underscores head body =
   | h::b -> (h, b)
   | [] -> [%bug] "replace_underscores: empty term list"
 
-let clause_map : (string list * term) Itab.t ref = State.rref Itab.empty
-let seen_name cname = Itab.mem cname !clause_map
-let register_clause name clause =
-  clause_map := Itab.add name clause !clause_map
-let lookup_clause cname =
-  if seen_name cname
-  then Some (Itab.find cname !clause_map)
-  else None
 
 let generalize_tyvars t =
   let tyvars = term_collect_tyvar_names t in
@@ -533,92 +382,7 @@ let generalize_tyvars t =
   let t = term_map_on_tys (apply_sub_ty_tyvar tysub) t in
   (tyvars, t)
 
-let type_uclause ~sr ~sign (cname, head, body) =
-  if has_capital_head head then
-    failwith "Clause has flexible (i.e., non-atomic) head" ;
-  let head, body = replace_underscores head body in
-  let cids = uterms_extract_if is_capital_name (head::body) in
-  let get_imp_form head body =
-    (let impfy imp f = (binop "=>" f imp) in
-     List.fold_left impfy head (List.rev body))
-  in
-  let imp_form = get_imp_form head body in
-  let get_pi_form ids body =
-    (let pify id pi =
-       let pos = get_pos pi in
-       let abs = ULam (pos, id, None, pi) in
-       UApp (pos, predefined "pi" pos, abs)
-     in
-     List.fold_right pify ids body)
-  in
-  let pi_form = get_pi_form cids imp_form in
-  let result = type_uterm ~partial_infer:true ~sr ~sign ~ctx:[] pi_form in
-  let result = generalize_tyvars result in
-  let _ = check_pi_quantification [snd result] in
-  begin match cname with
-  | None -> ()
-  | Some cname ->
-      if seen_name cname then
-        failwithf "Clause named %S already seeen" cname ;
-      register_clause cname result ;
-  end ;
-  result
-
 (** Typing for metaterms *)
-
-let infer_constraints ~sign ~tyctx t =
-  let rec aux tyctx t =
-    match t with
-    | UTrue | UFalse -> (t, [])
-    | UEq(a, b) ->
-        let (a, aty, aeqns) = infer_type_and_constraints ~sign tyctx a in
-        let (b, bty, beqns) = infer_type_and_constraints ~sign tyctx b in
-        (UEq(a, b),
-         aeqns @ beqns @ [(aty, bty, (get_pos b, CArg))])
-    | UAsyncObj(l, g, r) ->
-        let (l, lty, leqns) = infer_type_and_constraints ~sign tyctx l in
-        let (g, gty, geqns) = infer_type_and_constraints ~sign tyctx g in
-        (UAsyncObj(l, g, r),
-         leqns @ geqns @ [(olistty, lty, (get_pos l, CArg));
-                          (oty, gty, (get_pos g, CArg))])
-    | USyncObj(l, f, g, r) ->
-        let (l, lty, leqns) = infer_type_and_constraints ~sign tyctx l in
-        let (f, fty, feqns) = infer_type_and_constraints ~sign tyctx f in
-        let (g, gty, geqns) = infer_type_and_constraints ~sign tyctx g in
-        (USyncObj(l, f, g, r),
-         leqns @ feqns @ geqns @
-         [(olistty, lty, (get_pos l, CArg));
-          (oty, fty, (get_pos f, CArg));
-          (oty, gty, (get_pos g, CArg))])
-    | UArrow(a, b) | UOr(a, b) | UAnd(a, b) ->
-        let (a, aeqns) = aux tyctx a in
-        let (b, beqns) = aux tyctx b in
-        let t =
-          match t with
-          | UArrow _ -> UArrow(a, b)
-          | UOr _ -> UOr(a, b)
-          | _ -> UAnd(a, b)
-        in
-        (t, aeqns @ beqns)
-    | UBinding(b, tids, body) ->
-        let tids_concrete =
-          List.map
-            (fun (id, tyo) ->
-              (id, match tyo with
-                | Some ty -> ty
-                | None -> fresh_tyvar ()))
-            tids
-        in
-        let tids = List.map (fun (id, ty) -> (id, Some ty)) tids_concrete in
-        let (body, beqns) =
-          aux (List.rev_app tids_concrete tyctx) body
-        in
-        (UBinding(b, tids, body), beqns)
-    | UPred(p, r) ->
-        let (p, pty, peqns) = infer_type_and_constraints ~sign tyctx p in
-        (UPred(p, r), peqns @ [(propty, pty, (get_pos p, CArg))])
-  in
-  aux tyctx t
 
 let umetaterm_extract_if test t =
   let rec aux t =
@@ -706,7 +470,7 @@ let check_meta_quantification t =
 
 (* Equality may not compare terms whose types contain [prop].
    Schematic type variables are allowed here since they can never
-   be instantiated with [prop] (see [Checks]). *)
+   be instantiated with [prop] (first-order inference variables). *)
 let check_eq_operand ty =
   if contains_prop ty then
     if eq_ty ty propty then
@@ -754,80 +518,20 @@ let metaterm_ensure_subordination sr t =
   in
   aux t
 
-let file_kind : [`thm | `thmod] ref = ref `thm
-
 let reject_objseq t =
-  if !file_kind = `thmod then begin
-    let rec aux t =
-      match t with
-      | UAsyncObj _ | USyncObj _ ->
-          failwith
-            "Specification logic sequents are not allowed in a .thmod."
-      | UTrue | UFalse -> ()
-      | UEq _ -> ()
-      | UArrow (a, b) | UOr (a, b) | UAnd (a, b) ->
-          aux a ; aux b
-      | UBinding (_, _, body) -> aux body
-      | UPred _ -> ()
-    in
-    aux t
-  end
-
-let type_umetaterm ~sr ~sign ?(ctx=[]) t =
-  reject_objseq t ;
-  let nominal_tyctx = umetaterm_nominals_to_tyctx t in
-  let tyctx =
-    (List.map (fun (id, t) -> (id, tc [] t)) ctx)
-    @ nominal_tyctx in
-  let (t, eqns) = infer_constraints ~sign ~tyctx t in
-  unify_constraints eqns;
-  let ctx = ctx @ (tyctx_to_nominal_ctx nominal_tyctx) in
-  let result = replace_metaterm_vars ctx (umetaterm_to_metaterm ~sign t) in
-  metaterm_ensure_fully_inferred ~sign result ;
-  metaterm_ensure_subordination sr result ;
-  check_meta_quantification result ;
-  ensure_no_prop_equality result ;
-  result
-
-let type_udef ~sr ~sign (head, body) =
-  reject_objseq head ;
-  reject_objseq body ;
-  let cids = umetaterm_extract_if is_capital_name head in
-  let capital_tyctx = ids_to_fresh_tyctx cids in
-  let head_nominal_tyctx =
-    ids_to_fresh_tyctx (umetaterm_extract_if is_nominal_name head)
+  let rec aux t =
+    match t with
+    | UAsyncObj _ | USyncObj _ ->
+        failwith
+          "Specification logic sequents are not allowed in a .thmod."
+    | UTrue | UFalse -> ()
+    | UEq _ -> ()
+    | UArrow (a, b) | UOr (a, b) | UAnd (a, b) ->
+        aux a ; aux b
+    | UBinding (_, _, body) -> aux body
+    | UPred _ -> ()
   in
-  let body_nominal_tyctx =
-    ids_to_fresh_tyctx (umetaterm_extract_if is_nominal_name body)
-  in
-  let head_tyctx = capital_tyctx @ head_nominal_tyctx in
-  let body_tyctx = capital_tyctx @ body_nominal_tyctx in
-  let (head, eqns1) = infer_constraints ~sign ~tyctx:head_tyctx head in
-  let (body, eqns2) = infer_constraints ~sign ~tyctx:body_tyctx body in
-  unify_constraints (eqns1 @ eqns2);
-  let head_ctx =
-    (tyctx_to_ctx capital_tyctx)
-    @ (tyctx_to_nominal_ctx head_nominal_tyctx)
-  in
-  let body_ctx =
-    (tyctx_to_ctx capital_tyctx)
-    @ (tyctx_to_nominal_ctx body_nominal_tyctx)
-  in
-  let (rhead, rbody) =
-    (replace_metaterm_vars head_ctx (umetaterm_to_metaterm ~sign head),
-     replace_metaterm_vars body_ctx (umetaterm_to_metaterm ~sign body))
-  in
-  metaterm_ensure_fully_inferred ~sign rhead ;
-  metaterm_ensure_fully_inferred ~sign rbody ;
-  metaterm_ensure_subordination sr rhead ;
-  metaterm_ensure_subordination sr rbody ;
-  check_meta_quantification rbody ;
-  ensure_no_prop_equality rhead ;
-  ensure_no_prop_equality rbody ;
-  (rhead, rbody)
-
-let type_udefs ~sr ~sign udefs =
-  List.map (type_udef ~sr ~sign) udefs
+  aux t
 
 (** Utilities *)
 
@@ -839,5 +543,296 @@ let rec has_capital_head t =
 
 (** globals *)
 
-let sign : sign ref = State.rref pervasive_sign
-let sr = State.rref pervasive_sr
+module Make (Env : ENV) = struct
+  let lookup_type env id =
+    match Env.get_kind env id with
+    | Some k -> k
+    | None -> failwithf "Unknown type constructor: %s" id
+
+  let lookup_centry env id =
+    match Env.get_const env id with
+    | Some c -> c
+    | None -> failwithf "Unknown constant: %s" id
+
+  let lookup_const env id =
+    freshen_ty (lookup_centry env id).pty
+
+  let lookup_pty env id =
+    (lookup_centry env id).pty
+
+  let kind_check env ty =
+    let rec aux ty =
+      match observe_ty ty with
+      | Ty (tys, aty) ->
+          List.iter aux tys ;
+          match aty with
+          | Tygenvar _
+          | Typtr {contents = TV _} -> ()
+          | Tycons (cty, args) ->
+              let knd = lookup_type env cty in
+              let arity = karity knd in
+              let nargs = List.length args in
+              if not (nargs = arity) then
+                failwithf "%s expects %i arguments but has %i" cty arity nargs ;
+              List.iter aux args
+          | Typtr {contents = TT _} ->
+              [%bug] "kind_check: unexpected bound type pointer"
+    in
+    aux (observe_ty ty)
+
+  let kind_check_poly env {ty ; _} = kind_check env ty
+
+  let infer_type_and_constraints env tyctx t =
+    let eqns = ref [] in
+    let add_constraint expected actual pos =
+      eqns := (expected, actual, pos) :: !eqns
+    in
+    let rec aux tyctx t =
+      match t with
+      | UCon (p, id, tyo) ->
+          let ty =
+            match tyo with
+            | Some ty -> ty
+            | None -> fresh_tyvar ()
+          in
+          let ty' =
+            try List.assoc id tyctx
+            with Not_found -> lookup_const env id
+          in
+          add_constraint ty ty' (p, CArg) ;
+          (UCon (p, id, Some ty), ty)
+      | ULam (p, id, tyo, t) ->
+          let ty =
+            match tyo with
+            | Some ty -> ty
+            | None -> fresh_tyvar ()
+          in
+          let (t, body_ty) = aux ((id, ty) :: tyctx) t in
+          (ULam (p, id, Some ty, t), tyarrow [ty] body_ty)
+      | UApp (p, t1, t2) ->
+          let (t1, ty1) = aux tyctx t1 in
+          let (t2, ty2) = aux tyctx t2 in
+          let (aty, rty) =
+            match ty1 with
+            | Ty ([], _) ->
+                let aty = fresh_tyvar () in
+                let rty = fresh_tyvar () in
+                add_constraint (tyarrow [aty] rty) ty1 (get_pos t1, CFun) ;
+                (aty, rty)
+            | Ty (aty :: atys, bty) ->
+                (aty, Ty (atys, bty))
+          in
+          add_constraint aty ty2 (get_pos t2, CArg) ;
+          (UApp (p, t1, t2), rty)
+    in
+    let (t, ty) = aux tyctx t in
+    (t, ty, List.rev !eqns)
+
+  let tid_ensure_fully_inferred env (_id, ty) =
+    if contains_tyvar ty then
+      failwith "Types of variables are not fully determined" ;
+    kind_check env ty
+
+  let term_ensure_fully_inferred env t =
+    let rec aux t =
+      match observe (hnorm t) with
+      | Var v -> tid_ensure_fully_inferred env (v.name, v.ty)
+      | DB _i -> ()
+      | App (h, args) -> aux h ; List.iter aux args
+      | Lam (_tys, body) -> aux body
+      | _ -> [%bug] "term_ensure_fully_inferred: unexpected term form"
+    in
+    aux t
+
+  let metaterm_ensure_fully_inferred env t =
+    let rec aux t =
+      match t with
+      | True | False -> ()
+      | And (a, b) | Or (a, b) | Arrow (a, b) -> aux a ; aux b
+      | Binding (_, tids, body) ->
+          List.iter (tid_ensure_fully_inferred env) tids ;
+          aux body
+      | Eq (a, b) ->
+          term_ensure_fully_inferred env a ;
+          term_ensure_fully_inferred env b
+      | Obj (obj, _) ->
+          Context.iter (term_ensure_fully_inferred env) obj.context ;
+          begin match obj.mode with
+          | Async -> ()
+          | Sync focus -> term_ensure_fully_inferred env focus
+          end ;
+          term_ensure_fully_inferred env obj.right
+      | Pred (p, _) ->
+          term_ensure_fully_inferred env p
+    in
+    aux t
+
+  let type_uterm ?partial_infer ?expected_ty env ~ctx t =
+    let nominal_tyctx = uterm_nominals_to_tyctx t in
+    let tyctx =
+      (List.map (fun (id, t) -> (id, tc [] t)) ctx)
+      @ nominal_tyctx
+    in
+    let (t, ty, eqns) = infer_type_and_constraints env tyctx t in
+    let eqns =
+      match expected_ty with
+      | None -> eqns
+      | Some exp_ty -> (exp_ty, ty, (get_pos t, CArg)) :: eqns
+    in
+    unify_constraints eqns ;
+    let ctx = ctx @ (tyctx_to_nominal_ctx nominal_tyctx) in
+    let result = replace_term_vars ctx (uterm_to_term t) in
+    (match partial_infer with
+     | None -> term_ensure_fully_inferred env result
+     | Some _ -> ()) ;
+    term_ensure_subordination (Env.get_sr env) result ;
+    result
+
+  let type_uclause ?(register_clause = fun _ _ -> ()) ?seen_clause env (cname, head, body) =
+    if has_capital_head head then
+      failwith "Clause has flexible (i.e., non-atomic) head" ;
+    let head, body = replace_underscores head body in
+    let cids = uterms_extract_if is_capital_name (head :: body) in
+    let get_imp_form head body =
+      let impfy imp f = binop Reserved.imp f imp in
+      List.fold_left impfy head (List.rev body)
+    in
+    let imp_form = get_imp_form head body in
+    let get_pi_form ids body =
+      let pify id pi =
+        let pos = get_pos pi in
+        let abs = ULam (pos, id, None, pi) in
+        UApp (pos, predefined Reserved.pi pos, abs)
+      in
+      List.fold_right pify ids body
+    in
+    let pi_form = get_pi_form cids imp_form in
+    let result = type_uterm ~partial_infer:true env ~ctx:[] pi_form in
+    let result = generalize_tyvars result in
+    let _ = check_pi_quantification [snd result] in
+    begin match cname with
+    | None -> ()
+    | Some cname ->
+        begin match seen_clause with
+        | Some seen when seen cname ->
+            failwithf "Clause named %S already seeen" cname
+        | _ -> ()
+        end ;
+        register_clause cname result
+    end ;
+    result
+
+  let infer_constraints env ~tyctx t =
+    let rec aux tyctx t =
+      match t with
+      | UTrue | UFalse -> (t, [])
+      | UEq (a, b) ->
+          let (a, aty, aeqns) = infer_type_and_constraints env tyctx a in
+          let (b, bty, beqns) = infer_type_and_constraints env tyctx b in
+          (UEq (a, b),
+           aeqns @ beqns @ [(aty, bty, (get_pos b, CArg))])
+      | UAsyncObj (l, g, r) ->
+          let (l, lty, leqns) = infer_type_and_constraints env tyctx l in
+          let (g, gty, geqns) = infer_type_and_constraints env tyctx g in
+          (UAsyncObj (l, g, r),
+           leqns @ geqns @ [(olistty, lty, (get_pos l, CArg));
+                            (oty, gty, (get_pos g, CArg))])
+      | USyncObj (l, f, g, r) ->
+          let (l, lty, leqns) = infer_type_and_constraints env tyctx l in
+          let (f, fty, feqns) = infer_type_and_constraints env tyctx f in
+          let (g, gty, geqns) = infer_type_and_constraints env tyctx g in
+          (USyncObj (l, f, g, r),
+           leqns @ feqns @ geqns @
+           [(olistty, lty, (get_pos l, CArg));
+            (oty, fty, (get_pos f, CArg));
+            (oty, gty, (get_pos g, CArg))])
+      | UArrow (a, b) | UOr (a, b) | UAnd (a, b) ->
+          let (a, aeqns) = aux tyctx a in
+          let (b, beqns) = aux tyctx b in
+          let t =
+            match t with
+            | UArrow _ -> UArrow (a, b)
+            | UOr _ -> UOr (a, b)
+            | _ -> UAnd (a, b)
+          in
+          (t, aeqns @ beqns)
+      | UBinding (b, tids, body) ->
+          let tids_concrete =
+            List.map
+              (fun (id, tyo) ->
+                (id, match tyo with
+                  | Some ty -> ty
+                  | None -> fresh_tyvar ()))
+              tids
+          in
+          let tids = List.map (fun (id, ty) -> (id, Some ty)) tids_concrete in
+          let (body, beqns) =
+            aux (List.rev_app tids_concrete tyctx) body
+          in
+          (UBinding (b, tids, body), beqns)
+      | UPred (p, r) ->
+          let (p, pty, peqns) = infer_type_and_constraints env tyctx p in
+          (UPred (p, r), peqns @ [(propty, pty, (get_pos p, CArg))])
+    in
+    aux tyctx t
+
+  let type_umetaterm ?(allow_objseq = true) env ?(ctx=[]) t =
+    if not allow_objseq then reject_objseq t ;
+    let nominal_tyctx = umetaterm_nominals_to_tyctx t in
+    let tyctx =
+      (List.map (fun (id, t) -> (id, tc [] t)) ctx)
+      @ nominal_tyctx
+    in
+    let (t, eqns) = infer_constraints env ~tyctx t in
+    unify_constraints eqns ;
+    let ctx = ctx @ (tyctx_to_nominal_ctx nominal_tyctx) in
+    let result = replace_metaterm_vars ctx (umetaterm_to_metaterm t) in
+    metaterm_ensure_fully_inferred env result ;
+    metaterm_ensure_subordination (Env.get_sr env) result ;
+    check_meta_quantification result ;
+    ensure_no_prop_equality result ;
+    result
+
+  let type_udef ?(allow_objseq = true) env (head, body) =
+    if not allow_objseq then begin
+      reject_objseq head ;
+      reject_objseq body
+    end ;
+    let cids = umetaterm_extract_if is_capital_name head in
+    let capital_tyctx = ids_to_fresh_tyctx cids in
+    let head_nominal_tyctx =
+      ids_to_fresh_tyctx (umetaterm_extract_if is_nominal_name head)
+    in
+    let body_nominal_tyctx =
+      ids_to_fresh_tyctx (umetaterm_extract_if is_nominal_name body)
+    in
+    let head_tyctx = capital_tyctx @ head_nominal_tyctx in
+    let body_tyctx = capital_tyctx @ body_nominal_tyctx in
+    let (head, eqns1) = infer_constraints env ~tyctx:head_tyctx head in
+    let (body, eqns2) = infer_constraints env ~tyctx:body_tyctx body in
+    unify_constraints (eqns1 @ eqns2) ;
+    let head_ctx =
+      (tyctx_to_ctx capital_tyctx)
+      @ (tyctx_to_nominal_ctx head_nominal_tyctx)
+    in
+    let body_ctx =
+      (tyctx_to_ctx capital_tyctx)
+      @ (tyctx_to_nominal_ctx body_nominal_tyctx)
+    in
+    let (rhead, rbody) =
+      (replace_metaterm_vars head_ctx (umetaterm_to_metaterm head),
+       replace_metaterm_vars body_ctx (umetaterm_to_metaterm body))
+    in
+    metaterm_ensure_fully_inferred env rhead ;
+    metaterm_ensure_fully_inferred env rbody ;
+    let sr = Env.get_sr env in
+    metaterm_ensure_subordination sr rhead ;
+    metaterm_ensure_subordination sr rbody ;
+    check_meta_quantification rbody ;
+    ensure_no_prop_equality rhead ;
+    ensure_no_prop_equality rbody ;
+    (rhead, rbody)
+
+  let type_udefs ?allow_objseq env udefs =
+    List.map (type_udef ?allow_objseq env) udefs
+end

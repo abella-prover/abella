@@ -38,7 +38,9 @@ and aty =
   | Typtr of typtr
   | Tycons of tycons * ty list
 and typtr = in_typtr ref
-and in_typtr = TV of tyvar | TT of ty
+and in_typtr = TV of tyvar * ty_order * ty_source | TT of ty
+and ty_order = First | Any
+and ty_source = id option
 
 (* Utilities for constructing and deconstructing terms *)
 
@@ -63,7 +65,7 @@ let rec eq_ty ty1 ty2 =
 and eq_aty aty1 aty2 =
   match aty1, aty2 with
   | Tygenvar v1, Tygenvar v2 -> v1 = v2
-  | Typtr {contents=TV v1}, Typtr {contents=TV v2} -> v1 = v2
+  | Typtr {contents=TV (v1, _, _)}, Typtr {contents=TV (v2, _, _)} -> v1 = v2
   | Tycons (c1, tys1), Tycons (c2, tys2) ->
       c1 = c2 && eq_tys tys1 tys2
   | _, _ -> false
@@ -283,20 +285,49 @@ let bind v t =
 
 (* Binding a type variable to a type, similar to binding of term variables *)
 
-(* bind_state for type variables is a list of (tyvar, old_value, new_value) *)
-type bind_state_ty = (typtr * in_typtr * ty) list
+(* Trail for type bindings. [TBind] records a normal [TT] assignment;
+   [TDown] records a first-order downgrade [Any -> First] (including
+   provenance source), which must also be undone on backtracking. *)
+type ty_trail =
+  | TBind of (typtr * in_typtr * ty)
+  | TDown of (typtr * in_typtr * in_typtr)
+type bind_state_ty = ty_trail list
 let bind_state_ty : bind_state_ty ref = ref []
 
 let getref_ty = function
   | Typtr t -> t
   | _ -> [%bug] "getref_ty: expected a type pointer"
 
-let bind_ty v t =
-  let dv = getref_ty v in
-  let dt = observe_ty t in
-    assert (match dt with Ty ([], Typtr r) -> dv != r | _ -> true) ;
-    bind_state_ty := (dv, !dv, dt) :: !bind_state_ty ;
-    dv := TT dt
+let raw_bind_trailed dv dt =
+  bind_state_ty := TBind (dv, !dv, dt) :: !bind_state_ty ;
+  dv := TT dt
+
+let merge_source old_src constraining_src =
+  match old_src with
+  | Some _ -> old_src
+  | None -> constraining_src
+
+let raw_downgrade_trailed r old constraining_src =
+  let new_val =
+    begin match old with
+    | TV (name, _, old_src) ->
+        TV (name, First, merge_source old_src constraining_src)
+    | TT _ -> [%bug] "raw_downgrade_trailed: expected TV"
+    end
+  in
+  bind_state_ty := TDown (r, old, new_val) :: !bind_state_ty ;
+  r := new_val
+
+let raw_bind_untrailed dv dt =
+  dv := TT dt
+
+let raw_downgrade_untrailed ?(constraining_src=None) r =
+  begin match !r with
+  | TV (name, Any, old_src) ->
+      r := TV (name, First, merge_source old_src constraining_src)
+  | TV (_, First, _) -> ()
+  | TT _ -> [%bug] "raw_downgrade_untrailed: expected TV"
+  end
 
 (* Bind state consists of these of terms and types *)
 type bind_state = bind_state_var * bind_state_ty
@@ -306,7 +337,10 @@ let get_bind_state () = (!bind_state_var, !bind_state_ty)
 
 let clear_bind_state () =
   List.iter (fun (v, ov, _nv) -> v := ov) !bind_state_var ;
-  List.iter (fun (tv, tov, _tnv) -> tv := tov) !bind_state_ty ;
+  List.iter begin function
+    | TBind (tv, tov, _) -> tv := tov
+    | TDown (tv, tov, _) -> tv := tov
+  end !bind_state_ty ;
   bind_state_var := [] ;
   bind_state_ty := []
 
@@ -318,10 +352,23 @@ let set_bind_state (state_var, state_ty) =
       match ov with
       | V _ -> bind (Ptr v) nv
       | T _ -> ()) (List.rev state_var) ;
-  List.iter (fun (tv, tov, tnv) ->
-      match tov with
-      | TV _ -> bind_ty (Typtr tv) tnv
-      | TT _ -> ()) (List.rev state_ty)
+  List.iter begin function
+    | TBind (tv, tov, tnv) ->
+        begin match tov with
+        | TV _ ->
+            let dv = tv in
+            bind_state_ty := TBind (dv, !dv, tnv) :: !bind_state_ty ;
+            dv := TT tnv
+        | TT _ -> ()
+        end
+    | TDown (tv, tov, tnew) ->
+        begin match tov with
+        | TV _ ->
+            bind_state_ty := TDown (tv, !tv, tnew) :: !bind_state_ty ;
+            tv := tnew
+        | TT _ -> ()
+        end
+  end (List.rev state_ty)
 
 (* Rewrite the new values in a bind state. Used to keep stored bind
    states consistent after eigenvariables are renamed: renamed
@@ -356,7 +403,10 @@ let set_scoped_bind_state_var state =
 let set_scoped_bind_state_ty state =
   while (List.length !bind_state_ty) > state do
     match !bind_state_ty with
-      | (v, ov, _nv)::rest ->
+      | TBind (v, ov, _) :: rest ->
+          v := ov ;
+          bind_state_ty := rest ;
+      | TDown (v, ov, _) :: rest ->
           v := ov ;
           bind_state_ty := rest ;
       | [] -> [%bug] "set_scoped_bind_state_ty: bind state shrank"
@@ -511,8 +561,6 @@ let abs_name = "x"
 let arrow_op = Pretty.FMT " ->@ "
 let space_op = Pretty.FMT " "
 
-let display_name : (string -> string) ref = State.rref (fun s -> s)
-
 let rec pretty_ty ty =
   match observe_ty ty with
   | Ty (args, targ) ->
@@ -528,11 +576,11 @@ and pretty_aty aty =
   let open Pretty in
   match aty with
   | Tygenvar v
-  | Typtr {contents=TV v} ->
+  | Typtr {contents=TV (v, _, _)} ->
      Atom (STR v)
   | Typtr {contents=TT t} -> pretty_ty t
   | Tycons (c,args) ->
-     let cty = Atom (STR (!display_name c)) in
+     let cty = Atom (STR c) in
      let cargs = List.map pretty_ty args in
      List.fold_left begin fun aty arg ->
        Opapp (1, Infix (LEFT, aty, space_op, arg))
@@ -555,7 +603,7 @@ let ty_to_string ty =
 let var_to_string v =
   let (bef, aft) = if show_tag || show_ts || show_ty then ("$(", ")") else ("", "") in
   bef ^ begin
-    (!display_name v.name)
+    v.name
     ^ (if show_tag then "!" ^ tag2str v.tag else "")
     ^ (if show_ts then "/" ^ string_of_int v.ts else "")
     ^ (if show_ty then ":" ^ ty_to_string v.ty else "")
@@ -615,23 +663,23 @@ let rec pretty_term (cx : tyctx) (t0 : term) =
       end
     | App (t, ts) -> begin
         match observe (hnorm t), ts with
-        | Var {name="=>"; _}, [a; b] ->
+        | Var {name; _}, [a; b] when name = Reserved.imp ->
             Pretty.(Opapp (100, Infix (RIGHT, pretty_term cx a,
                                      FMT " =>@ ", pretty_term cx b)))
-        | Var {name="&"; _}, [a; b] ->
+        | Var {name; _}, [a; b] when name = Reserved.amp ->
             Pretty.(Opapp (120, Infix (LEFT, pretty_term cx a,
                                      FMT " &@ ", pretty_term cx b)))
-        | Var {name="::"; _}, [a; b] ->
+        | Var {name; _}, [a; b] when name = Reserved.cons ->
             Pretty.(Opapp (130, Infix (RIGHT, pretty_term cx a,
                                        FMT " ::@ ", pretty_term cx b)))
-        | Var {name=("pi"|"sigma" as q); _}, [a] -> begin
+        | Var {name = q; _}, [a] when q = Reserved.pi || q = Reserved.sigma -> begin
             match observe (hnorm a) with
             | Lam ([x, ty], t) ->
               let tys = (if show_ty then ":" ^ ty_to_string ty else "") in
                 Pretty.(Opapp (50, Prefix (STR (q ^ " " ^ x ^ tys ^ "\\"),
                                            pretty_term (adjoin cx (x, ty)) t)))
             | a ->
-                print_app Pretty.(Atom (STR "pi")) [pretty_term cx a]
+                print_app Pretty.(Atom (STR Reserved.pi)) [pretty_term cx a]
           end
         | _, [u] -> begin
             let rec get_repeat n u =
@@ -756,7 +804,7 @@ let kincr = function Knd i -> Knd (i+1)
 let karity = function Knd i -> i
 
 (* Typing *)
-let atyvar str = Typtr (ref (TV (str)))
+let atyvar ?(order=Any) ?source str = Typtr (ref (TV (str, order, source)))
 let atybase tyc = Tycons (tyc,[])
 let atyapp aty ty =
   match aty with
@@ -773,11 +821,11 @@ let tybase bty =
 let aty_to_string aty =
   ty_to_string (tybase aty)
 
-let oaty = (atybase "o")
+let oaty = (atybase Reserved.o)
 let oty = tybase oaty
 let olistaty = (atyapp (atybase "list") oty)
 let olistty = tybase olistaty
-let propaty = (atybase "prop")
+let propaty = (atybase Reserved.prop)
 let propty = tybase propaty
 
 exception Is_prop
@@ -814,30 +862,32 @@ let rec tc (tyctx:tyctx) t =
     | _ -> [%bug] "tc: unexpected term form"
   in observe_ty ty
 
-let tyvar str =
-  Ty ([], atyvar ("?"^str))
+let tyvar ?(order=Any) ?source str =
+  Ty ([], atyvar ~order ?source ("?"^str))
 
 let fresh_tyvar =
   let count = ref 0 in
-    fun () ->
-      incr count ;
-      tyvar (string_of_int !count)
+  fun ?(order=Any) ?source () ->
+    incr count ;
+    tyvar ~order ?source (string_of_int !count)
+
+let fresh_first_tyvar ?source () = fresh_tyvar ~order:First ?source ()
 
 
-let is_imp t = is_head_name "=>" t
+let is_imp t = is_head_name Reserved.imp t
 
 let extract_imp t =
   match observe (hnorm t) with
     | App(_t, [a; b]) -> (a, b)
     | _ -> [%bug] "Check is_imp before calling extract_imp"
 
-let is_amp t = is_head_name "&" t
+let is_amp t = is_head_name Reserved.amp t
 let extract_amp t =
   match observe (hnorm t) with
     | App(_t, [a; b]) -> (a, b)
     | _ -> [%bug] "Check is_amp before calling extract_amp"
 
-let is_pi t = is_head_name "pi" t
+let is_pi t = is_head_name Reserved.pi t
 
 let extract_pi t =
   match observe (hnorm t) with
@@ -875,7 +925,7 @@ let ty_tyvars ty =
   let seen = ref Itab.empty in
   iter_ty begin fun aty ->
     match aty with
-    | Typtr {contents=TV v} ->
+    | Typtr {contents=TV (v, _, _)} ->
        if not (Itab.mem v !seen) then
          seen := Itab.add v () !seen
     | _ -> ()
@@ -898,7 +948,7 @@ let term_collect_tyvar_names t =
   term_iter_tys begin fun ty ->
     iter_ty begin fun aty ->
       match aty with
-      | Typtr {contents=TV v} ->
+      | Typtr {contents=TV (v, _, _)} ->
          if not (Itab.mem v !seen) then
            seen := Itab.add v () !seen
       | _ -> ()
@@ -966,7 +1016,7 @@ let rec apply_bind_aty ~btyvar v ty aty =
   | Tygenvar v' ->
      if (not btyvar) && v' = v then ty
      else Ty ([], aty)
-  | Typtr {contents=TV v'} ->
+  | Typtr {contents=TV (v', _, _)} ->
      if btyvar && v' = v then ty
      else Ty ([],aty)
   | Tycons (c,args) ->
@@ -990,7 +1040,7 @@ let rec apply_sub_aty ~btyvar s aty =
        | Some ty -> ty
        | None -> Ty ([], aty)
      end
-  | Typtr {contents=TV v} ->
+  | Typtr {contents=TV (v, _, _)} ->
      if not btyvar then Ty ([], aty)
      else begin match List.assoc_opt v s with
        | Some ty -> ty
@@ -1023,14 +1073,127 @@ let apply_sub_ty_tyvar s ty =
 
 (* Schematic type variables range only over first-order types: they
    may never be instantiated with [prop]. Freshening a schematic
-   ([Poly]) type creates inference variables standing for the
-   schematic parameters; each entry records the parameter name and
-   its freshened type. Entries are audited (see
-   [Checks.ensure_no_prop_schematic_instantiation]) once unification
-   for the current command has completed. The list is undoable so it
-   stays consistent with the (undoable) type bindings. *)
-let schematic_instantiations : tysub ref = State.rref []
+   ([Poly]) type creates [First]-order inference variables; ordinary
+   inference variables are [Any]-order. The invariant is enforced
+   eagerly in [bind_ty]/[bind_ty_untrailed]: binding a [First]
+   variable fails on [prop], and downgrades any [Any] variables in
+   the image to [First] (trailed when undoable). Unifying a [First]
+   variable with an [Any] variable orients the binding as
+   [Any := First] so no downgrade entry is needed. *)
 
-let mark_schematic_tysub sub =
-  if sub <> [] then
-    schematic_instantiations := sub @ !schematic_instantiations
+let collect_any_tvs ty =
+  let seen = ref [] in
+  let acc = ref [] in
+  iter_ty begin fun aty ->
+    match aty with
+    | Typtr (({contents=TV (_, Any, _)} as r)) ->
+        if not (List.exists (fun s -> s == r) !seen) then begin
+          seen := r :: !seen ;
+          acc := r :: !acc
+        end
+    | _ -> ()
+  end ty ;
+  !acc
+
+let downgrade_any_in_ty_trailed ~constraining_src ty =
+  List.iter begin fun r ->
+    match !r with
+    | TV (name, Any, old_src) ->
+        raw_downgrade_trailed r (TV (name, Any, old_src)) constraining_src
+    | TV (_, First, _) -> ()
+    | TT _ -> [%bug] "downgrade: unexpected bound type pointer"
+  end (collect_any_tvs ty)
+
+let downgrade_any_in_ty_untrailed ~constraining_src ty =
+  List.iter
+    (raw_downgrade_untrailed ~constraining_src)
+    (collect_any_tvs ty)
+
+let schematic_name vname src =
+  match src with
+  | Some s -> s
+  | None -> vname
+
+let fail_first_prop vname src dt =
+  let name = schematic_name vname src in
+  if eq_ty dt propty then
+    failwithf "Schematic type variable %s cannot be instantiated with prop"
+      name
+  else
+    failwithf "Schematic type variable %s cannot be instantiated with %s, \
+               which contains prop"
+      name (ty_to_string dt)
+
+let bind_first_var_trailed dv dt =
+  let dv_src =
+    match !dv with
+    | TV (_, First, src) -> src
+    | TV (_, Any, _) -> [%bug] "bind_first_var: expected First"
+    | TT _ -> [%bug] "bind_ty: already bound"
+  in
+  let dv_name =
+    match !dv with
+    | TV (vname, _, _) -> vname
+    | TT _ -> [%bug] "bind_ty: already bound"
+  in
+  match dt with
+  | Ty ([], Typtr r2) ->
+      begin match !r2 with
+      | TV (_, Any, _) ->
+          assert (dv != r2) ;
+          raw_bind_trailed r2 (Ty ([], Typtr dv))
+      | TV (_, First, _) ->
+          if r2 != dv then raw_bind_trailed dv dt
+      | TT _ -> [%bug] "bind_ty: unexpected bound type pointer"
+      end
+  | _ ->
+      if contains_prop dt then fail_first_prop dv_name dv_src dt ;
+      downgrade_any_in_ty_trailed ~constraining_src:dv_src dt ;
+      raw_bind_trailed dv dt
+
+let bind_first_var_untrailed dv dt =
+  let dv_src =
+    match !dv with
+    | TV (_, First, src) -> src
+    | TV (_, Any, _) -> [%bug] "bind_first_var: expected First"
+    | TT _ -> [%bug] "bind_ty_untrailed: already bound"
+  in
+  let dv_name =
+    match !dv with
+    | TV (vname, _, _) -> vname
+    | TT _ -> [%bug] "bind_ty_untrailed: already bound"
+  in
+  match dt with
+  | Ty ([], Typtr r2) ->
+      begin match !r2 with
+      | TV (_, Any, _) ->
+          assert (dv != r2) ;
+          raw_bind_untrailed r2 (Ty ([], Typtr dv))
+      | TV (_, First, _) ->
+          if r2 != dv then raw_bind_untrailed dv dt
+      | TT _ -> [%bug] "bind_ty_untrailed: unexpected bound type pointer"
+      end
+  | _ ->
+      if contains_prop dt then fail_first_prop dv_name dv_src dt ;
+      downgrade_any_in_ty_untrailed ~constraining_src:dv_src dt ;
+      raw_bind_untrailed dv dt
+
+let bind_ty v t =
+  let dv = getref_ty v in
+  let dt = observe_ty t in
+  assert (match dt with Ty ([], Typtr r) -> dv != r | _ -> true) ;
+  begin match !dv with
+  | TV (_, First, _) -> bind_first_var_trailed dv dt
+  | TV (_, Any, _) -> raw_bind_trailed dv dt
+  | TT _ -> [%bug] "bind_ty: already bound"
+  end
+
+let bind_ty_untrailed v t =
+  let dv = getref_ty v in
+  let dt = observe_ty t in
+  assert (match dt with Ty ([], Typtr r) -> dv != r | _ -> true) ;
+  begin match !dv with
+  | TV (_, First, _) -> bind_first_var_untrailed dv dt
+  | TV (_, Any, _) -> raw_bind_untrailed dv dt
+  | TT _ -> [%bug] "bind_ty_untrailed: already bound"
+  end

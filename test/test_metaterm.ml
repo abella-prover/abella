@@ -209,21 +209,21 @@ let tests =
       test_case "Print object quantifier inside of predicate"
         (fun () ->
            let t = pred (uconst "prove" ^^
-                           [uconst "pi" ^^ [uconst "G"]]) in
+                           [uconst Reserved.pi ^^ [uconst "G"]]) in
              assert_pprint_equal "prove (pi G)" t) ;
 
       test_case "Normalize should move all implications to the context"
         (fun () ->
            let context = Context.add (uconst "L") Context.empty in
-           let bc = uconst "=>" ^^ [uconst "B"; uconst "C"] in
-           let right = uconst "=>" ^^ [uconst "A"; bc] in
+           let bc = uconst Reserved.imp ^^ [uconst "B"; uconst "C"] in
+           let right = uconst Reserved.imp ^^ [uconst "A"; bc] in
            let t = Obj ({context ; right ; mode = Async}, Irrelevant) in
            assert_pprint_equal "{L |- A => B => C}" t ;
            assert_pprint_equal "{L, A, B |- C}" (normalize t)) ;
 
       test_case "Normalize should instantiate pi x\\ with nominal constant"
         (fun () ->
-           let pi = const "pi" iiity in
+           let pi = const Reserved.pi iiity in
            let pred = const "pred" iiity in
            let t = pi ^^ [[("x",ity)] // (pred ^^ [db 1; db 1])] in
            let t = termobj t in

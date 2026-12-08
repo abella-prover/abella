@@ -29,7 +29,7 @@ open Test_helper
 
 module D = Driver
 
-let processing_state = ref D.Process_top
+let processing_state = ref (D.Process_top Frame.initial)
 
 let read_file path =
   let ch = open_in_bin path in
@@ -59,7 +59,7 @@ let with_temp_dir f =
 
 let start_thm_session () =
   State.reload D.initial_snapshot ;
-  processing_state := D.Process_top ;
+  processing_state := D.Process_top Frame.initial ;
   State.Undo.set_enabled true ;
   State.Undo.reset () ;
   Accumulate.clear_specification_cache () ;
@@ -67,7 +67,6 @@ let start_thm_session () =
   Source.clear_thc_trust () ;
   D.Setup.compiling := [] ;
   D.Setup.on_import := None ;
-  Thmod.reset () ;
   D.Setup.mode := `interactive ;
   D.Setup.file_kind := `thm ;
   D.Setup.annotate := true ;
@@ -171,7 +170,6 @@ let run_thm dir name source =
   let path = Filename.concat dir (name ^ ".thm") in
   write_file path source ;
   State.reload D.initial_snapshot ;
-  Thmod.reset () ;
   State.Undo.set_enabled false ;
   D.Setup.compiling := [] ;
   D.Setup.mode := `batch ;
@@ -197,7 +195,7 @@ let run_thm dir name source =
     | D.Setup.AbellaExit n -> raise (D.Setup.AbellaExit n)
   in
   try
-    drive D.Process_top ;
+    drive (D.Process_top Frame.initial) ;
     `Ok (read_file Src.thc_path)
   with
   | D.Setup.AbellaExit _ -> `Error (Output.collected_messages ())
@@ -225,7 +223,6 @@ let run_thmod dir name source =
   let path = Filename.concat dir (name ^ ".thmod") in
   write_file path source ;
   State.reload D.initial_snapshot ;
-  Thmod.reset () ;
   State.Undo.set_enabled false ;
   D.Setup.compiling := [] ;
   D.Setup.mode := `batch ;
@@ -251,7 +248,7 @@ let run_thmod dir name source =
     | D.Setup.AbellaExit n -> raise (D.Setup.AbellaExit n)
   in
   try
-    drive D.Process_top ;
+    drive (D.Process_top Frame.initial) ;
     `Ok (read_file Src.thc_path)
   with
   | D.Setup.AbellaExit _ -> `Error (Output.collected_messages ())
@@ -354,12 +351,13 @@ let test_specification_state () =
     Source.add_virtual "spec.mod" spec_mod ;
     let (status, _) = process_command "Specification \"spec\"." in
     assert_ok status ;
+    let sp = Option.get (Frame.get_spec (D.current_frames ())) in
     Alcotest.check Alcotest.bool "specification consumed" false
-      !Thm.can_read_specification ;
+      sp.can_read ;
     Alcotest.check Alcotest.bool "specification kind recorded" true
-      (Term.Itab.mem "tm" (fst !D.Setup.spec_sign)) ;
+      (Term.Itab.mem "tm" (fst sp.spec_sign)) ;
     Alcotest.check Alcotest.bool "specification clauses recorded" true
-      (!D.Setup.spec_clauses <> []) ;
+      (sp.spec_clauses <> []) ;
     let (status, msgs) = process_command "Specification \"spec\"." in
     Alcotest.check Alcotest.bool "second specification fails" true
       (Result.is_error status) ;
@@ -477,7 +475,7 @@ let test_ctype_stores_typarams () =
   with_session begin fun () ->
     assert_ok (fst (process_command
       "Type decl_local A -> B -> prop.")) ;
-    match !Thm.comp_content with
+    match (Thm.extract_artifact (D.current_frames ())).content with
     | [CType(["decl_local"], typarams, _)] ->
         Alcotest.check (Alcotest.list Alcotest.string)
           "type parameters differ" ["A" ; "B"] typarams
@@ -490,13 +488,16 @@ let test_decl_pred_replay_preserves_typarams () =
     let b = tybase (Tygenvar "B") in
     let pred_ty = tyarrow [a; b] propty in
     let const_ty = tyarrow [a] b in
-    let repl = Thm.Replacement.make [] in
-    Thm.process_decls ~repl ~modname:"test" [
-      CType(["decl_pred"], ["A"], pred_ty) ;
-      CType(["decl_const"], ["A"], const_ty) ;
-    ] ;
+    let repl = Thm.Replacement.make Frame.initial [] in
+    let frames =
+      Thm.process_decls ~import:(fun st _ _ -> st)
+        ~repl ~modname:"test" Frame.initial [
+        CType(["decl_pred"], ["A"], pred_ty) ;
+        CType(["decl_const"], ["A"], const_ty) ;
+      ]
+    in
     let check_scheme name expected ty =
-      match Term.Itab.find_opt name (snd !Typing.sign) with
+      match Frame.get_const frames name with
       | Some {pty = {vars = typarams ; ty = scheme_ty} ; _} ->
           Alcotest.check (Alcotest.list Alcotest.string)
             (name ^ " type parameters") expected typarams ;
@@ -591,7 +592,7 @@ Axiom foo : forall q, p q.
     let (status, _) = process_command
         "Import \"withmod\" with p := q." in
     assert_ok status ;
-    let (_, thm) = Prover.get_generic_lemma "foo" in
+    let (_, thm, _) = Option.get (Frame.get_lemma (D.current_frames ()) "foo") in
     Alcotest.check Alcotest.string "imported theorem captured"
       "forall q1, q q1" (Metaterm.metaterm_to_string thm)
   end
@@ -619,7 +620,7 @@ Axiom foo : p -> q -> p.
     assert_ok (fst (process_command "Type r prop.")) ;
     assert_ok (fst
       (process_command "Import \"dup\" with p := r, q := r.")) ;
-    let (_, thm) = Prover.get_generic_lemma "foo" in
+    let (_, thm, _) = Option.get (Frame.get_lemma (D.current_frames ()) "foo") in
     Alcotest.check Alcotest.string "shared replacements merge"
       "r -> r -> r" (Metaterm.metaterm_to_string thm)
   end
@@ -655,8 +656,9 @@ Theorem imported_skip : true /\ true.
 skip.
 |} ;
     let check_tag expected name =
+      let (_, _, tag) = Option.get (Frame.get_lemma (D.current_frames ()) name) in
       Alcotest.check Alcotest.bool (name ^ " tag differs") true
-        (Prover.get_lemma_tag name = expected)
+        (tag = expected)
     in
     let check_names message expected names =
       Alcotest.check (Alcotest.list Alcotest.string) message
@@ -725,7 +727,7 @@ let test_inline_module () =
     assert_ok (fst (process_command "Theorem t : I.p d.")) ;
     assert_ok (fst (process_command "intros.")) ;
     assert_ok (fst (process_command "search.")) ;
-    ignore (Prover.get_generic_lemma "t")
+    ignore (Frame.get_lemma (D.current_frames ()) "t")
   end
 
 let test_inline_thm_modules () =
@@ -901,24 +903,27 @@ let test_issue142_generic_case () =
   end
 
 let focused_sequent () =
-  match (Driver.get_ist ()).Prover.focused with
+  match (Option.get (D.current_proof ())).Prover.focused with
   | Some sq -> Prover.activate_sequent sq
   | None -> Alcotest.fail "expected a focused subgoal"
 
-let pending_count () = List.length (Driver.get_ist ()).Prover.pending
+let pending_count () =
+  List.length (Option.get (D.current_proof ())).Prover.pending
 
 let focused_exists () =
-  Option.is_some (Driver.get_ist ()).Prover.focused
+  match D.current_proof () with
+  | Some st -> Option.is_some st.Prover.focused
+  | None -> false
 
 let assert_proof_done () =
   match !processing_state with
-  | D.Process_top -> ()
+  | D.Process_top _ -> ()
   | D.Process_proof _ -> Alcotest.fail "expected proof to be completed"
 
 let assert_in_proof () =
   match !processing_state with
   | D.Process_proof _ -> ()
-  | D.Process_top -> Alcotest.fail "expected to still be in proof"
+  | D.Process_top _ -> Alcotest.fail "expected to still be in proof"
 
 let assert_command_error cmd =
   match fst (process_command cmd) with

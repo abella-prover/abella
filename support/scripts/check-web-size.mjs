@@ -1,6 +1,8 @@
-// Copyright (C) 2026 Inria (Institut National de Recherche
-//                     en Informatique et en Automatique)
-// See LICENSE for licensing details.
+/*
+ * This file is part of Abella
+ * Copyright (C) 2026  Inria
+ * See LICENSE for licensing details.
+ */
 
 // Enforce coarse size budgets for the deployed Abella Web assets.  The
 // Markdown language support is split into a lazy chunk, so the main

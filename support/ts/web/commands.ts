@@ -1,6 +1,8 @@
-// Copyright (C) 2026 Inria (Institut National de Recherche
-//                     en Informatique et en Automatique)
-// See LICENSE for licensing details.
+/*
+ * This file is part of Abella
+ * Copyright (C) 2026  Inria
+ * See LICENSE for licensing details.
+ */
 
 // Scanner for Abella commands.  Offsets are JavaScript/CodeMirror offsets
 // (UTF-16 code units), not Abella's UTF-8 byte offsets.

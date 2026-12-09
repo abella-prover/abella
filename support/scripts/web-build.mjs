@@ -1,6 +1,8 @@
-// Copyright (C) 2026 Inria (Institut National de Recherche
-//                     en Informatique et en Automatique)
-// See LICENSE for licensing details.
+/*
+ * This file is part of Abella
+ * Copyright (C) 2026  Inria
+ * See LICENSE for licensing details.
+ */
 
 // Build the Abella Web assets and stamp content hashes into the entry
 // pages.  Hashed assets carry long immutable Cache-Control rules (see

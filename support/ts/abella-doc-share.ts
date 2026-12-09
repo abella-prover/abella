@@ -1,6 +1,8 @@
-// Copyright (C) 2026 Inria (Institut National de Recherche
-//                     en Informatique et en Automatique)
-// See LICENSE for licensing details.
+/*
+ * This file is part of Abella
+ * Copyright (C) 2026  Inria
+ * See LICENSE for licensing details.
+ */
 
 // Browser-side packaging for the doc page's "Edit this" button.  The
 // page reads its own sources, builds the version 2 zip, uploads it to

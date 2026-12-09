@@ -1,6 +1,8 @@
-// Copyright (C) 2026 Inria (Institut National de Recherche
-//                     en Informatique et en Automatique)
-// See LICENSE for licensing details.
+/*
+ * This file is part of Abella
+ * Copyright (C) 2026  Inria
+ * See LICENSE for licensing details.
+ */
 
 // Best-effort local-directory backend using the File System Access API.
 // The prover keeps seeing the same in-memory project map; this module

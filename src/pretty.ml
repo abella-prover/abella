@@ -1,8 +1,6 @@
-(* Pretty printing framework
- *
- * Author: Kaustuv Chaudhuri <kaustuv.chaudhuri@inria.fr>
- * Copyright (C) 2014-2022  Inria (Institut National de Recherche
- *                                 en Informatique et en Automatique)
+(*
+ * This file is part of Abella
+ * Copyright (C) 2014-2026  Inria
  * See LICENSE for licensing details.
  *)
 

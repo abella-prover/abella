@@ -1,6 +1,6 @@
 (*
- * Author: Kaustuv Chaudhuri <kaustuv@chaudhuri.info>
- * Copyright (C) 2024  Inria
+ * This file is part of Abella
+ * Copyright (C) 2024-2026  Inria
  * See LICENSE for licensing details.
  *)
 

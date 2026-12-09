@@ -1,3 +1,9 @@
+(*
+ * This file is part of Abella
+ * Copyright (C) 2018-2026  Inria
+ * See LICENSE for licensing details.
+ *)
+
 open Extensions
 open Term
 

@@ -1,7 +1,8 @@
-// Author: Kaustuv Chaudhuri <kaustuv.chaudhuri@inria.fr>
-// Copyright (C) 2023  Inria (Institut National de Recherche
-//                     en Informatique et en Automatique)
-// See LICENSE for licensing details.
+/*
+ * This file is part of Abella
+ * Copyright (C) 2023-2026  Inria
+ * See LICENSE for licensing details.
+ */
 
 import { abellaKeywords } from "./keywords.generated";
 import { createThemeToggle } from "./theme-toggle";

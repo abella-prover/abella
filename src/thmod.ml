@@ -472,8 +472,11 @@ let summary_to_string (tmpl : Frame.template) =
             (List.map (fun (id, ty) -> id ^ " : " ^ ty_to_string ty) idtys)
         in
         line "  %s %s by" keyword idtys ;
-        List.iter
-          (fun cl -> line "    %s." (clause_to_string cl))
+        let last = List.length clauses - 1 in
+        List.iteri
+          (fun i cl ->
+            if i = last then line "  ; %s." (clause_to_string cl)
+            else line "  ; %s" (clause_to_string cl))
           clauses
     | CTheorem (id, tys, stmt, Axiomatic) ->
         line "  Axiom %s%s : %s." id (gen_to_string tys)

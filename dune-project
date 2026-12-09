@@ -1,6 +1,6 @@
 (lang dune 3.20)
 (name abella)
-(version 2.1.0-dev)
+(version 2.1.0)
 (using menhir 2.0)
 
 (generate_opam_files true)

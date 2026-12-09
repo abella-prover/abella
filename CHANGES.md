@@ -1,5 +1,5 @@
-Changes in 2.1.0-dev from 2.0.8
--------------------------------
+Changes in 2.1.0 from 2.0.8
+---------------------------
 
 ### Reasoning-level modules
 

@@ -1,3 +1,9 @@
+(*
+ * This file is part of Abella
+ * Copyright (C) 2010-2026  Inria
+ * See LICENSE for licensing details.
+ *)
+
 open Test_helper
 open Abella_lib
 open Term

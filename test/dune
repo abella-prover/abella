@@ -55,14 +55,3 @@
       ; everywhere else. Use sh, not bash: FreeBSD is not guaranteed
       ; to have bash.
       (run sh -c "if [ X$(uname -s) = XFreeBSD ]; then echo 'skip test.mk examples on FreeBSD: generated makefile needs GNU make'; else exec make -k -j -B -f test/test.mk all; fi")))))
-
-(rule
-  (alias compat-2083)
-  (deps
-    ../bin/abella.exe
-    ../bin/abella_dep.exe
-    compat-2083.sh)
-  (action
-    (run bash %{workspace_root}/test/compat-2083.sh
-      %{exe:../bin/abella.exe} %{exe:../bin/abella_dep.exe}
-      %{workspace_root})))

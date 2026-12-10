@@ -1,6 +1,10 @@
-Changes in 2.1.1-dev from 2.1.0
--------------------------------
+Changes in 2.1.0.2 from 2.1.0
+-----------------------------
 
+This is a tiny bugfix release for Windows and FreeBSD.
+
+* Abella builds and tests correctly execute on FreeBSD.
+* Windows path separators and NTFS conventions are now correctly handled.
 
 
 Changes in 2.1.0 from 2.0.8

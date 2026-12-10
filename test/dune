@@ -1,8 +1,5 @@
 (test
   (name test)
-  ; Unit tests exercise POSIX file semantics (temp-dir cleanup) that
-  ; fail on Windows. Run them on Unix only.
-  (enabled_if (= %{os_type} Unix))
   (modes exe)
   (modules (:standard \ test_doc_manifest test_emacs test_filepath))
   (libraries abella_lib alcotest unix)
@@ -10,8 +7,6 @@
 
 (test
   (name test_emacs)
-  ; See above: Unix only.
-  (enabled_if (= %{os_type} Unix))
   (modes exe)
   (modules test_emacs)
   (libraries abella_lib abella_emacs_lib alcotest unix)
@@ -57,10 +52,6 @@
 
 (rule
   (alias runtest)
-  ; The examples check needs GNU make and POSIX paths; it fails on
-  ; Windows (and the generated makefile needs GNU make everywhere).
-  ; Run it on Unix only.
-  (enabled_if (= %{os_type} Unix))
   (deps
     test.mk
     ../bin/abella.exe
@@ -72,11 +63,11 @@
     (glob_files_rec ../examples/*.mod))
   (action (chdir %{project_root}
     (progn
-      (run sh examples/modules/run.sh bin/abella.exe)
+      (run bash examples/modules/run.sh bin/abella.exe)
       ; The abella_dep-generated test/test.mk uses GNU make
       ; conventions (pattern rules (%.thc: %.thm)), so it must run
       ; under GNU make: prefer gmake when available.  BSD make on
       ; FreeBSD cannot run it, so with no gmake there, skip that
-      ; step (no-op).  Use sh, not bash: FreeBSD is not guaranteed
-      ; to have bash, and command -v is POSIX sh.
-      (run sh -c "if command -v gmake >/dev/null 2>&1; then exec gmake -k -j -B -f test/test.mk all; elif [ X$(uname -s) = XFreeBSD ]; then echo 'skip test.mk examples on FreeBSD: generated makefile needs GNU make and gmake is not available'; else exec make -k -j -B -f test/test.mk all; fi")))))
+      ; step (no-op).  Both the opam-ci FreeBSD images and our
+      ; FreeBSD VM (which installs bash via pkg) provide bash.
+      (run bash -c "if command -v gmake >/dev/null 2>&1; then exec gmake -k -j -B -f test/test.mk all; elif [ X$(uname -s) = XFreeBSD ]; then echo 'skip test.mk examples on FreeBSD: generated makefile needs GNU make and gmake is not available'; else exec make -k -j -B -f test/test.mk all; fi")))))

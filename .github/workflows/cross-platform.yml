@@ -2,9 +2,10 @@ name: Abella cross-platform tests
 
 # Windows (MSYS2 and Cygwin environments, both driving the native
 # MinGW compiler through opam) and FreeBSD (VM, since GitHub offers
-# no BSD runners).  The OCaml suites and example checks gated to
-# Unix in test/dune skip themselves on Windows; the PowerShell
-# smoke script and the web unit tests provide the coverage there.
+# no BSD runners).  Only the MCP tests stay gated to Unix in test/dune
+# and bin/dune (Win32 select/set_nonblock support sockets, not pipes);
+# the unit suites, the examples check, the PowerShell smoke script and
+# the web unit tests all run on Windows too.
 
 on:
   workflow_dispatch:
@@ -95,7 +96,7 @@ jobs:
         with:
           usesh: true
           prepare: |
-            pkg install -y git gmake ocaml ocaml-opam
+            pkg install -y git gmake ocaml ocaml-opam bash
           run: |
             set -eu
             ocaml -version

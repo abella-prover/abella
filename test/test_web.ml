@@ -636,8 +636,56 @@ let test_session_process_skip () =
   Alcotest.check Alcotest.bool "t2 completed" true r4.ok ;
   Alcotest.check Alcotest.bool "proof finished" false (Session.in_proof ())
 
+let test_virtual_case_fallback () =
+  Source.add_virtual "Mods/Foo.thm" "contents" ;
+  Alcotest.check Alcotest.bool "case-folded exists" true
+    (Source.virtual_exists "mods/foo.thm") ;
+  Alcotest.check Alcotest.string "case-folded contents" "contents"
+    (Source.virtual_contents "mods/foo.thm") ;
+  let module Src = (val Source.read "mods/foo.thm") in
+  Alcotest.check Alcotest.string "matched key is the stored spelling"
+    "Mods/Foo.thm" Src.path ;
+  Source.clear_virtual () ;
+  Source.add_virtual "Mods/Foo.thm" "one" ;
+  Source.add_virtual "mods/foo.thm" "two" ;
+  Alcotest.check Alcotest.bool "ambiguous folded match is not guessed"
+    false (Source.virtual_exists "MODS/FOO.thm") ;
+  Alcotest.check Alcotest.bool "exact match still wins" true
+    (Source.virtual_exists "mods/foo.thm")
+
+let test_canonical_keys () =
+  let check = Alcotest.(check string) in
+  check "dot and duplicate separators" "a/b.thm"
+    (Filepath.canonical_key "./a//b.thm") ;
+  check "dotdot collapse" "a/b.thm"
+    (Filepath.canonical_key "a/x/../b.thm") ;
+  check "rooted stays rooted" "/a/b.thm"
+    (Filepath.canonical_key "/a/b.thm") ;
+  if Filepath.windows_fs then
+    check "windows separators and case fold" "a/b.thm"
+      (Filepath.canonical_key "A\\B.thm") ;
+  let st = Frame.mark_imported (D.current_frames ()) "sub/Lib" in
+  Alcotest.check Alcotest.bool "imported exact" true
+    (Frame.is_imported st "sub/Lib") ;
+  Alcotest.check Alcotest.bool "imported dot spelling" true
+    (Frame.is_imported st "./sub/Lib") ;
+  Alcotest.check Alcotest.bool "imported backslash spelling"
+    Filepath.windows_fs (Frame.is_imported st "sub\\Lib")
+
+let test_filename_split_absolute () =
+  let check = Alcotest.(check (list string)) in
+  check "absolute path components" ["a" ; "b.thm"]
+    (Extensions.Filename.split "/a/b.thm") ;
+  check "parent components" [".." ; "a.thm"]
+    (Extensions.Filename.split "../a.thm") ;
+  check "root alone" ["."] (Extensions.Filename.split "/")
+
 let tests = suite "web_core" [
   test_case "virtual_source" (fun () -> with_session test_virtual_source) ;
+  test_case "virtual_case_fallback"
+    (fun () -> with_session test_virtual_case_fallback) ;
+  test_case "canonical_keys" (fun () -> with_session test_canonical_keys) ;
+  test_case "filename_split_absolute" test_filename_split_absolute ;
   test_case "thc_cache_bound" (fun () -> with_session test_thc_cache_bound) ;
   test_case "output_collect" (fun () -> with_session test_output_collect) ;
   test_case "theorem_state" (fun () -> with_session test_theorem_state) ;

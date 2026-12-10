@@ -240,6 +240,13 @@ test("memory folder normalizes line endings", async () => {
   );
 });
 
+test("memory folder tolerates backslash separators", async () => {
+  const opened = await openMemoryFolder([
+    folderFile("project\\sub\\main.thm", "Specification \"x\".\n"),
+  ]);
+  assert.deepEqual([...opened.project.files.keys()], ["sub/main.thm"]);
+});
+
 test("memory folder opens without a theorem", async () => {
   const opened = await openMemoryFolder([
     folderFile("project/spec.sig", "sig spec.\n"),

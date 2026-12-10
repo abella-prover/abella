@@ -77,20 +77,21 @@ let add_decl sign decl =
       add_consts sign (List.map (fun id -> (id.el, ty.el)) ids)
 
 let rec get_sign_accum_sigs filename =
-  try match H.find sig_cache filename with
+  let key = Filepath.canonical_key filename in
+  try match H.find sig_cache key with
     | None -> failwith ("Cyclic dependency in signature " ^ filename)
     | Some (sign, accum_sigs) -> (sign, accum_sigs)
   with
     | Not_found ->
-        H.add sig_cache filename None ;
+        H.add sig_cache key None ;
         let Sig {name ; accum_sig ; decls } = read_lpsig filename in
-          if name.el <> Filename.basename filename then
+          if not (Filepath.name_eq name.el (Filename.basename filename)) then
             failwithf "Expected 'sig %s.' but found 'sig %s.'"
               (Filename.basename filename) name.el ;
           let accum_signs = List.map get_sign_ accum_sig in
           let sign = merge_signs (Frame.pervasive_sign :: accum_signs) in
           let sign = List.fold_left add_decl sign decls in
-            H.replace sig_cache filename (Some(sign, accum_sig)) ;
+            H.replace sig_cache key (Some(sign, accum_sig)) ;
             (sign, accum_sig)
 
 and get_sign filename = fst (get_sign_accum_sigs filename)
@@ -120,7 +121,7 @@ let get_clauses_with_map ~sr filename =
   let cmap = ref Term.Itab.empty in
   let rec collect_mod fname =
     let Mod { name ; accum ; clauses } = read_lpmod fname in
-    if name.el <> Filename.basename fname then
+    if not (Filepath.name_eq name.el (Filename.basename fname)) then
       failwithf "Expected 'module %s.' but found 'module %s.'"
         (Filename.basename fname) name.el ;
     ensure_no_redefine_keywords name.el clauses ;

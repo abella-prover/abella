@@ -10,7 +10,13 @@
 (* This is a library so that it can be tested. Lots of finicky
    details to get right *)
 
-let split_path path = String.split_on_char '/' path
+(* Accept both separators: on Windows the inputs come from
+   [Filename.concat]/[dirname] and use '\', while the paths this
+   module emits (embedded in HTML, later used as zip entry names)
+   are '/'-separated. *)
+let split_path path =
+  String.split_on_char '/'
+    (String.map (fun c -> if c = '\\' then '/' else c) path)
 
 let normalize_parts parts =
   let rec loop acc = function

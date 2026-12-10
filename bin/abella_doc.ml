@@ -26,9 +26,13 @@ let html_escape str =
 
 let file_contents fn =
   let ch = open_in_bin fn in
-  let str = really_input_string ch (in_channel_length ch) in
-  close_in ch ;
-  str
+  Fun.protect ~finally:(fun () -> close_in ch) (fun () ->
+      really_input_string ch (in_channel_length ch))
+
+let write_file path contents =
+  let ch = open_out_bin path in
+  Fun.protect ~finally:(fun () -> close_out ch) (fun () ->
+      output_string ch contents)
 
 let theme_init = {|
   <script>
@@ -149,14 +153,30 @@ let mk_conf abella recursive verbosity verbose
     strict_names = strict_names || strict ;
     web ; share }
 
-let strict_flag conf =
-  (if conf.strict_stratification then " --strict-stratification" else "") ^
-  (if conf.strict_names then " --strict-names" else "")
+let strict_flags conf =
+  (if conf.strict_stratification then ["--strict-stratification"] else []) @
+  (if conf.strict_names then ["--strict-names"] else [])
 
 let vprintf _conf =
   if !Ppx_abella_lib.verbosity >= 1
   then (fun fmt -> Printf.printf (fmt ^^ "\n%!"))
   else Printf.ifprintf stdout
+
+(* Run the prover through the host shell with proper quoting
+   ([Filename.quote_command] knows cmd.exe rules on Windows),
+   so source and install paths containing spaces survive. *)
+let run_abella conf base suffix =
+  let args =
+    ["--non-recursive"] @ strict_flags conf @
+    ["--annotate" ;
+     "--output=" ^ base ^ ".json" ;
+     "--verbosity=" ^ string_of_int !Ppx_abella_lib.verbosity ;
+     base ^ suffix]
+  in
+  let cmd = Filename.quote_command conf.abella args in
+  vprintf conf "RUN: %s" cmd ;
+  if Sys.command cmd != 0 then
+    failwithf "ERROR running: %s" cmd
 
 let script_safe_json json =
   let text = Json.to_string json in
@@ -195,20 +215,33 @@ let json_of_position (lft, rgt) =
       `Int rgt.pos_cnum ;
     ]
 
-let dep_tab = Hashtbl.create 19
+(* Dependency tables are keyed by canonical path (separator- and,
+   on Windows, case-folded) so the same file reached through
+   different spellings is one entry; the first spelling seen is
+   kept for display and for opening files. *)
+let dep_tab : (string, string list) Hashtbl.t = Hashtbl.create 19
+let dep_tab_original : (string, string) Hashtbl.t = Hashtbl.create 19
+
+let dep_key path = Filepath.canonical_key path
+
+let dep_replace file deps =
+  Hashtbl.replace dep_tab (dep_key file) deps ;
+  if not (Hashtbl.mem dep_tab_original (dep_key file)) then
+    Hashtbl.replace dep_tab_original (dep_key file) file
 
 let dependency_closure file =
-  let seen = Hashtbl.create 19 in
+  let seen : (string, string) Hashtbl.t = Hashtbl.create 19 in
   let rec visit path =
-    if not (Hashtbl.mem seen path) then begin
-      Hashtbl.add seen path () ;
-      match Hashtbl.find_opt dep_tab path with
+    let key = dep_key path in
+    if not (Hashtbl.mem seen key) then begin
+      Hashtbl.add seen key path ;
+      match Hashtbl.find_opt dep_tab key with
       | Some deps -> List.iter visit deps
       | None -> ()
     end
   in
   visit file ;
-  Hashtbl.fold (fun path () acc -> path :: acc) seen []
+  Hashtbl.fold (fun _ path acc -> path :: acc) seen []
 
 let project_files root =
   let dir = Filename.dirname root in
@@ -231,8 +264,8 @@ let rec process conf file =
   | S_DIR when conf.recursive ->
       process_directory conf file
   | S_REG ->
-      if Hashtbl.mem dep_tab file then () else begin
-        Hashtbl.replace dep_tab file [] ;
+      if Hashtbl.mem dep_tab (dep_key file) then () else begin
+        dep_replace file [] ;
         if Filename.check_suffix file ".sig" then
           process_sig conf file
         else if Filename.check_suffix file ".mod" then begin
@@ -268,9 +301,7 @@ and process_sig conf file =
                      "range", json_of_position decl.pos ]
   end lpsig.decls ;
   let json = `List (List.rev !annots) in
-  let out = open_out_bin (file ^ ".json") in
-  output_string out (Json.to_string json) ;
-  close_out out ;
+  write_file (file ^ ".json") (Json.to_string json) ;
   vprintf conf "LPSIG: %s -> %s.json" file file ;
   process_mod conf (base ^ ".mod")
 
@@ -289,14 +320,10 @@ and process_mod conf file =
                "range", json_of_position cl.pos ]
     end lpmod.clauses in
   let json = `List annots in
-  let out = open_out_bin (file ^ ".json") in
-  output_string out (Json.to_string json) ;
-  close_out out ;
+  write_file (file ^ ".json") (Json.to_string json) ;
   vprintf conf "LPMOD: %s -> %s.json" file file ;
   let html_file = base ^ ".lp.html" in
-  let out = open_out_bin html_file in
-  output_string out (lp_template base) ;
-  close_out out ;
+  write_file html_file (lp_template base) ;
   vprintf conf "CREATE: %s" html_file
 
 and process_thm conf file =
@@ -307,7 +334,7 @@ and process_thm conf file =
     List.rev_map (fun f -> f ^ ".thm") deps.Depend.thms @
     List.rev_map (fun f -> f ^ ".thmod") deps.Depend.thmods
   in
-  Hashtbl.replace dep_tab file deps ;
+  dep_replace file deps ;
   List.iter (process conf) deps
 
 and process_thmod conf file =
@@ -318,19 +345,11 @@ and process_thmod conf file =
     List.rev_map (fun f -> f ^ ".thm") deps.Depend.thms @
     List.rev_map (fun f -> f ^ ".thmod") deps.Depend.thmods
   in
-  Hashtbl.replace dep_tab file deps ;
+  dep_replace file deps ;
   List.iter (process conf) deps ;
-  let cmd = Printf.sprintf
-      "%s --non-recursive%s --annotate --output=%s.json --verbosity=%d %s.thmod"
-      conf.abella (strict_flag conf) base !Ppx_abella_lib.verbosity base
-  in
-  vprintf conf "RUN: %s" cmd ;
-  if Sys.command cmd != 0 then
-    failwithf "ERROR running: %s" cmd ;
+  run_abella conf base ".thmod" ;
   let htmlfile = base ^ ".html" in
-  let ch = open_out_bin htmlfile in
-  output_string ch (thmod_template base) ;
-  close_out ch ;
+  write_file htmlfile (thmod_template base) ;
   vprintf conf "CREATE: %s" htmlfile
 
 and process_directory conf dir =
@@ -344,27 +363,24 @@ let main conf files =
   let seen = Hashtbl.create (Hashtbl.length dep_tab) in
   let topo = ref [] in
   let rec toproc file =
-    if Hashtbl.mem seen file then () else begin
-      Hashtbl.replace seen file () ;
-      List.iter toproc (Hashtbl.find dep_tab file) ;
+    let key = dep_key file in
+    if Hashtbl.mem seen key then () else begin
+      Hashtbl.replace seen key () ;
+      List.iter toproc (Hashtbl.find dep_tab key) ;
       topo := file :: !topo ;
     end in
-  Hashtbl.iter (fun f _ -> toproc f) dep_tab ;
+  Hashtbl.iter (fun key _ ->
+      match Hashtbl.find_opt dep_tab_original key with
+      | Some f -> toproc f
+      | None -> ()) dep_tab ;
   List.iter begin fun file ->
     if not @@ Filename.check_suffix file ".thm" then () else
     let root = Filename.chop_suffix file ".thm" in
-    let cmd = Printf.sprintf
-        "%s --non-recursive%s --annotate --output=%s.json --verbosity=%d %s.thm"
-        conf.abella (strict_flag conf) root !Ppx_abella_lib.verbosity root in
-    vprintf conf "RUN: %s" cmd ;
-    if Sys.command cmd != 0 then
-      failwithf "ERROR running: %s" cmd ;
+    run_abella conf root ".thm" ;
     let (entry, files) = project_files root in
     let edit = edit_button conf (share_data conf ~entry ~files) in
     let htmlfile = root ^ ".html" in
-    let ch = open_out_bin htmlfile in
-    output_string ch (thm_template edit root) ;
-    close_out ch ;
+    write_file htmlfile (thm_template edit root) ;
     vprintf conf "CREATE: %s" htmlfile
   end (List.rev !topo)
 
@@ -377,12 +393,14 @@ let () =
     let abella =
       let default =
         let dir = Filename.dirname Sys.executable_name in
-        let ab1 = Filename.concat dir "abella" in
-        let ab2 = Filename.concat dir "abella.exe" in
-        let ab3 = Filename.concat dir "abella.bc" in
-        if Sys.file_exists ab1 then ab1
-        else if Sys.file_exists ab2 then ab2
-        else ab3 in
+        let candidates =
+          if Sys.win32 then ["abella.exe" ; "abella" ; "abella.bc"]
+          else ["abella" ; "abella.exe" ; "abella.bc"]
+        in
+        let paths = List.map (Filename.concat dir) candidates in
+        match List.find_opt Sys.file_exists paths with
+        | Some p -> p
+        | None -> List.hd paths in
       let env = Cmd.Env.info "ABELLA"
           ~doc:"Abella command to run (overriden by $(b,--abella))" in
       let doc = "Set the Abella command to $(docv)" in

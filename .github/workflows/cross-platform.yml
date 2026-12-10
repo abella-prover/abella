@@ -1,0 +1,115 @@
+name: Abella cross-platform tests
+
+# Windows (MSYS2 and Cygwin environments, both driving the native
+# MinGW compiler through opam) and FreeBSD (VM, since GitHub offers
+# no BSD runners).  The OCaml suites and example checks gated to
+# Unix in test/dune skip themselves on Windows; the PowerShell
+# smoke script and the web unit tests provide the coverage there.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows-msys2:
+    name: Windows (MSYS2)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up MSYS2 (pre-installed, UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          install: git
+      - name: Use OCaml (MSYS2 environment)
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.3"
+          windows-environment: msys2
+          windows-compiler: mingw
+      - run: opam install . --deps-only --with-test
+      - name: Build
+        run: opam exec -- dune build "@default"
+      - name: Smoke test (paths with spaces)
+        run: pwsh -NoProfile -File .github/scripts/windows-smoke.ps1
+      - name: OCaml tests (Unix-gated suites skip on Windows)
+        run: opam exec -- dune runtest
+      - name: Use Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: support/package-lock.json
+      - name: Web unit tests
+        working-directory: support
+        run: |
+          npm ci
+          npm run check
+          npm run web:test
+
+  windows-cygwin:
+    name: Windows (Cygwin)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Use OCaml (Cygwin environment)
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.3"
+          windows-environment: cygwin
+          windows-compiler: mingw
+      - run: opam install . --deps-only --with-test
+      - name: Build
+        run: opam exec -- dune build "@default"
+      - name: Smoke test (paths with spaces)
+        run: pwsh -NoProfile -File .github/scripts/windows-smoke.ps1
+      - name: OCaml tests (Unix-gated suites skip on Windows)
+        run: opam exec -- dune runtest
+      - name: Use Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: support/package-lock.json
+      - name: Web unit tests
+        working-directory: support
+        run: |
+          npm ci
+          npm run check
+          npm run web:test
+
+  freebsd:
+    name: FreeBSD
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Build and test in a FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install -y git gmake ocaml opam
+          run: |
+            set -eu
+            ocaml -version
+            if ocaml -version | grep -Eq 'version 5\.([3-9]|[0-9][0-9]*)'; then
+              # pkg's compiler is new enough: use it through a
+              # system switch instead of rebuilding OCaml in the VM.
+              opam init -y --bare --disable-sandboxing
+              opam switch create default ocaml-system
+            else
+              opam init -y --disable-sandboxing
+            fi
+            eval "$(opam env --switch=default)"
+            opam install . --deps-only --with-test
+            make all-release
+            dune runtest

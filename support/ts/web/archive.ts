@@ -4,9 +4,10 @@
  * See LICENSE for licensing details.
  */
 
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import {
   classify,
+  decodeTextBytes,
   explicitEntry,
   normalizeNewlines,
   parseProjectManifest,
@@ -131,11 +132,12 @@ function centralDirectory(bytes: Uint8Array): CentralEntry[] {
     ) {
       throw new Error("That file is not a readable zip archive.");
     }
-    const name = new TextDecoder().decode(
+    const rawName = new TextDecoder().decode(
       bytes.subarray(nameStart, nameEnd)
     );
+    const name = normalizeArchivePath(rawName);
     if (!safeArchivePath(name)) {
-      throw new Error(`The archive contains an unsafe path: ${name}`);
+      throw new Error(`The archive contains an unsafe path: ${rawName}`);
     }
     total += uncompressed;
     if (total > MAX_UNCOMPRESSED_BYTES) {
@@ -152,10 +154,22 @@ function centralDirectory(bytes: Uint8Array): CentralEntry[] {
   return entries;
 }
 
+// Some Windows zip tools store entry names with '\' separators
+// instead of the ZIP-spec '/'.  Normalize rather than reject, so
+// such archives import like any other.
+function normalizeArchivePath(path: string): string {
+  return path.replace(/\\/g, "/");
+}
+
 function safeArchivePath(path: string): boolean {
   // Archives are imported into memory, never extracted, so a `..` is
   // legitimate: abella_doc uses it for siblings of the theorem page.
-  return path !== "" && !path.startsWith("/") && !path.includes("\\");
+  // Absolute paths and Windows drive prefixes are not.
+  return (
+    path !== "" &&
+    !path.startsWith("/") &&
+    !/^[A-Za-z]:(\/|$)/.test(path)
+  );
 }
 
 function stripBom(text: string): string {
@@ -172,17 +186,29 @@ export async function importProjectBytes(
   }
   centralDirectory(bytes);
 
-  let entries: Record<string, Uint8Array>;
-  try {
-    entries = unzipSync(bytes);
-  } catch {
-    throw new Error("That file is not a readable zip archive.");
+  const rawEntries: Record<string, Uint8Array> = (() => {
+    try {
+      return unzipSync(bytes);
+    } catch {
+      throw new Error("That file is not a readable zip archive.");
+    }
+  })();
+  const entries: Record<string, Uint8Array> = {};
+  for (const [name, data] of Object.entries(rawEntries)) {
+    entries[normalizeArchivePath(name)] = data;
   }
   const manifestBytes = entries["project.json"];
   if (!manifestBytes) {
     throw new Error("The archive does not contain project.json.");
   }
-  const manifest = parseProjectManifest(strFromU8(manifestBytes));
+  const parsed = parseProjectManifest(decodeTextBytes(manifestBytes));
+  const manifest: ProjectManifest = {
+    version: parsed.version,
+    entry: parsed.entry === undefined
+      ? undefined
+      : normalizeArchivePath(parsed.entry),
+    files: parsed.files.map(normalizeArchivePath),
+  };
   if (manifest.files.length > MAX_FILES) {
     throw new Error(
       `The archive lists more than ${MAX_FILES} files.`
@@ -199,7 +225,7 @@ export async function importProjectBytes(
       continue;
     }
     files.set(path, {
-      text: normalizeNewlines(stripBom(strFromU8(data))),
+      text: normalizeNewlines(stripBom(decodeTextBytes(data))),
       kind: classify(path),
     });
   }

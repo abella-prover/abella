@@ -12,6 +12,7 @@ import {
   classify,
   explicitEntry,
   normalizeNewlines,
+  readTextFile,
   type Project,
   type ProjectTextFile,
 } from "./project";
@@ -216,8 +217,10 @@ async function readManifestEntry(
     const fileHandle = await handle.getFileHandle("project.json");
     const file = await fileHandle.getFile();
     if (file.size > MAX_MANIFEST_BYTES) return undefined;
-    const data = JSON.parse(await file.text()) as { entry?: unknown };
-    return typeof data.entry === "string" ? data.entry : undefined;
+    const data = JSON.parse(await readTextFile(file)) as { entry?: unknown };
+    return typeof data.entry === "string"
+      ? data.entry.replace(/\\/g, "/")
+      : undefined;
   } catch {
     return undefined;
   }
@@ -236,7 +239,13 @@ async function readDirectory(
     }
     const path = prefix ? `${prefix}/${name}` : name;
     if (entry.kind === "directory") {
-      if (depth >= MAX_DEPTH || isSkippedDirectory(name)) continue;
+      if (isSkippedDirectory(name)) continue;
+      if (depth >= MAX_DEPTH) {
+        // Surface the truncation instead of silently dropping the
+        // subtree: deep projects are common on Windows.
+        state.listingTruncated = true;
+        continue;
+      }
       state.entries.push({
         path,
         kind: "directory",
@@ -284,7 +293,7 @@ async function readDirectory(
     }
     let text: string;
     try {
-      text = await file.text();
+      text = await readTextFile(file);
     } catch {
       record.openable = false;
       record.reason = "unreadable";
@@ -420,7 +429,18 @@ export class DirectoryWorkspace implements Workspace {
 
   async write(path: string, text: string): Promise<void> {
     await ensurePermission(this.handle, "readwrite");
-    const existing = this.handles.get(path);
+    // On a case-insensitive filesystem (Windows/NTFS by default) a
+    // differently-cased spelling of an existing path resolves to
+    // the same file.  Reuse that handle and migrate the registry
+    // keys below, instead of creating a second map entry for one
+    // on-disk file (which a later remove would then delete).
+    const caseVariantKey = [...this.handles.keys()].find(
+      (key) => key !== path && key.toLowerCase() === path.toLowerCase()
+    );
+    const existingKey = this.handles.has(path) ? path : caseVariantKey;
+    const existing = existingKey
+      ? this.handles.get(existingKey)
+      : undefined;
     if (existing) {
       let file: File | undefined;
       try {
@@ -428,7 +448,9 @@ export class DirectoryWorkspace implements Workspace {
       } catch {
         file = undefined;
       }
-      const known = this.lastModified.get(path);
+      const known = existingKey
+        ? this.lastModified.get(existingKey)
+        : undefined;
       if (
         file &&
         known !== undefined &&
@@ -453,6 +475,14 @@ export class DirectoryWorkspace implements Workspace {
         // The original write error is more useful.
       }
       throw error;
+    }
+    if (existingKey && existingKey !== path) {
+      this.handles.delete(existingKey);
+      this.lastModified.delete(existingKey);
+      this.files.delete(existingKey);
+      this.entriesList = this.entriesList.filter(
+        (entry) => entry.path !== existingKey
+      );
     }
     this.handles.set(path, handle);
     this.files.set(path, { text, kind: classify(path) });

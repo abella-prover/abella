@@ -351,7 +351,17 @@ export class WorkspaceSession {
     const failures: string[] = [];
     for (const rename of renames) {
       try {
-        await this.workspace.remove(rename.from);
+        // A case-only rename in a local folder: on a
+        // case-insensitive filesystem "to" and "from" are the same
+        // on-disk file, and the write above already updated it (the
+        // directory backend migrates its registry keys).  Removing
+        // "from" here would delete the file just written.
+        const caseOnlyDirectoryRename =
+          this.workspace.kind === "directory" &&
+          rename.from.toLowerCase() === rename.to.toLowerCase();
+        if (!caseOnlyDirectoryRename) {
+          await this.workspace.remove(rename.from);
+        }
         this.updateEntriesAfterRemove(rename.from);
         this.updateEntriesAfterCreate(rename.to);
         if (this.capabilities.commit) {

@@ -411,15 +411,16 @@ let finalize_spec stack =
 
 let is_imported stack name =
   match get_spec stack with
-  | Some sp -> Iset.mem name sp.imported
+  | Some sp -> Iset.mem (Filepath.canonical_key name) sp.imported
   | None -> false
 
 let mark_imported stack name =
+  let key = Filepath.canonical_key name in
   let rec update_root = function
     | [] -> []
     | [fr] ->
         let spec = Option.map (fun sp ->
-            { sp with imported = Iset.add name sp.imported }) fr.spec in
+            { sp with imported = Iset.add key sp.imported }) fr.spec in
         [{ fr with spec }]
     | fr :: rest -> fr :: update_root rest
   in

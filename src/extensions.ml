@@ -410,29 +410,6 @@ let json_of_position (lft, rgt : pos) : Json.t =
       `Int rgt.pos_lnum ;
     ]
 
-let lexbuf_from_file filename =
-  let contents =
-    try
-      let ch = open_in_bin filename in
-      Fun.protect ~finally:(fun () -> close_in ch) begin fun () ->
-        let len = in_channel_length ch in
-        really_input_string ch len
-      end
-    with
-    | Sys_error msg ->
-        failwithf "Cannot read file %S: %s" filename msg
-    | End_of_file ->
-        failwithf "Truncated file %S" filename
-  in
-  match Lexing.from_string contents with
-  | lexbuf ->
-      lexbuf.Lexing.lex_curr_p <- {
-        lexbuf.Lexing.lex_curr_p with
-        Lexing.pos_fname = filename } ;
-      lexbuf
-  | exception Sys_error msg ->
-      failwithf "Cannot read file %S: %s" filename msg
-
 module Filename = struct
   include Stdlib.Filename
 
@@ -441,12 +418,18 @@ module Filename = struct
       match fn with
       | "" -> bases
       | _ -> begin
-          let bases = basename fn :: bases in
-          match dirname fn with
-          | "." -> bases
-          | fn ->
-              if fn = Filename.dir_sep then bases
-              else (elems[@tailcall]) bases fn
+          (* Stop at a fixed point of [dirname]: "/", "\\" and drive
+             roots such as "C:\\" are their own dirname.  Comparing
+             only against [dir_sep] misses the drive-root forms on
+             Windows and loops forever.  The root itself contributes
+             no component, matching the Unix behavior for "/". *)
+          let parent = dirname fn in
+          if parent = fn then bases
+          else begin
+            let bases = basename fn :: bases in
+            if parent = "." then bases
+            else (elems[@tailcall]) bases parent
+          end
         end
     in
     let[@tail_mod_cons] rec collapse stack elems =
@@ -471,15 +454,77 @@ module Filename = struct
 
   let clean ?(sep=Filename.dir_sep) fn =
     String.concat sep (split fn)
+
+  (* On Win32 without a long-path-aware manifest, paths over 260
+     characters are rejected.  Rewriting a long path in extended
+     form ("\\\\?\\C:\\...") lifts the limit.  This is only applied
+     at actual open/stat call sites, never to stored path strings,
+     so error messages keep the path the user wrote.  Cygwin goes
+     through its own runtime layer and needs no rewriting. *)
+  let long_path path =
+    if not Sys.win32 || String.length path <= 240 then path
+    else if String.starts_with ~prefix:"\\\\?\\" path then path
+    else begin
+      try
+        let abs =
+          if is_relative path then concat (Sys.getcwd ()) path
+          else path
+        in
+        let path =
+          String.map (fun c -> if c = '/' then '\\' else c) abs
+        in
+        if String.starts_with ~prefix:"\\\\" path then
+          "\\\\?\\UNC\\" ^ String.sub path 2 (String.length path - 2)
+        else if String.length path >= 3 && path.[1] = ':'
+                && path.[2] = '\\'
+        then "\\\\?\\" ^ path
+        else path
+      with Sys_error _ -> path
+    end
 end
+
+let lexbuf_from_file filename =
+  let contents =
+    try
+      let ch = open_in_bin (Filename.long_path filename) in
+      Fun.protect ~finally:(fun () -> close_in ch) begin fun () ->
+        let len = in_channel_length ch in
+        really_input_string ch len
+      end
+    with
+    | Sys_error msg ->
+        failwithf "Cannot read file %S: %s" filename msg
+    | End_of_file ->
+        failwithf "Truncated file %S" filename
+  in
+  match Lexing.from_string contents with
+  | lexbuf ->
+      lexbuf.Lexing.lex_curr_p <- {
+        lexbuf.Lexing.lex_curr_p with
+        Lexing.pos_fname = filename } ;
+      lexbuf
+  | exception Sys_error msg ->
+      failwithf "Cannot read file %S: %s" filename msg
 
 module Xdg = struct
   open struct
-    let ensure_dir dir =
-      if Sys.file_exists dir then
+    (* Create [dir] and any missing ancestors.  A single-level mkdir
+       fails when an XDG variable points at a deep path whose parents
+       do not exist yet, and the exists-check/mkdir pair races with
+       other processes creating the same directory. *)
+    let rec ensure_dir dir =
+      if dir = "" then ()
+      else if Sys.file_exists dir then
         if Sys.is_directory dir then ()
         else [%bug] "Not a directory: %s" dir
-      else Sys.mkdir dir 0o755
+      else begin
+        let parent = Filename.dirname dir in
+        if parent <> dir && parent <> "" then ensure_dir parent ;
+        try Sys.mkdir dir 0o755
+        with Sys_error msg ->
+          if Sys.file_exists dir && Sys.is_directory dir then ()
+          else raise (Sys_error (msg ^ ": " ^ dir))
+      end
 
     let ( / ) parent child =
       ensure_dir parent ;
@@ -492,20 +537,27 @@ module Xdg = struct
     let home =
       Sys.getenv_opt (if Sys.win32 then "USERPROFILE" else "HOME") |>
       Option.value ~default:""
+
+    let win_default var fallback =
+      if Sys.win32 then
+        Sys.getenv_opt var |> Option.value ~default:fallback
+      else fallback
+
     (* These must stay lazy: both the defaults and the [ / ] operator
        create directories, which is not safe at module initialization
        time in a browser. *)
     let xdg_cache_dir = lazy begin
       Sys.getenv_opt "XDG_CACHE_HOME" |>
-      Option.value ~default:(home / ".cache")
+      Option.value ~default:(win_default "LOCALAPPDATA" (home / ".cache"))
     end
     let xdg_config_dir = lazy begin
       Sys.getenv_opt "XDG_CONFIG_HOME" |>
-      Option.value ~default:(home / ".config")
+      Option.value ~default:(win_default "APPDATA" (home / ".config"))
     end
     let xdg_state_dir = lazy begin
       Sys.getenv_opt "XDG_STATE_HOME" |>
-      Option.value ~default:(home / ".local" / "state")
+      Option.value ~default:(win_default "LOCALAPPDATA"
+                               (home / ".local" / "state"))
     end
   end
 

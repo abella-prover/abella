@@ -42,6 +42,26 @@ export function normalizeNewlines(text: string): string {
   return text.replace(/\r\n?/g, "\n");
 }
 
+/**
+ * Decode file bytes shipped by local tools.  UTF-8 (with or without
+ * BOM) is the norm, but Windows editors and PowerShell redirection
+ * commonly produce UTF-16LE/BE; `File.text()` would silently decode
+ * those as UTF-8 garbage, so sniff the BOM here.
+ */
+export function decodeTextBytes(bytes: Uint8Array): string {
+  let encoding = "utf-8";
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    encoding = "utf-16le";
+  } else if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    encoding = "utf-16be";
+  }
+  return new TextDecoder(encoding).decode(bytes);
+}
+
+export async function readTextFile(file: File): Promise<string> {
+  return decodeTextBytes(new Uint8Array(await file.arrayBuffer()));
+}
+
 export function sortPaths(paths: string[]): string[] {
   return [...paths].sort((a, b) => a.localeCompare(b));
 }

@@ -10,6 +10,7 @@ import {
   classify,
   explicitEntry,
   normalizeNewlines,
+  readTextFile,
   type Project,
   type ProjectTextFile,
 } from "./project";
@@ -32,17 +33,22 @@ export interface OpenedMemoryFolder {
   skipped: number;
 }
 
+// webkitRelativePath is '/'-separated per spec, including in
+// Windows browsers; fold '\' defensively so a non-conforming
+// value cannot smuggle a separator past the split below.
 function relativePath(file: File): string {
-  const raw =
+  const raw = (
     (file as File & { webkitRelativePath?: string }).webkitRelativePath ||
-    file.name;
+    file.name
+  ).replace(/\\/g, "/");
   const parts = raw.split("/").filter(Boolean);
   return parts.length > 1 ? parts.slice(1).join("/") : parts[0] ?? file.name;
 }
 
 function folderName(file: File): string {
-  const raw =
-    (file as File & { webkitRelativePath?: string }).webkitRelativePath || "";
+  const raw = (
+    (file as File & { webkitRelativePath?: string }).webkitRelativePath || ""
+  ).replace(/\\/g, "/");
   const first = raw.split("/").find(Boolean);
   return first ?? "Read-only folder";
 }
@@ -64,8 +70,12 @@ async function readManifestEntry(files: File[]): Promise<unknown> {
   );
   if (!manifest || manifest.size > MAX_MANIFEST_BYTES) return undefined;
   try {
-    const data = JSON.parse(await manifest.text()) as { entry?: unknown };
-    return data.entry;
+    const data = JSON.parse(await readTextFile(manifest)) as {
+      entry?: unknown;
+    };
+    return typeof data.entry === "string"
+      ? data.entry.replace(/\\/g, "/")
+      : data.entry;
   } catch {
     return undefined;
   }
@@ -96,7 +106,7 @@ export async function openMemoryFolder(
       continue;
     }
     try {
-      const text = normalizeNewlines(stripBom(await file.text()));
+      const text = normalizeNewlines(stripBom(await readTextFile(file)));
       filesByName.set(path, { text, kind: classify(path) });
     } catch {
       skipped++;

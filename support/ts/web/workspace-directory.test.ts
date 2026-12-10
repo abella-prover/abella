@@ -10,7 +10,7 @@ import {
   isCandidateFile,
   isSkippedDirectory,
 } from "./workspace-directory";
-import { workspaceMessage } from "./workspace";
+import { WorkspaceSession, workspaceMessage } from "./workspace";
 
 test("keeps Abella and small text files", () => {
   for (const path of [
@@ -101,30 +101,35 @@ class FakeDirectory implements DirectoryHandle {
 
   constructor(
     readonly name: string,
-    entries: [string, FakeDirectory | FakeFileHandle][] = []
+    entries: [string, FakeDirectory | FakeFileHandle][] = [],
+    private readonly caseInsensitive = false
   ) {
     for (const [entryName, entry] of entries) {
-      this.children.set(entryName, entry);
+      this.children.set(this.key(entryName), entry);
     }
+  }
+
+  private key(name: string): string {
+    return this.caseInsensitive ? name.toLowerCase() : name;
   }
 
   async *entries(): AsyncIterableIterator<
     [string, DirectoryHandle | DirectoryFileHandle]
   > {
-    for (const entry of this.children) yield entry;
+    for (const entry of this.children.values()) yield [entry.name, entry];
   }
 
   async getDirectoryHandle(
     name: string,
     options?: { create?: boolean }
   ): Promise<DirectoryHandle> {
-    const existing = this.children.get(name);
+    const existing = this.children.get(this.key(name));
     if (existing instanceof FakeDirectory) return existing;
     if (existing || !options?.create) {
       throw new Error(`Missing directory ${name}`);
     }
-    const created = new FakeDirectory(name);
-    this.children.set(name, created);
+    const created = new FakeDirectory(name, [], this.caseInsensitive);
+    this.children.set(this.key(name), created);
     return created;
   }
 
@@ -132,18 +137,18 @@ class FakeDirectory implements DirectoryHandle {
     name: string,
     options?: { create?: boolean }
   ): Promise<DirectoryFileHandle> {
-    const existing = this.children.get(name);
+    const existing = this.children.get(this.key(name));
     if (existing instanceof FakeFileHandle) return existing;
     if (existing || !options?.create) {
       throw new Error(`Missing file ${name}`);
     }
     const created = new FakeFileHandle(name, "");
-    this.children.set(name, created);
+    this.children.set(this.key(name), created);
     return created;
   }
 
   async removeEntry(name: string): Promise<void> {
-    this.children.delete(name);
+    this.children.delete(this.key(name));
   }
 }
 
@@ -255,4 +260,34 @@ test("folder manifests read entry and ignore root", async () => {
   const legacyOpened = await readDirectoryHandle(legacy, () => true);
   assert.equal(legacyOpened.project.entry, undefined);
   assert.equal(legacyOpened.project.active, undefined);
+});
+
+test("trees deeper than the cap report a truncated listing", async () => {
+  let dir = new FakeDirectory("d9", [
+    ["deep.thm", new FakeFileHandle("deep.thm", "Theorem t : true.\n")],
+  ]);
+  for (let depth = 8; depth >= 0; depth--) {
+    dir = new FakeDirectory(`d${depth}`, [[`d${depth + 1}`, dir]]);
+  }
+  const opened = await readDirectoryHandle(dir, () => true);
+  assert.equal(opened.listingTruncated, true);
+  assert.equal(opened.project.files.has("d0/d1/d2/d3/d4/d5/d6/d7/d8/d9/deep.thm"), false);
+});
+
+test("case-only rename on a case-insensitive folder keeps the file", async () => {
+  const file = new FakeFileHandle("foo.thm", "Specification \"x\".\n");
+  const dir = new FakeDirectory("project", [["foo.thm", file]], true);
+  const opened = await readDirectoryHandle(dir, () => true);
+  const session = new WorkspaceSession(opened.project, opened.workspace);
+  await session.renameFiles([
+    { from: "foo.thm", to: "Foo.thm", text: "Theorem t : true.\n" },
+  ]);
+  // One on-disk file, updated in place, under the new spelling.
+  assert.equal(dir.children.size, 1);
+  assert.equal(file.data, "Theorem t : true.\n");
+  assert.equal(opened.project.files.has("Foo.thm"), true);
+  assert.equal(opened.project.files.has("foo.thm"), false);
+  const entries = await opened.workspace.entries();
+  assert.equal(entries.some((entry) => entry.path === "Foo.thm"), true);
+  assert.equal(entries.some((entry) => entry.path === "foo.thm"), false);
 });

@@ -60,13 +60,32 @@ let reset_cache () =
   cache.has_interactions <- false ;
   cache.executed <- []
 
+let normalize_newlines text =
+  let buf = Buffer.create (String.length text) in
+  let len = String.length text in
+  let rec loop i =
+    if i < len then begin
+      if text.[i] = '\r' then begin
+        Buffer.add_char buf '\n' ;
+        loop (if i + 1 < len && text.[i + 1] = '\n' then i + 2 else i + 1)
+      end else begin
+        Buffer.add_char buf text.[i] ;
+        loop (i + 1)
+      end
+    end
+  in
+  loop 0 ;
+  Buffer.contents buf
+
 let read_file path =
-  let ch = Stdlib.open_in_bin path in
+  let ch = Stdlib.open_in_bin (Extensions.Filename.long_path path) in
   Fun.protect
     ~finally:(fun () -> Stdlib.close_in ch)
     (fun () ->
       let len = in_channel_length ch in
-      really_input_string ch len)
+      (* Clients hold LF-normalized text; report offsets against
+         that, not against CRLF bytes on disk. *)
+      normalize_newlines (really_input_string ch len))
 
 let is_undo_or_reset (c : Session.command_chunk) =
   let s = String.trim c.text in
@@ -253,7 +272,7 @@ let sync_to ~path ~contents ~strict ~name_mode ?skip_to
   in
   let need_reinit =
     not cache.initialized
-    || cache.path <> path
+    || Filepath.canonical_key cache.path <> Filepath.canonical_key path
     || cache.strict <> strict
     || cache.name_mode <> name_mode
     || cache.skip_to <> skip_to

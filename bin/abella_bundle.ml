@@ -22,6 +22,12 @@ let read_file path =
     really_input_string ch (in_channel_length ch)
   end
 
+(* Bundle keys are web paths: always '/'-separated, whatever
+   separator the host filesystem produced.  Windows APIs accept
+   '/' when reading the files back. *)
+let forward_slashes path =
+  String.map (fun c -> if c = '\\' then '/' else c) path
+
 let string_field name fields =
   match List.assoc_opt name fields with
   | Some (`String s) -> s
@@ -74,7 +80,7 @@ let dependencies entry =
   let thmods = ref [] in
   let specs = ref [] in
   let rec visit_thm base =
-    let key = "thm:" ^ base in
+    let key = "thm:" ^ Filepath.canonical_key base in
     if not (Hashtbl.mem seen key) then begin
       Hashtbl.add seen key () ;
       let deps = Depend.file_dependencies `thm base in
@@ -84,7 +90,7 @@ let dependencies entry =
       List.iter visit_thmod deps.Depend.thmods
     end
   and visit_thmod base =
-    let key = "thmod:" ^ base in
+    let key = "thmod:" ^ Filepath.canonical_key base in
     if not (Hashtbl.mem seen key) then begin
       Hashtbl.add seen key () ;
       let deps = Depend.file_dependencies `thmod base in
@@ -107,7 +113,9 @@ let dependencies entry =
     if is_checkable_entry entry then [entry]
     else source_files_for entry
   end ;
-  (List.rev !thms, List.rev !thmods, List.unique !specs)
+  (List.map forward_slashes (List.rev !thms),
+   List.map forward_slashes (List.rev !thmods),
+   List.unique (List.map forward_slashes !specs))
 
 let is_small_text path =
   Filename.check_suffix path ".md" || Filename.check_suffix path ".txt"
@@ -118,15 +126,18 @@ let text_files_for entry =
       (Unix.stat path).Unix.st_size <= 64 * 1024)
 
 let build_example (files : (string, string) Hashtbl.t) example =
+  let entry = forward_slashes example.entry in
   let thms, thmods, specs = dependencies example.entry in
   let paths =
-    List.unique (thms @ thmods @ specs @ text_files_for example.entry) |>
+    List.unique
+      (thms @ thmods @ specs @
+       List.map forward_slashes (text_files_for example.entry)) |>
     List.sort String.compare
   in
   List.iter (fun path -> Hashtbl.replace files path (read_file path)) paths ;
   let base =
-    if Filename.check_suffix example.entry ".thm" then
-      Some (Filename.chop_suffix example.entry ".thm")
+    if Filename.check_suffix entry ".thm" then
+      Some (Filename.chop_suffix entry ".thm")
     else
       None
   in
@@ -139,7 +150,7 @@ let build_example (files : (string, string) Hashtbl.t) example =
     "id", `String example.id ;
     "group", `String example.group ;
     "name", `String example.name ;
-    "entry", `String example.entry ;
+    "entry", `String entry ;
     "sig", suffix_path ".sig" ;
     "mod", suffix_path ".mod" ;
     "files", `List (List.map (fun path -> `String path) paths) ;

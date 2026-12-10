@@ -61,15 +61,38 @@ let canon path =
 
 let virtual_files : (string, string) Hashtbl.t = Hashtbl.create 19
 
+(* Exact hit first.  On a miss, fall back to a unique
+   case-insensitive match: a project authored on a case-insensitive
+   filesystem (Windows by default) may spell an import with a
+   different case than the file on disk, which native Windows
+   accepts but a case-sensitive lookup would reject.  Ambiguous
+   folded matches (two stored keys differing only by case) are not
+   guessed at. *)
+let find_key_folded table path =
+  let key = canon path in
+  if Hashtbl.mem table key then Some key
+  else begin
+    let folded = String.lowercase_ascii key in
+    let matches =
+      Hashtbl.fold begin fun k _ acc ->
+        if String.lowercase_ascii k = folded then k :: acc else acc
+      end table []
+    in
+    match matches with
+    | [k] -> Some k
+    | _ -> None
+  end
+
 let add_virtual path contents =
   Hashtbl.replace virtual_files (canon path) contents
 
 let virtual_exists path =
-  Hashtbl.mem virtual_files (canon path)
+  Option.is_some (find_key_folded virtual_files path)
 
 let virtual_contents path =
-  try Hashtbl.find virtual_files (canon path)
-  with Not_found -> failwithf "Unknown virtual file %S" path
+  match find_key_folded virtual_files path with
+  | Some key -> Hashtbl.find virtual_files key
+  | None -> failwithf "Unknown virtual file %S" path
 
 (* Cache bookkeeping lives beside the virtual files so clearing the virtual
    filesystem also releases the generated compiled artifacts. *)
@@ -91,7 +114,10 @@ let set_thc_trusted path trusted =
   Hashtbl.replace thc_trusted (canon path) trusted
 
 let is_thc_trusted path =
-  Hashtbl.find_opt thc_trusted (canon path) |> Option.value ~default:false
+  match find_key_folded thc_trusted path with
+  | Some key ->
+      Hashtbl.find_opt thc_trusted key |> Option.value ~default:false
+  | None -> false
 
 let clear_thc_trust () =
   Hashtbl.clear thc_trusted
@@ -140,7 +166,7 @@ let add_virtual_thc path contents =
 
 let read_file_bytes path =
   try
-    let ch = Stdlib.open_in_bin path in
+    let ch = Stdlib.open_in_bin (Filename.long_path path) in
     Fun.protect ~finally:(fun () -> Stdlib.close_in ch) begin fun () ->
       let len = in_channel_length ch in
       really_input_string ch len
@@ -164,7 +190,7 @@ open struct
     Result.wrap begin fun source ->
       let module Source = struct
         let path = source
-        let mtime = Unix.((stat source).st_mtime)
+        let mtime = Unix.((stat (Filename.long_path source)).st_mtime)
         let dir = Some (Filename.dirname path)
         let lex with_positions = lex_channel source path with_positions
       end in
@@ -173,7 +199,7 @@ open struct
 
   let open_virtual_file =
     Result.wrap begin fun source ->
-      let path = canon source in
+      let path = Option.get (find_key_folded virtual_files source) in
       let contents = Hashtbl.find virtual_files path in
       let module Source = struct
         let path = path
@@ -216,8 +242,13 @@ let read_compiled ?(suffix = ".thm") ?(compiled_suffix = ".thc") source =
           Filename.chop_suffix path suffix
         else path
       else if not @@ Filename.check_suffix path suffix then
+        (* URL-safe alphabet: '+' and '/' (the latter possible for
+           non-ASCII path bytes) must not leak into a file name, on
+           Windows any more than on Unix. *)
         Base64.encode path
         |> Result.get_ok
+        |> String.map (fun c ->
+            match c with '+' -> '-' | '/' -> '_' | c -> c)
         |> Filename.concat (Lazy.force Xdg.cache_dir)
       else
         Filename.chop_suffix path suffix
@@ -226,8 +257,8 @@ let read_compiled ?(suffix = ".thm") ?(compiled_suffix = ".thc") source =
     let thc_path = base ^ compiled_suffix
 
     let thc_mtime =
-      if not is_virtual && Sys.file_exists thc_path then
-        try Unix.((stat thc_path).st_mtime)
+      if not is_virtual && Sys.file_exists (Filename.long_path thc_path) then
+        try Unix.((stat (Filename.long_path thc_path)).st_mtime)
         with Unix.Unix_error _ | Sys_error _ -> 0.
       else 0.
 
@@ -235,45 +266,78 @@ let read_compiled ?(suffix = ".thm") ?(compiled_suffix = ".thc") source =
       if is_virtual then not (is_thc_trusted thc_path)
       else thc_mtime < mtime
 
-    let temp = thc_path ^ ".part"
-    let channel = ref None
+    (* The sink writes to a fresh temporary file in the same
+       directory as the artifact (so the final rename stays on one
+       filesystem), then closes it and renames it over [thc_path].
+       A fixed "<thc>.part" name made concurrent compilations of
+       the same artifact truncate each other; the unique name from
+       [open_temp_file] removes that race entirely. *)
+    let channel : (string * out_channel) option ref = ref None
+
+    let remove_temp temp =
+      try Sys.remove (Filename.long_path temp) with Sys_error _ -> ()
+
+    let abort_temp () =
+      match !channel with
+      | None -> ()
+      | Some (temp, ch) ->
+          channel := None ;
+          (try Stdlib.close_out ch with Sys_error _ -> ()) ;
+          remove_temp temp
+
+    let rename_with_retry temp =
+      let rec attempt n =
+        try Sys.rename (Filename.long_path temp)
+              (Filename.long_path thc_path)
+        with Sys_error msg ->
+          if n <= 0 then
+            failwithf "Cannot write compiled artifact %S: %s"
+              thc_path msg
+          else begin
+            (try Unix.sleepf 0.05 with Unix.Unix_error _ -> ()) ;
+            attempt (n - 1)
+          end
+      in
+      attempt 40
 
     let marshal thing =
-      let ch = match !channel with
-        | Some ch -> ch
+      let (_temp, ch) = match !channel with
+        | Some pair -> pair
         | None ->
-            let ch =
-              try Stdlib.open_out_bin temp
+            let dir = Filename.dirname thc_path in
+            let pair =
+              try Filename.open_temp_file ~mode:[Open_binary]
+                    ~perms:0o666 ~temp_dir:dir "abella-" ".part"
               with Sys_error msg ->
                 failwithf "Cannot write compiled artifact %S: %s"
                   thc_path msg
             in
-            channel := Some ch ;
-            ch
+            channel := Some pair ;
+            pair
       in
       begin
         try Marshal.to_channel ch thing []
         with Sys_error msg ->
+          abort_temp () ;
           failwithf "Cannot write compiled artifact %S: %s"
             thc_path msg
+        | exn ->
+          abort_temp () ;
+          raise exn
       end
 
     let close () =
       match !channel with
-      | Some ch ->
+      | Some (temp, ch) ->
           channel := None ;
           begin
             try Stdlib.close_out ch
             with Sys_error msg ->
+              remove_temp temp ;
               failwithf "Cannot write compiled artifact %S: %s"
                 thc_path msg
           end ;
-          begin
-            try Sys.rename temp thc_path
-            with Sys_error msg ->
-              failwithf "Cannot write compiled artifact %S: %s"
-                thc_path msg
-          end
+          rename_with_retry temp
       | None ->
           [%bug] "Repeated close() of sink for: %s" path
 

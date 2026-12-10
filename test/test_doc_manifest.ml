@@ -17,7 +17,16 @@ let test_relative_path () =
   check "parent components" "../c.thm"
     (M.relative_path ~from:"a/b" ~target:"a/b/../c.thm") ;
   check "leading dot" "b.thm"
-    (M.relative_path ~from:"./a" ~target:"./a/b.thm")
+    (M.relative_path ~from:"./a" ~target:"./a/b.thm") ;
+  (* Windows spellings: backslash separators must behave the same. *)
+  check "backslash same directory" "b.thm"
+    (M.relative_path ~from:"a" ~target:"a\\b.thm") ;
+  check "backslash nested" "d/e.thm"
+    (M.relative_path ~from:"a\\b" ~target:"a\\b\\d\\e.thm") ;
+  check "mixed separators" "../b/c.thm"
+    (M.relative_path ~from:"a/x" ~target:"a\\b\\c.thm") ;
+  check "backslash parent components" "../c.thm"
+    (M.relative_path ~from:"a\\b" ~target:"a\\b\\..\\c.thm")
 
 let () =
   Alcotest.run "doc_manifest" [

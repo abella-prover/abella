@@ -31,15 +31,16 @@ let lp_depend_cache : (string, string list option) Hashtbl.t = Hashtbl.create 19
 
 let rec lp_dependencies (module Lp : LP) lpfile =
   let filename = lpfile ^ Lp.extension in
-  match Hashtbl.find lp_depend_cache filename with
+  let key = Filepath.canonical_key filename in
+  match Hashtbl.find lp_depend_cache key with
   | None ->
       failwithf "Cyclic dependency in %S" filename
   | Some deps -> deps
   | exception Not_found ->
-      Hashtbl.add lp_depend_cache filename None ;
+      Hashtbl.add lp_depend_cache key None ;
       let imms = Lp.immediate_depends lpfile in
       let deps = filename :: List.flatten_map (lp_dependencies (module Lp : LP)) imms in
-      Hashtbl.replace lp_depend_cache filename (Some deps) ;
+      Hashtbl.replace lp_depend_cache key (Some deps) ;
       deps
 
 type file_kind = [`thm | `thmod]

@@ -161,12 +161,27 @@ let type_inference_error (pos, ct) exp act =
       Output.msg_printf ~severity:Error
         "Expression is applied to too many arguments"
 
+(* Removing a file that another process momentarily holds open
+   fails on Windows (mandatory sharing) where it would succeed on
+   Unix; retry briefly instead of silently leaving a stale
+   artifact behind. *)
+let remove_with_retry path =
+  let rec attempt n =
+    try Sys.remove (Extensions.Filename.long_path path)
+    with Sys_error _ ->
+      if n <= 0 then ()
+      else begin
+        (try Unix.sleepf 0.05 with Unix.Unix_error _ -> ()) ;
+        attempt (n - 1)
+      end
+  in
+  attempt 10
+
 let write_compilation frames =
   if !Setup.skip_to <> None || !Setup.state_at <> None then begin
     match !Setup.compiled with
     | None -> ()
-    | Some (module C) ->
-        (try Sys.remove C.thc_path with Sys_error _ -> ())
+    | Some (module C) -> remove_with_retry C.thc_path
   end else
   match !Setup.file_kind with
   | `thmod -> Thmod.write_compilation frames

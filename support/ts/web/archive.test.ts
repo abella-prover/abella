@@ -127,6 +127,44 @@ test("archives without a manifest are rejected", async () => {
   await assert.rejects(() => importProjectBytes(bytes), /project\.json/);
 });
 
+test("backslash archive paths are normalized, not rejected", async () => {
+  const imported = await importProject(
+    archiveFile(
+      {
+        version: 2,
+        entry: "sub\\main.thm",
+        files: ["sub\\main.thm", "sub\\notes.md"],
+      },
+      {
+        "sub\\main.thm": "Specification \"x\".\n",
+        "sub\\notes.md": "# Notes\n",
+      }
+    )
+  );
+  assert.deepEqual(
+    [...imported.project.files.keys()].sort(),
+    ["sub/main.thm", "sub/notes.md"]
+  );
+  assert.equal(imported.project.entry, "sub/main.thm");
+});
+
+test("drive-prefixed archive paths are rejected", async () => {
+  const bytes = zipSync({
+    "project.json": strToU8(
+      JSON.stringify({ version: 2, files: ["C:/evil.thm"] })
+    ),
+    "C:/evil.thm": strToU8("x"),
+  });
+  await assert.rejects(() => importProjectBytes(bytes), /unsafe path/);
+  const backslash = zipSync({
+    "project.json": strToU8(
+      JSON.stringify({ version: 2, files: ["C:\\evil.thm"] })
+    ),
+    "C:\\evil.thm": strToU8("x"),
+  });
+  await assert.rejects(() => importProjectBytes(backslash), /unsafe path/);
+});
+
 test("absolute archive paths are rejected", async () => {
   const bytes = zipSync({
     "project.json": strToU8(

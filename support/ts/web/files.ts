@@ -6,6 +6,20 @@
 
 import type { WorkspaceEntry } from "./workspace";
 
+const WINDOWS_DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+function isValidNewPathPart(part: string): boolean {
+  if (part === "" || part === "." || part === "..") return false;
+  // Characters Windows forbids in file names (including ':' from a
+  // drive prefix such as "C:"), control characters, and components
+  // Windows would silently rewrite: leading/trailing spaces and
+  // trailing dots, plus reserved device names.
+  if (/[<>:"|?*\x00-\x1f]/.test(part)) return false;
+  if (part !== part.trim() || part.endsWith(".")) return false;
+  if (WINDOWS_DEVICE_NAME.test(part)) return false;
+  return true;
+}
+
 export function normalizeNewPath(
   input: string | null
 ): string | undefined {
@@ -14,9 +28,7 @@ export function normalizeNewPath(
   if (
     path === "" ||
     path.startsWith("/") ||
-    path
-      .split("/")
-      .some((part) => part === "" || part === "." || part === "..")
+    !path.split("/").every(isValidNewPathPart)
   ) {
     return undefined;
   }

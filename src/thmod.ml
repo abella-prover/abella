@@ -525,7 +525,7 @@ let resolve_import_target ~(load : modname:string -> artifact) stack
       let file = Filepath.normalize ~wrt:!Setup.input file in
       let tmpl = load ~modname:file in
       let base = Filename.basename file in
-      if tmpl.Frame.name <> base then
+      if not (Filepath.name_eq tmpl.Frame.name base) then
         failwithf "Module %s does not match the file name %s.thmod"
           tmpl.name base ;
       (tmpl, tmpl.name)
@@ -953,7 +953,7 @@ let show_module ~(load : modname:string -> artifact) stack src =
         let file = Filepath.normalize ~wrt:!Setup.input file in
         let tmpl = load ~modname:file in
         let base = Filename.basename file in
-        if tmpl.name <> base then
+        if not (Filepath.name_eq tmpl.name base) then
           failwithf "Module %s does not match the file name %s.thmod"
             tmpl.name base ;
         tmpl

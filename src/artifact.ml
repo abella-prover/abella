@@ -55,14 +55,35 @@ let marshal_reader (s : string) : unit -> 'a =
     pos := !pos + Marshal.total_size buf !pos ;
     v
 
+(* A fresh log path per invocation, beside the stable [out_path]:
+   concurrent compilations of the same artifact would otherwise
+   truncate and interleave each other's log through the shared
+   [out_path].  The file is removed on success and kept (and named
+   in the error) on failure. *)
+let fresh_out_path out_path =
+  let dir = Filename.dirname out_path in
+  let base = Filename.basename out_path in
+  try Filename.temp_file ~temp_dir:dir base ""
+  with Sys_error _ -> out_path
+
 let recompile ~path ~out_path ~thc_path =
   if not !Driver_setup.recurse then
     failwithf "Recursive invocation of Abella prevented (--non-recursive)" ;
-  let cmd = Printf.sprintf " %S -o %S" path out_path in
-  [%trace 1 "Running: abella%s" cmd] ;
-  if Sys.command (Sys.executable_name ^ cmd) <> 0 then
+  let log_path = fresh_out_path out_path in
+  (* Filename.quote_command applies the quoting rules of the host
+     shell: cmd.exe on Windows, /bin/sh elsewhere.  [Printf %S]
+     quoting and an unquoted executable path break as soon as the
+     install directory or a source path contains a space. *)
+  let cmd =
+    Filename.quote_command Sys.executable_name
+      ["-o" ; log_path ; path]
+  in
+  [%trace 1 "Running: %s" cmd] ;
+  if Sys.command cmd <> 0 then
     failwithf "Could not compile %S to %S (recursive Abella invocation \
-               failed; see %S for output)" path thc_path out_path
+               failed; see %S for output)" path thc_path log_path
+  else if log_path <> out_path then
+    (try Sys.remove log_path with Sys_error _ -> ())
 
 module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
   include Spec
@@ -106,7 +127,7 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
     (digest, version, art)
 
   let source_compile ~process ~extract ~init ~modname =
-    let key = compiling_key ~modname in
+    let key = Filepath.canonical_key (compiling_key ~modname) in
     let path = modname ^ suffix in
     if List.mem key !Driver_setup.compiling then
       failwithf "Cyclic import of %S: %s"

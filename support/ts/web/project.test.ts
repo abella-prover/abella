@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   classify,
+  decodeTextBytes,
   STORAGE_KEY,
   loadProjectRecord,
   parseProjectManifest,
@@ -225,6 +226,23 @@ test("project manifests reject old versions and missing file lists", () => {
     /missing its file list/
   );
   assert.throws(() => parseProjectManifest("not json"), /not valid JSON/);
+});
+
+test("local file bytes decode UTF-16LE and UTF-16BE by BOM", () => {
+  const text = "Kind nat type.\r\n";
+  const le: number[] = [];
+  for (const ch of text) {
+    const code = ch.charCodeAt(0);
+    le.push(code & 0xff, (code >> 8) & 0xff);
+  }
+  assert.equal(decodeTextBytes(new Uint8Array([0xff, 0xfe, ...le])), text);
+  const be: number[] = [];
+  for (let i = 0; i < le.length; i += 2) be.push(le[i + 1], le[i]);
+  assert.equal(decodeTextBytes(new Uint8Array([0xfe, 0xff, ...be])), text);
+  assert.equal(
+    decodeTextBytes(new TextEncoder().encode("plain\n")),
+    "plain\n"
+  );
 });
 
 test("classifies thmod files as Abella sources", () => {

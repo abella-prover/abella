@@ -2541,8 +2541,33 @@ function openableDestination(path: string): boolean {
   return isCandidateFile(path);
 }
 
+// On a case-insensitive filesystem (Windows/NTFS by default) a
+// differently-cased spelling names the same file, so creation and
+// rename destinations must be checked case-insensitively too --
+// otherwise creating "Foo.thm" beside "foo.thm" silently truncates
+// the existing file, and renaming onto a case variant of another
+// file overwrites it.  The backend cannot tell us whether its
+// filesystem is case-sensitive, so this guard is conservative.
+function hasCaseVariant(
+  path: string,
+  allowedLowercase: ReadonlySet<string>
+): boolean {
+  const folded = path.toLowerCase();
+  const clashes = (candidate: string): boolean =>
+    candidate.toLowerCase() === folded &&
+    !allowedLowercase.has(candidate.toLowerCase());
+  return (
+    treeEntries().some((entry) => clashes(entry.path)) ||
+    [...project.files.keys()].some(clashes)
+  );
+}
+
 function entryExists(path: string): boolean {
-  return isTreePath(path) || project.files.has(path);
+  return (
+    isTreePath(path) ||
+    project.files.has(path) ||
+    hasCaseVariant(path, new Set())
+  );
 }
 
 function newFileTarget(): string {
@@ -2631,10 +2656,15 @@ async function commitCreate(folder: string, value: string): Promise<void> {
 
 function renameDestinationFree(renames: { from: string; to: string }[]):
   string | undefined {
+  const sources = new Set(renames.map((rename) => rename.from.toLowerCase()));
   for (const rename of renames) {
     if (rename.to === rename.from) continue;
     const isSource = renames.some((other) => other.from === rename.to);
     if (!isSource && isTreePath(rename.to)) return rename.to;
+    // A case variant of a *different* existing file is a collision
+    // on case-insensitive filesystems; a case variant of the source
+    // itself (case-only rename) is allowed.
+    if (hasCaseVariant(rename.to, sources)) return rename.to;
   }
   return undefined;
 }

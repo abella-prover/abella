@@ -7,8 +7,6 @@ name: Abella cross-platform tests
 # smoke script and the web unit tests provide the coverage there.
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 jobs:

@@ -63,6 +63,9 @@
  (name abella_mcp)
  (public_name abella_mcp)
  (package abella)
+ ; The coordinator multiplexes pipes with Unix.select/set_nonblock,
+ ; which on Windows (Win32) only support sockets. Build it on Unix only.
+ (enabled_if (= %{os_type} Unix))
  (modes byte exe)
  (modules abella_mcp)
  (libraries abella_lib abella_mcp_lib unix yojson cmdliner))
@@ -83,7 +86,14 @@
 
 (alias
  (name default)
+ (enabled_if (= %{os_type} Unix))
  (deps abella.exe abella_doc.exe abella_dep.exe abella_mcp.exe abella_emacs.exe))
+
+; Without abella_mcp (see above) on non-Unix toolchains.
+(alias
+ (name default)
+ (enabled_if (<> %{os_type} Unix))
+ (deps abella.exe abella_doc.exe abella_dep.exe abella_emacs.exe))
 
 (rule
  (targets abella.1 abella_doc.1 abella_dep.1)

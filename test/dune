@@ -1,5 +1,8 @@
 (test
   (name test)
+  ; Unit tests exercise POSIX file semantics (temp-dir cleanup) that
+  ; fail on Windows. Run them on Unix only.
+  (enabled_if (= %{os_type} Unix))
   (modes exe)
   (modules (:standard \ test_doc_manifest test_emacs))
   (libraries abella_lib alcotest unix)
@@ -7,6 +10,8 @@
 
 (test
   (name test_emacs)
+  ; See above: Unix only.
+  (enabled_if (= %{os_type} Unix))
   (modes exe)
   (modules test_emacs)
   (libraries abella_lib abella_emacs_lib alcotest unix)
@@ -14,6 +19,10 @@
 
 (test
   (name test_mcp)
+  ; The MCP coordinator multiplexes pipes with Unix.select/set_nonblock,
+  ; which on Windows (Win32) only support sockets: the coordinator dies
+  ; at startup with ENOTSOCK. Skip this suite on Windows.
+  (enabled_if (= %{os_type} Unix))
   (modes exe)
   (modules test_mcp)
   (deps ../bin/abella_mcp.exe)
@@ -22,6 +31,8 @@
 
 (test
   (name test_doc_manifest)
+  ; See above: Unix only.
+  (enabled_if (= %{os_type} Unix))
   (modes exe)
   (modules test_doc_manifest)
   (libraries abella_doc_manifest alcotest)
@@ -37,6 +48,10 @@
 
 (rule
   (alias runtest)
+  ; The examples check needs GNU make and POSIX paths; it fails on
+  ; Windows (and the generated makefile needs GNU make everywhere).
+  ; Run it on Unix only.
+  (enabled_if (= %{os_type} Unix))
   (deps
     test.mk
     ../bin/abella.exe

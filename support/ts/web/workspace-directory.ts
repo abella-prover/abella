@@ -397,6 +397,7 @@ export class DirectoryWorkspace implements Workspace {
   private lastModified: Map<string, number>;
   private entriesList: WorkspaceEntry[];
   private confirmOverwrite: (path: string) => boolean;
+  private caseInsensitiveFs: boolean | undefined;
 
   constructor(
     handle: DirectoryHandle,
@@ -430,27 +431,36 @@ export class DirectoryWorkspace implements Workspace {
   async write(path: string, text: string): Promise<void> {
     await ensurePermission(this.handle, "readwrite");
     // On a case-insensitive filesystem (Windows/NTFS by default) a
-    // differently-cased spelling of an existing path resolves to
-    // the same file.  Reuse that handle and migrate the registry
-    // keys below, instead of creating a second map entry for one
-    // on-disk file (which a later remove would then delete).
-    const caseVariantKey = [...this.handles.keys()].find(
-      (key) => key !== path && key.toLowerCase() === path.toLowerCase()
-    );
-    const existingKey = this.handles.has(path) ? path : caseVariantKey;
-    const existing = existingKey
-      ? this.handles.get(existingKey)
-      : undefined;
-    if (existing) {
+    // differently-cased spelling of an existing path resolves to the
+    // same file.  Reuse that handle and migrate the registry keys
+    // below, instead of creating a second map entry for one on-disk
+    // file (which a later remove would then delete).  On a
+    // case-sensitive filesystem the spellings are distinct files, so
+    // only an exact match is reused.  Note the on-disk spelling is
+    // left unchanged by `createWritable`: after a case-only rename
+    // the tree shows the new spelling while the directory still
+    // holds the old bytes until reload; only the in-memory map is
+    // migrated.
+    const exact = this.handles.get(path);
+    let caseVariantKey: string | undefined;
+    if (!exact && (await this.isCaseInsensitiveFs())) {
+      caseVariantKey = [...this.handles.keys()].find(
+        (key) => key !== path && key.toLowerCase() === path.toLowerCase()
+      );
+    }
+    const existingKey = exact ? path : caseVariantKey;
+    const existing =
+      existingKey !== undefined
+        ? this.handles.get(existingKey)
+        : undefined;
+    if (existing && existingKey !== undefined) {
       let file: File | undefined;
       try {
         file = await existing.getFile();
       } catch {
         file = undefined;
       }
-      const known = existingKey
-        ? this.lastModified.get(existingKey)
-        : undefined;
+      const known = this.lastModified.get(existingKey);
       if (
         file &&
         known !== undefined &&
@@ -511,6 +521,18 @@ export class DirectoryWorkspace implements Workspace {
 
   async remove(path: string): Promise<void> {
     await ensurePermission(this.handle, "readwrite");
+    // A case-only rename on a case-insensitive filesystem migrates the
+    // map key without changing the on-disk name; the stale spelling no
+    // longer names a distinct file and must not delete the migrated
+    // one.  Treat an exact miss with a live case-variant as a no-op.
+    if (!this.handles.has(path)) {
+      const variant = [...this.handles.keys()].find(
+        (key) => key !== path && key.toLowerCase() === path.toLowerCase()
+      );
+      if (variant !== undefined) {
+        return;
+      }
+    }
     const parts = path.split("/");
     const name = parts.pop();
     if (!name) throw new WorkspaceError("io", `Invalid file path: ${path}`);
@@ -545,5 +567,53 @@ export class DirectoryWorkspace implements Workspace {
       directory = await directory.getDirectoryHandle(part, { create: true });
     }
     return directory.getFileHandle(name, { create: true });
+  }
+
+  async isCaseInsensitiveFs(): Promise<boolean> {
+    if (this.caseInsensitiveFs !== undefined) return this.caseInsensitiveFs;
+    // The backend cannot tell us its case sensitivity, so probe it:
+    // create a uniquely-named file and see whether the opposite case
+    // resolves without `create`.  Cache the answer per workspace.
+    const probe = `.__abella_case_probe_${Date.now().toString(36)}_${
+      Math.floor(Math.random() * 0xffffffff).toString(36)
+    }`;
+    const probeUpper = probe.toUpperCase();
+    // If the two spellings cannot differ (unlikely), assume sensitive.
+    if (probeUpper === probe) {
+      this.caseInsensitiveFs = false;
+      return false;
+    }
+    try {
+      const file = await this.handle.getFileHandle(probe, { create: true });
+      void file;
+      let insensitive = false;
+      try {
+        await this.handle.getFileHandle(probeUpper);
+        insensitive = true;
+      } catch {
+        insensitive = false;
+      }
+      try {
+        await this.handle.removeEntry?.(probe);
+      } catch {
+        // Best effort cleanup; a stale probe file is harmless.
+      }
+      // The opposite-case probe may have created a second file on a
+      // case-sensitive filesystem if `getFileHandle` without `create`
+      // unexpectedly succeeded; remove it too.
+      try {
+        await this.handle.removeEntry?.(probeUpper);
+      } catch {
+        // Ignore: on an insensitive filesystem this names the probe.
+      }
+      this.caseInsensitiveFs = insensitive;
+      return insensitive;
+    } catch {
+      // Without probe permission, fall back to the conservative
+      // assume-insensitive behavior so a case-variant write cannot
+      // clobber a distinct file.
+      this.caseInsensitiveFs = true;
+      return true;
+    }
   }
 }

@@ -23,6 +23,8 @@ let start_web_session () =
   Accumulate.clear_specification_cache () ;
   Source.clear_virtual () ;
   Source.clear_thc_trust () ;
+  (* Web sessions serve Windows-authored projects on any host. *)
+  Filepath.set_case_insensitive true ;
   D.Setup.compiling := [] ;
   D.Setup.mode := `interactive ;
   D.Setup.file_kind := `thm ;
@@ -41,11 +43,13 @@ let start_web_session () =
 let with_session f =
   let thc_cache_limit = !Source.thc_cache_limit in
   let saved_processing_state = !processing_state in
+  let saved_case = Filepath.is_case_insensitive () in
   let cleanup () =
     Source.clear_virtual () ;
     Source.clear_thc_trust () ;
     Source.set_thc_cache_limit thc_cache_limit ;
     Accumulate.clear_specification_cache () ;
+    Filepath.set_case_insensitive saved_case ;
     processing_state := saved_processing_state
   in
   Fun.protect ~finally:cleanup (fun () ->
@@ -657,7 +661,9 @@ let test_canonical_keys () =
   let check = Alcotest.(check string) in
   check "dot and duplicate separators" "a/b.thm"
     (Filepath.canonical_key "./a//b.thm") ;
-  check "dotdot collapse" "a/b.thm"
+  (* `..` is preserved lexically so symlink-distinct paths do not
+     alias; only `realpath`-existing files collapse. *)
+  check "dotdot preserved" "a/x/../b.thm"
     (Filepath.canonical_key "a/x/../b.thm") ;
   check "rooted stays rooted" "/a/b.thm"
     (Filepath.canonical_key "/a/b.thm") ;

@@ -46,10 +46,10 @@ let artifact_suffix = function `thm -> ".thc" | `thmod -> ".thmodc"
 let artifact_of_base kind base = base ^ artifact_suffix kind
 
 let rec add_input_file recursive file =
-  match Unix.stat file with
+  match Unix.stat (Filename.long_path file) with
   | { st_kind = S_DIR ; _ } when recursive -> begin
       let dir = file in
-      let fs = Sys.readdir dir in
+      let fs = Sys.readdir (Filename.long_path dir) in
       Array.fast_sort String.compare fs ;
       Array.iter begin fun file ->
         let file = Filename.concat dir file in
@@ -113,7 +113,7 @@ let abella_dep conf files =
   let (out, close) = match conf.makefile with
     | "-" -> (stdout, fun () -> ())
     | f ->
-        let ch = open_out_bin f in
+        let ch = open_out_bin (Filename.long_path f) in
         (ch, fun () -> close_out ch)
   in
   let emit () =
@@ -125,27 +125,36 @@ let abella_dep conf files =
         tm.tm_hour tm.tm_min tm.tm_sec in
     Printf.fprintf out "# Generated on: %s\n" time ;
     Printf.fprintf out ".PHONY: all\n" ;
-    let abella = make_path conf.abella in
+    Printf.fprintf out
+      ("ifeq ($(findstring sh,$(SHELL)),sh)\n\
+        ABELLA_CAT = cat\n\
+        ABELLA_FAIL = ; exit 1\n\
+        else\n\
+        ABELLA_CAT = type\n\
+        ABELLA_FAIL = & exit /b 1\n\
+        endif\n") ;
+    let shell_quote s = Printf.sprintf "\"%s\"" s in
+    let abella = shell_quote conf.abella in
     let recipe ext =
-      let target = Printf.sprintf "${<:%%.%s=%%%s}" ext conf.out_suffix in
+      let target = Printf.sprintf "$(<:%%.%s=%%%s)" ext conf.out_suffix in
+      let target_q = shell_quote target in
       if conf.quiet then
-        (* cmd.exe has no "cat" and chains with "& exit /b 1";
-           POSIX shells keep "(cat %s; exit 1)". *)
-        if Sys.win32 then
-          Printf.fprintf out "\t@%s --non-recursive --output=%s $< || (type %s & exit /b 1)\n"
-            abella target target
-        else
-          Printf.fprintf out "\t@%s --non-recursive --output=%s $< || (cat %s; exit 1)\n"
-            abella target target
+        Printf.fprintf out
+          "\t@%s --non-recursive --output=%s \"$<\" || ($(ABELLA_CAT) %s$(ABELLA_FAIL))\n"
+          abella target_q target_q
       else
-        Printf.fprintf out "\t%s --non-recursive --output=%s $<\n"
-          abella target
+        Printf.fprintf out "\t%s --non-recursive --output=%s \"$<\"\n"
+          abella target_q
     in
     Printf.fprintf out "%%.thc: %%.thm\n" ;
     recipe "thm" ;
     Printf.fprintf out "%%.thmodc: %%.thmod\n" ;
     recipe "thmod" ;
-    Hashtbl.iter begin fun key deps ->
+    let sorted =
+      Hashtbl.fold (fun key deps acc -> (key, deps) :: acc) dep_tab [] |>
+      List.sort (fun (k1, _) (k2, _) -> String.compare k1 k2)
+    in
+    List.iter begin fun (key, deps) ->
       let file =
         Hashtbl.find_opt dep_tab_original key |> Option.value ~default:key
       in
@@ -160,7 +169,7 @@ let abella_dep conf files =
           let deps =
             String.concat " " (List.map make_path deps) in
           Printf.fprintf out "%s: %s\n" (make_path file) deps
-    end dep_tab
+    end sorted
   in
   Fun.protect ~finally:close emit
 
@@ -171,16 +180,7 @@ let () =
   let open Cmdliner in
   let conf =
     let abella =
-      let default =
-        let dir = Filename.dirname Sys.executable_name in
-        let candidates =
-          if Sys.win32 then ["abella.exe" ; "abella" ; "abella.bc"]
-          else ["abella" ; "abella.exe" ; "abella.bc"]
-        in
-        let paths = List.map (Filename.concat dir) candidates in
-        match List.find_opt Sys.file_exists paths with
-        | Some p -> p
-        | None -> List.hd paths in
+      let default = Extensions.Filename.default_abella_command () in
       let env = Cmd.Env.info "ABELLA"
           ~doc:"Abella command to run (overriden by $(b,--abella))" in
       let doc = "Set the Abella command to $(docv)." in

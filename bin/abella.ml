@@ -13,7 +13,7 @@ open Types
 open Extensions
 
 let set_output filename =
-  try Output.dest := Channel (open_out_bin filename)
+  try Output.dest := Channel (open_out_bin (Filename.long_path filename))
   with Sys_error msg ->
     failwithf "Cannot write output file %S: %s" filename msg
 

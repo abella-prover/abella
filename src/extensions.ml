@@ -481,7 +481,38 @@ module Filename = struct
         else path
       with Sys_error _ -> path
     end
+  (* Default `abella` command: the prover beside the running binary.
+     Shared by `abella_dep` and `abella_doc` so the candidate order
+     stays in one place. *)
+  let default_abella_command () =
+    let dir = dirname Sys.executable_name in
+    let candidates =
+      if Sys.win32 then ["abella.exe" ; "abella" ; "abella.bc"]
+      else ["abella" ; "abella.exe" ; "abella.bc"]
+    in
+    let paths = List.map (concat dir) candidates in
+    match List.find_opt Sys.file_exists paths with
+    | Some p -> p
+    | None -> List.hd paths
 end
+
+(* Normalize CRLF/CR line endings to LF. *)
+let normalize_newlines text =
+  let buf = Buffer.create (String.length text) in
+  let len = String.length text in
+  let rec loop i =
+    if i < len then begin
+      if text.[i] = '\r' then begin
+        Buffer.add_char buf '\n' ;
+        loop (if i + 1 < len && text.[i + 1] = '\n' then i + 2 else i + 1)
+      end else begin
+        Buffer.add_char buf text.[i] ;
+        loop (i + 1)
+      end
+    end
+  in
+  loop 0 ;
+  Buffer.contents buf
 
 let lexbuf_from_file filename =
   let contents =
@@ -539,25 +570,37 @@ module Xdg = struct
       Option.value ~default:""
 
     let win_default var fallback =
+      (* [fallback] is a thunk: `home / ".cache"` creates directories,
+         so it must not run when `%LOCALAPPDATA%` (or the XDG variable
+         above) is set, nor when `USERPROFILE` is unset. *)
       if Sys.win32 then
-        Sys.getenv_opt var |> Option.value ~default:fallback
-      else fallback
+        match Sys.getenv_opt var with
+        | Some v -> v
+        | None -> fallback ()
+      else fallback ()
+
+    let or_env var fallback =
+      match Sys.getenv_opt var with
+      | Some v -> v
+      | None -> fallback ()
 
     (* These must stay lazy: both the defaults and the [ / ] operator
        create directories, which is not safe at module initialization
-       time in a browser. *)
+       time in a browser.  Each level is a thunk so an outer variable
+       (e.g. `XDG_CACHE_HOME`) suppresses every directory-creating
+       fallback beneath it. *)
     let xdg_cache_dir = lazy begin
-      Sys.getenv_opt "XDG_CACHE_HOME" |>
-      Option.value ~default:(win_default "LOCALAPPDATA" (home / ".cache"))
+      or_env "XDG_CACHE_HOME" (fun () ->
+          win_default "LOCALAPPDATA" (fun () -> home / ".cache"))
     end
     let xdg_config_dir = lazy begin
-      Sys.getenv_opt "XDG_CONFIG_HOME" |>
-      Option.value ~default:(win_default "APPDATA" (home / ".config"))
+      or_env "XDG_CONFIG_HOME" (fun () ->
+          win_default "APPDATA" (fun () -> home / ".config"))
     end
     let xdg_state_dir = lazy begin
-      Sys.getenv_opt "XDG_STATE_HOME" |>
-      Option.value ~default:(win_default "LOCALAPPDATA"
-                               (home / ".local" / "state"))
+      or_env "XDG_STATE_HOME" (fun () ->
+          win_default "LOCALAPPDATA" (fun () ->
+              home / ".local" / "state"))
     end
   end
 

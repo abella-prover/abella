@@ -164,13 +164,24 @@ let type_inference_error (pos, ct) exp act =
 (* Removing a file that another process momentarily holds open
    fails on Windows (mandatory sharing) where it would succeed on
    Unix; retry briefly instead of silently leaving a stale
-   artifact behind. *)
+   artifact behind.  A missing file is not an error: return at once
+   instead of sleeping through the retry loop. *)
 let remove_with_retry path =
+  if not (Sys.file_exists (Extensions.Filename.long_path path)) then () else
+  let is_missing msg =
+    let needle = "No such file" in
+    let nl = String.length needle and hl = String.length msg in
+    let rec spin i =
+      i + nl <= hl &&
+      (String.sub msg i nl = needle || spin (i + 1))
+    in
+    spin 0
+  in
   let rec attempt n =
     try Sys.remove (Extensions.Filename.long_path path)
-    with Sys_error _ ->
-      if n <= 0 then ()
-      else begin
+    with Sys_error msg ->
+      if is_missing msg then () else
+      if n <= 0 then () else begin
         (try Unix.sleepf 0.05 with Unix.Unix_error _ -> ()) ;
         attempt (n - 1)
       end

@@ -76,6 +76,7 @@ export interface Workspace {
   commit?(message: string): Promise<CommitResult>;
   baseRevision?: string;
   close?(): void;
+  isCaseInsensitiveFs?(): Promise<boolean>;
 }
 
 export function workspaceErrorOf(
@@ -351,15 +352,34 @@ export class WorkspaceSession {
     const failures: string[] = [];
     for (const rename of renames) {
       try {
-        // A case-only rename in a local folder: on a
-        // case-insensitive filesystem "to" and "from" are the same
-        // on-disk file, and the write above already updated it (the
-        // directory backend migrates its registry keys).  Removing
-        // "from" here would delete the file just written.
-        const caseOnlyDirectoryRename =
-          this.workspace.kind === "directory" &&
-          rename.from.toLowerCase() === rename.to.toLowerCase();
-        if (!caseOnlyDirectoryRename) {
+        // A case-only rename in a local folder on a case-insensitive
+        // filesystem names the same on-disk file: the write above
+        // already updated it and the backend migrated its keys, so
+        // removing "from" would delete the file just written (and the
+        // on-disk spelling is left unchanged; only the in-memory map
+        // moves).  On a case-sensitive filesystem the spellings are
+        // distinct files and the old one must be removed.
+        let skipRemove = false;
+        if (
+          rename.from !== rename.to &&
+          rename.from.toLowerCase() === rename.to.toLowerCase()
+        ) {
+          const probe = this.workspace.isCaseInsensitiveFs;
+          if (typeof probe === "function") {
+            try {
+              skipRemove = await probe.call(this.workspace);
+            } catch {
+              // On probe failure keep the old conservative behavior
+              // (skip) to avoid deleting the just-written file.
+              skipRemove = true;
+            }
+          } else {
+            skipRemove = false;
+          }
+        } else if (rename.from === rename.to) {
+          skipRemove = true;
+        }
+        if (!skipRemove) {
           await this.workspace.remove(rename.from);
         }
         this.updateEntriesAfterRemove(rename.from);

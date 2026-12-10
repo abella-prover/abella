@@ -40,6 +40,23 @@ $mk = Get-Content -Raw (Join-Path $dir "deps.mk")
 if (-not $mk.Contains("sub\ dir/lib.thc")) {
   throw "deps.mk does not contain the escaped spaced path:`n$mk"
 }
+if ($mk -notmatch '\$\(SHELL\)') {
+  throw "deps.mk does not branch the failure display on `$(SHELL)`: `n$mk"
+}
+
+# Run the generated makefile so recipe quoting and the sh/cmd
+# failure-display branch are exercised, not just grepped.
+$make = $null
+foreach ($candidate in @("gmake", "make")) {
+  $found = Get-Command $candidate -ErrorAction SilentlyContinue
+  if ($found) { $make = $found.Source; break }
+}
+if (-not $make) { throw "no make found to run deps.mk" }
+& $make -C $dir -f (Join-Path $dir "deps.mk") all
+if ($LASTEXITCODE -ne 0) { throw "make of deps.mk failed" }
+if (-not (Test-Path (Join-Path $dir "main.thc"))) {
+  throw "main.thc was not built by make"
+}
 
 & $doc (Join-Path $dir "main.thm")
 if ($LASTEXITCODE -ne 0) { throw "abella_doc failed on a spaced path" }

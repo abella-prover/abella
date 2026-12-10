@@ -17,7 +17,7 @@ type example = {
 }
 
 let read_file path =
-  let ch = open_in_bin path in
+  let ch = open_in_bin (Filename.long_path path) in
   Fun.protect ~finally:(fun () -> close_in ch) begin fun () ->
     really_input_string ch (in_channel_length ch)
   end
@@ -42,7 +42,7 @@ let parse_example = function
   | _ -> failwithf "Example entries must be objects"
 
 let read_manifest path =
-  match Json.from_file path with
+  match Json.from_string (read_file path) with
   | `Assoc fields -> begin
       match List.assoc_opt "examples" fields with
       | Some (`List examples) -> List.map parse_example examples
@@ -60,8 +60,9 @@ let is_checkable_entry path =
 
 let files_in_dir entry predicate =
   let dir = Filename.dirname entry in
-  if Sys.file_exists dir && Sys.is_directory dir then
-    Sys.readdir dir |>
+  if Sys.file_exists (Filename.long_path dir) &&
+     Sys.is_directory (Filename.long_path dir) then
+    Sys.readdir (Filename.long_path dir) |>
     Array.to_list |>
     List.filter predicate |>
     List.map (Filename.concat dir)
@@ -123,7 +124,7 @@ let is_small_text path =
 let text_files_for entry =
   files_in_dir entry is_small_text |>
   List.filter (fun path ->
-      (Unix.stat path).Unix.st_size <= 64 * 1024)
+      (Unix.stat (Filename.long_path path)).Unix.st_size <= 64 * 1024)
 
 let build_example (files : (string, string) Hashtbl.t) example =
   let entry = forward_slashes example.entry in
@@ -170,7 +171,7 @@ let main manifest_path output_path =
     "examples", `List entries ;
     "files", `Assoc files ;
   ] in
-  let out = open_out_bin output_path in
+  let out = open_out_bin (Filename.long_path output_path) in
   Fun.protect ~finally:(fun () -> close_out out) begin fun () ->
     output_string out (Json.to_string bundle)
   end

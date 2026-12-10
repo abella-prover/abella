@@ -290,10 +290,11 @@ let read_compiled ?(suffix = ".thm") ?(compiled_suffix = ".thc") source =
         try Sys.rename (Filename.long_path temp)
               (Filename.long_path thc_path)
         with Sys_error msg ->
-          if n <= 0 then
+          if n <= 0 then begin
+            remove_temp temp ;
             failwithf "Cannot write compiled artifact %S: %s"
               thc_path msg
-          else begin
+          end else begin
             (try Unix.sleepf 0.05 with Unix.Unix_error _ -> ()) ;
             attempt (n - 1)
           end

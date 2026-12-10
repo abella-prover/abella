@@ -4,7 +4,7 @@
   ; fail on Windows. Run them on Unix only.
   (enabled_if (= %{os_type} Unix))
   (modes exe)
-  (modules (:standard \ test_doc_manifest test_emacs))
+  (modules (:standard \ test_doc_manifest test_emacs test_filepath))
   (libraries abella_lib alcotest unix)
   (action (run %{test} --compact)))
 
@@ -35,6 +35,16 @@
   (modes exe)
   (modules test_doc_manifest)
   (libraries abella_doc_manifest alcotest)
+  (action (run %{test} --compact)))
+
+(test
+  (name test_filepath)
+  ; Pure path-key and newline logic, including the Windows
+  ; case-folding branch via an explicit flag; runs everywhere so the
+  ; Windows CI covers it.
+  (modes exe)
+  (modules test_filepath)
+  (libraries abella_lib abella_mcp_lib alcotest unix)
   (action (run %{test} --compact)))
 
 (rule

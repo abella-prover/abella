@@ -291,3 +291,27 @@ test("case-only rename on a case-insensitive folder keeps the file", async () =>
   assert.equal(entries.some((entry) => entry.path === "Foo.thm"), true);
   assert.equal(entries.some((entry) => entry.path === "foo.thm"), false);
 });
+
+test("a case-variant write on a case-sensitive folder creates a file", async () => {
+  const file = new FakeFileHandle("foo.thm", "Specification \"x\".\n");
+  const dir = new FakeDirectory("project", [["foo.thm", file]], false);
+  const opened = await readDirectoryHandle(dir, () => true);
+  await opened.workspace.write("Foo.thm", "Theorem t : true.\n");
+  assert.equal(opened.project.files.has("foo.thm"), true);
+  assert.equal(opened.project.files.has("Foo.thm"), true);
+  assert.equal(dir.children.size, 2);
+});
+
+test("case-only rename on a case-sensitive folder replaces the file", async () => {
+  const file = new FakeFileHandle("foo.thm", "Specification \"x\".\n");
+  const dir = new FakeDirectory("project", [["foo.thm", file]], false);
+  const opened = await readDirectoryHandle(dir, () => true);
+  const session = new WorkspaceSession(opened.project, opened.workspace);
+  await session.renameFiles([
+    { from: "foo.thm", to: "Foo.thm", text: "Theorem t : true.\n" },
+  ]);
+  assert.equal(opened.project.files.has("Foo.thm"), true);
+  assert.equal(opened.project.files.has("foo.thm"), false);
+  assert.equal(dir.children.has("Foo.thm"), true);
+  assert.equal(dir.children.has("foo.thm"), false);
+});

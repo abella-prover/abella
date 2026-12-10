@@ -25,7 +25,7 @@ jobs:
           msystem: UCRT64
           release: false
           update: true
-          install: git
+          install: git make
       - name: Use OCaml (MSYS2 environment)
         uses: ocaml/setup-ocaml@v3
         with:
@@ -105,11 +105,14 @@ jobs:
               # pkg's compiler is new enough: use it through a
               # system switch instead of rebuilding OCaml in the VM.
               opam init -y --bare --disable-sandboxing
-              opam switch create default ocaml-system
+              opam switch create default --yes ocaml-system
             else
-              opam init -y --disable-sandboxing
+              # opam init alone keeps the too-old system compiler (opam
+              # < 2.4); create a switch with a new compiler explicitly.
+              opam init -y --bare --disable-sandboxing
+              opam switch create default --yes ocaml-base-compiler.5.3.0
             fi
             eval "$(opam env --switch=default)"
-            opam install . --deps-only --with-test
+            opam install -y . --deps-only --with-test
             make all-release
             dune runtest

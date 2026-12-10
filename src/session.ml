@@ -76,6 +76,9 @@ let init
     Source.clear_virtual () ;
     Source.clear_thc_trust () ;
     Source.set_thc_cache_limit thc_cache_limit ;
+    (* Virtual projects may be authored on Windows: fold case just
+       like the virtual-filesystem fallback does, on any host. *)
+    Filepath.set_case_insensitive (files <> [] || Filepath.windows_fs) ;
     List.iter (fun (path, contents) -> Source.add_virtual path contents) files ;
     Driver.Setup.mode := `interactive ;
     Driver.Setup.file_kind := file_kind ;

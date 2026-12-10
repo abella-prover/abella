@@ -12,6 +12,18 @@ let load_path = State.rref ""
    accepted and names compare case-insensitively. *)
 let windows_fs = Sys.win32 || Sys.cygwin
 
+(* Case folding is host-gated by default but can be forced on (for
+   example by the browser worker, which serves Windows-authored
+   projects on any host).  The virtual filesystem already falls back
+   to a case-insensitive lookup on every host, so the prover caches
+   must fold the same way or `Specification "mods/list"` resolving to
+   `Mods/List.sig` would pass lookup yet fail the `sig` name check. *)
+let case_insensitive = ref windows_fs
+
+let set_case_insensitive b = case_insensitive := b
+
+let is_case_insensitive () = !case_insensitive
+
 let forward_slashes path =
   if windows_fs then
     String.map (fun c -> if c = '\\' then '/' else c) path
@@ -36,40 +48,58 @@ let normalize ~wrt fn =
    file must produce the same key.  Separators are folded on
    Windows filesystems (where '\' is a separator); elsewhere '\'
    is an ordinary filename character and is preserved.  "." and
-   empty components are dropped and ".." is collapsed lexically --
-   the same convention [Source.canon] uses for virtual files; like
-   any lexical collapse this does not follow symlinks.  Case is
-   folded only on Windows filesystems. *)
+   empty components are dropped.  ".." is preserved lexically:
+   collapsing it would merge symlink-distinct paths (`a/link/../b`
+   vs `a/b` when `link` is a symlink).  Existing local files are
+   first resolved with `Unix.realpath` so differently-spelled
+   references to one file share a key; the lexical fallback (also
+   used for virtual files, which have no symlinks) keeps ".."
+   components.  Case is folded when case-insensitive mode is on;
+   the folding is ASCII-only, so non-ASCII names differing only in
+   case stay distinct, erring toward duplicate cache entries rather
+   than wrongly aliasing two files. *)
 let canonical_key path =
-  let path = forward_slashes path in
-  let sep = if windows_fs then '/' else Filename.dir_sep.[0] in
-  let fold_case s =
-    if windows_fs then String.lowercase_ascii s else s
+  let lexical_key path =
+    let path = forward_slashes path in
+    let sep = if windows_fs then '/' else Filename.dir_sep.[0] in
+    let fold_case s =
+      if !case_insensitive then String.lowercase_ascii s else s
+    in
+    let rec collapse acc = function
+      | [] -> List.rev acc
+      | "" :: rest | "." :: rest -> collapse acc rest
+      | ".." :: rest -> collapse (".." :: acc) rest
+      | x :: rest -> collapse (x :: acc) rest
+    in
+    let rooted =
+      if windows_fs && String.starts_with ~prefix:"//" path then "//"
+      else if String.starts_with ~prefix:(String.make 1 sep) path then "/"
+      else ""
+    in
+    let parts = String.split_on_char sep path in
+    let parts = collapse [] parts in
+    fold_case (rooted ^ String.concat "/" parts)
   in
-  let rec collapse acc = function
-    | [] -> List.rev acc
-    | "" :: rest | "." :: rest -> collapse acc rest
-    | ".." :: rest -> begin
-        match acc with
-        | [] -> collapse (".." :: acc) rest
-        | ".." :: _ -> collapse (".." :: acc) rest
-        | _ :: acc' -> collapse acc' rest
-      end
-    | x :: rest -> collapse (x :: acc) rest
-  in
-  let rooted =
-    if windows_fs && String.starts_with ~prefix:"//" path then "//"
-    else if String.starts_with ~prefix:(String.make 1 sep) path then "/"
-    else ""
-  in
-  let parts = String.split_on_char sep path in
-  let parts = collapse [] parts in
-  fold_case (rooted ^ String.concat "/" parts)
+  match (try Some (Unix.realpath path) with _ -> None) with
+  | None -> lexical_key path
+  | Some real ->
+      let key = forward_slashes real in
+      let sep = if windows_fs then '/' else Filename.dir_sep.[0] in
+      let parts = String.split_on_char sep key in
+      let parts = List.filter (fun p -> p <> "" && p <> ".") parts in
+      let rooted =
+        if String.starts_with ~prefix:"/" key then "/"
+        else if windows_fs && String.starts_with ~prefix:"//" key then "//"
+        else ""
+      in
+      let key = rooted ^ String.concat "/" parts in
+      if !case_insensitive then String.lowercase_ascii key else key
 
 (* Compare a declared module/signature name with a file basename.
-   On Windows filesystems the two may differ only in case. *)
+   Case-insensitive when case-insensitive mode is on, matching the
+   unconditional virtual-filesystem fallback. *)
 let name_eq a b =
-  if windows_fs then
+  if !case_insensitive then
     String.equal (String.lowercase_ascii a) (String.lowercase_ascii b)
   else String.equal a b
 

@@ -164,11 +164,12 @@ function normalizeArchivePath(path: string): string {
 function safeArchivePath(path: string): boolean {
   // Archives are imported into memory, never extracted, so a `..` is
   // legitimate: abella_doc uses it for siblings of the theorem page.
-  // Absolute paths and Windows drive prefixes are not.
+  // Absolute paths and Windows drive prefixes (including
+  // drive-relative `C:evil.thm`) are not.
   return (
     path !== "" &&
     !path.startsWith("/") &&
-    !/^[A-Za-z]:(\/|$)/.test(path)
+    !/^[A-Za-z]:/.test(path)
   );
 }
 
@@ -195,7 +196,13 @@ export async function importProjectBytes(
   })();
   const entries: Record<string, Uint8Array> = {};
   for (const [name, data] of Object.entries(rawEntries)) {
-    entries[normalizeArchivePath(name)] = data;
+    const normalized = normalizeArchivePath(name);
+    if (normalized in entries && entries[normalized] !== data) {
+      throw new Error(
+        `The archive contains colliding paths: ${name} and ${normalized}.`
+      );
+    }
+    entries[normalized] = data;
   }
   const manifestBytes = entries["project.json"];
   if (!manifestBytes) {

@@ -25,12 +25,12 @@ let html_escape str =
   Buffer.contents buf
 
 let file_contents fn =
-  let ch = open_in_bin fn in
+  let ch = open_in_bin (Filename.long_path fn) in
   Fun.protect ~finally:(fun () -> close_in ch) (fun () ->
       really_input_string ch (in_channel_length ch))
 
 let write_file path contents =
-  let ch = open_out_bin path in
+  let ch = open_out_bin (Filename.long_path path) in
   Fun.protect ~finally:(fun () -> close_out ch) (fun () ->
       output_string ch contents)
 
@@ -56,7 +56,7 @@ let theme_init = {|
 let source_template ~suffix ~edit base =
   let root = Filename.basename base in
   let source = file_contents (base ^ suffix) in
-  let annotations = Json.from_file (base ^ ".json") in
+  let annotations = Json.from_string (file_contents (base ^ ".json")) in
   {|<!DOCTYPE html>
 <html lang="en"><head>
   <meta charset="UTF-8">
@@ -92,9 +92,9 @@ let thmod_template base =
 let lp_template root =
   let base = Filename.basename root in
   let sig_contents = file_contents (root ^ ".sig") in
-  let sig_json = Json.from_file (root ^ ".sig.json") in
+  let sig_json = Json.from_string (file_contents (root ^ ".sig.json")) in
   let mod_contents = file_contents (root ^ ".mod") in
-  let mod_json = Json.from_file (root ^ ".mod.json") in
+  let mod_json = Json.from_string (file_contents (root ^ ".mod.json")) in
   {|<!DOCTYPE html>
 <html lang="en"><head>
   <meta charset="UTF-8">
@@ -259,7 +259,7 @@ let rec process conf file =
   let file_bn = Filename.basename file in
   if List.mem file_bn ignore_list then () else
   let open Unix in
-  let stats = stat file in
+  let stats = stat (Filename.long_path file) in
   match stats.st_kind with
   | S_DIR when conf.recursive ->
       process_directory conf file
@@ -270,7 +270,7 @@ let rec process conf file =
           process_sig conf file
         else if Filename.check_suffix file ".mod" then begin
           let base = Filename.chop_suffix file ".mod" in
-          if not @@ Sys.file_exists (base ^ ".sig") then
+          if not @@ Sys.file_exists (Filename.long_path (base ^ ".sig")) then
             failwithf "Cannot find %s.sig" base
         end else if Filename.check_suffix file ".thm" then
           process_thm conf file
@@ -353,7 +353,7 @@ and process_thmod conf file =
   vprintf conf "CREATE: %s" htmlfile
 
 and process_directory conf dir =
-  let fs = Sys.readdir dir in
+  let fs = Sys.readdir (Filename.long_path dir) in
   Array.fast_sort String.compare fs ;
   Array.iter (fun file -> process conf (Filename.concat dir file)) fs
 
@@ -391,16 +391,7 @@ let () =
   let open Cmdliner in
   let conf =
     let abella =
-      let default =
-        let dir = Filename.dirname Sys.executable_name in
-        let candidates =
-          if Sys.win32 then ["abella.exe" ; "abella" ; "abella.bc"]
-          else ["abella" ; "abella.exe" ; "abella.bc"]
-        in
-        let paths = List.map (Filename.concat dir) candidates in
-        match List.find_opt Sys.file_exists paths with
-        | Some p -> p
-        | None -> List.hd paths in
+      let default = Extensions.Filename.default_abella_command () in
       let env = Cmd.Env.info "ABELLA"
           ~doc:"Abella command to run (overriden by $(b,--abella))" in
       let doc = "Set the Abella command to $(docv)" in

@@ -103,11 +103,16 @@ test("new paths are normalized and traversal is rejected", () => {
 test("new paths reject names Windows cannot represent", () => {
   assert.equal(normalizeNewPath("C:\\foo.thm"), undefined);
   assert.equal(normalizeNewPath("C:/foo.thm"), undefined);
+  assert.equal(normalizeNewPath("C:evil.thm"), undefined);
   assert.equal(normalizeNewPath("sub/CON.thm"), undefined);
   assert.equal(normalizeNewPath("aux.txt"), undefined);
+  assert.equal(normalizeNewPath("conin$.thm"), undefined);
+  assert.equal(normalizeNewPath("conout$.thm"), undefined);
   assert.equal(normalizeNewPath("a<b.thm"), undefined);
   assert.equal(normalizeNewPath("a|b.thm"), undefined);
   assert.equal(normalizeNewPath("dir./x.thm"), undefined);
   assert.equal(normalizeNewPath("sub/foo.thm "), "sub/foo.thm");
+  assert.equal(normalizeNewPath("sub/ foo.thm"), "sub/ foo.thm");
+  assert.equal(normalizeNewPath("sub/foo /bar.thm"), undefined);
   assert.equal(normalizeNewPath("ok-name_1.thm"), "ok-name_1.thm");
 });

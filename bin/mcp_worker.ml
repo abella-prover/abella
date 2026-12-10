@@ -60,22 +60,7 @@ let reset_cache () =
   cache.has_interactions <- false ;
   cache.executed <- []
 
-let normalize_newlines text =
-  let buf = Buffer.create (String.length text) in
-  let len = String.length text in
-  let rec loop i =
-    if i < len then begin
-      if text.[i] = '\r' then begin
-        Buffer.add_char buf '\n' ;
-        loop (if i + 1 < len && text.[i + 1] = '\n' then i + 2 else i + 1)
-      end else begin
-        Buffer.add_char buf text.[i] ;
-        loop (i + 1)
-      end
-    end
-  in
-  loop 0 ;
-  Buffer.contents buf
+let normalize_newlines = Extensions.normalize_newlines
 
 let read_file path =
   let ch = Stdlib.open_in_bin (Extensions.Filename.long_path path) in

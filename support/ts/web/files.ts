@@ -6,16 +6,18 @@
 
 import type { WorkspaceEntry } from "./workspace";
 
-const WINDOWS_DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+const WINDOWS_DEVICE_NAME =
+  /^(con|prn|aux|nul|conin\$|conout\$|com[1-9]|lpt[1-9])(\..*)?$/i;
 
 function isValidNewPathPart(part: string): boolean {
   if (part === "" || part === "." || part === "..") return false;
   // Characters Windows forbids in file names (including ':' from a
   // drive prefix such as "C:"), control characters, and components
-  // Windows would silently rewrite: leading/trailing spaces and
-  // trailing dots, plus reserved device names.
+  // Windows would silently rewrite: trailing spaces and trailing
+  // dots, plus reserved device names.  Leading spaces are allowed on
+  // Windows, so only the trailing end is trimmed for the check.
   if (/[<>:"|?*\x00-\x1f]/.test(part)) return false;
-  if (part !== part.trim() || part.endsWith(".")) return false;
+  if (part !== part.trimEnd() || part.endsWith(".")) return false;
   if (WINDOWS_DEVICE_NAME.test(part)) return false;
   return true;
 }

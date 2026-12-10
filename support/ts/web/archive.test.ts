@@ -148,6 +148,27 @@ test("backslash archive paths are normalized, not rejected", async () => {
   assert.equal(imported.project.entry, "sub/main.thm");
 });
 
+test("drive-relative archive paths are rejected", async () => {
+  const bytes = zipSync({
+    "project.json": strToU8(
+      JSON.stringify({ version: 2, files: ["C:evil.thm"] })
+    ),
+    "C:evil.thm": strToU8("x"),
+  });
+  await assert.rejects(() => importProjectBytes(bytes), /unsafe path/);
+});
+
+test("backslash collisions are rejected, not silently merged", async () => {
+  const bytes = zipSync({
+    "project.json": strToU8(
+      JSON.stringify({ version: 2, files: ["a/b.thm"] })
+    ),
+    "a/b.thm": strToU8("one"),
+    "a\\b.thm": strToU8("two"),
+  });
+  await assert.rejects(() => importProjectBytes(bytes), /colliding/);
+});
+
 test("drive-prefixed archive paths are rejected", async () => {
   const bytes = zipSync({
     "project.json": strToU8(

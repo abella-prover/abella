@@ -481,38 +481,59 @@ type 'a timeout_outcome =
 
 let timeout_fired = ref false
 
+(* SIGALRM / ITIMER_REAL are unavailable on Windows (mingw), where
+   Sys.signal raises Invalid_argument. Fall back to running without a
+   timeout rather than crashing the worker. *)
 let with_proof_timeout timeout_s f =
   timeout_fired := false ;
   let old_handler =
-    Sys.signal Sys.sigalrm
-      (Sys.Signal_handle
-         (fun _ -> timeout_fired := true ; raise Driver.Setup.UserInterrupt))
+    try
+      Some
+        (Sys.signal Sys.sigalrm
+           (Sys.Signal_handle
+              (fun _ ->
+                timeout_fired := true ;
+                raise Driver.Setup.UserInterrupt)))
+    with Invalid_argument _ -> None
   in
-  let old_timer =
-    Unix.setitimer Unix.ITIMER_REAL
-      { Unix.it_interval = 0.0 ; it_value = timeout_s }
-  in
-  let restore () =
-    (try
-       ignore
-         (Unix.setitimer Unix.ITIMER_REAL
-            { Unix.it_interval = 0.0 ; it_value = 0.0 })
-     with _ -> ()) ;
-    (try Sys.set_signal Sys.sigalrm old_handler with _ -> ()) ;
-    ignore old_timer
-  in
-  try
-    let r = f () in
-    let was_fired = !timeout_fired in
-    restore () ;
-    Completed (r, was_fired)
-  with
-  | Driver.Setup.UserInterrupt when !timeout_fired ->
-      restore () ;
-      Timed_out
-  | e ->
-      restore () ;
-      raise e
+  match old_handler with
+  | None -> Completed (f (), false)
+  | Some handler ->
+      let old_timer =
+        try
+          Some
+            (Unix.setitimer Unix.ITIMER_REAL
+               { Unix.it_interval = 0.0 ; it_value = timeout_s })
+        with
+        | Invalid_argument _ | Unix.Unix_error _ -> None
+      in
+      begin match old_timer with
+      | None ->
+          (try Sys.set_signal Sys.sigalrm handler with _ -> ()) ;
+          Completed (f (), false)
+      | Some timer ->
+          let restore () =
+            (try
+               ignore
+                 (Unix.setitimer Unix.ITIMER_REAL
+                    { Unix.it_interval = 0.0 ; it_value = 0.0 })
+             with _ -> ()) ;
+            (try Sys.set_signal Sys.sigalrm handler with _ -> ()) ;
+            ignore timer
+          in
+          try
+            let r = f () in
+            let was_fired = !timeout_fired in
+            restore () ;
+            Completed (r, was_fired)
+          with
+          | Driver.Setup.UserInterrupt when !timeout_fired ->
+              restore () ;
+              Timed_out
+          | e ->
+              restore () ;
+              raise e
+      end
 
 let timeout_message timeout_s =
   Printf.sprintf
@@ -1268,7 +1289,8 @@ let run ?cwd () =
   Unix.set_close_on_exec proto_fd ;
   Unix.dup2 Unix.stderr Unix.stdout ;
   let proto_out = Unix.out_channel_of_descr proto_fd in
-  Sys.set_signal Sys.sigpipe Sys.Signal_ignore ;
+  (* SIGPIPE is unavailable on Windows; ignore failure there. *)
+  (try Sys.set_signal Sys.sigpipe Sys.Signal_ignore with Invalid_argument _ -> ()) ;
   begin match cwd with
   | Some dir -> Unix.chdir dir
   | None -> ()

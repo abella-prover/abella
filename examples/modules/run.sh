@@ -1,9 +1,9 @@
-#!/usr/bin/env bash
+#!/bin/sh
 
 # Compile the positive reasoning-module examples in order and check the
 # expected failures in test/modules. Run from the repository root:
-#   bash examples/modules/run.sh _build/default/bin/abella.exe
-set -euo pipefail
+#   sh examples/modules/run.sh _build/default/bin/abella.exe
+set -eu
 
 abella="${1:-bin/abella.exe}"
 out="${TMPDIR:-/tmp}/abella-thmod-example.$$"

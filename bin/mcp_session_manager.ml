@@ -134,7 +134,10 @@ let wait_exit ~timeout_s pid =
 
 let safe_kill pid sig_num =
   try Unix.kill pid sig_num
-  with Unix.Unix_error (Unix.ESRCH, _, _) -> ()
+  with
+  | Unix.Unix_error (Unix.ESRCH, _, _) -> ()
+  (* On Windows only SIGKILL is emulated; SIGTERM raises Invalid_argument. *)
+  | Invalid_argument _ -> ()
 
 let terminate_worker_pid pid =
   match wait_exit ~timeout_s:0.25 pid with

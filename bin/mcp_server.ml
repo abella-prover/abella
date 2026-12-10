@@ -629,11 +629,15 @@ let run ~max_sessions ~session_ttl () =
   Unix.set_close_on_exec proto_fd ;
   Unix.dup2 Unix.stderr Unix.stdout ;
   let proto_out = Unix.out_channel_of_descr proto_fd in
-  Sys.set_signal Sys.sigpipe Sys.Signal_ignore ;
+  (* SIGPIPE / SIGTERM are unavailable on Windows; ignore failure there. *)
+  let try_set_signal s h =
+    try Sys.set_signal s h with Invalid_argument _ -> ()
+  in
+  try_set_signal Sys.sigpipe Sys.Signal_ignore ;
   let shutdown_requested = ref false in
   let request_shutdown _ = shutdown_requested := true in
-  Sys.set_signal Sys.sigterm (Sys.Signal_handle request_shutdown) ;
-  Sys.set_signal Sys.sigint (Sys.Signal_handle request_shutdown) ;
+  try_set_signal Sys.sigterm (Sys.Signal_handle request_shutdown) ;
+  try_set_signal Sys.sigint (Sys.Signal_handle request_shutdown) ;
   Unix.set_nonblock Unix.stdin ;
   let mgr = M.create ~max_sessions ~session_ttl () in
   let stdin_buf = Buffer.create 4096 in

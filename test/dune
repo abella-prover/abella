@@ -48,8 +48,13 @@
     (glob_files_rec ../examples/*.mod))
   (action (chdir %{project_root}
     (progn
-      (run bash examples/modules/run.sh bin/abella.exe)
-      (run make -k -j -B -f test/test.mk all)))))
+      (run sh examples/modules/run.sh bin/abella.exe)
+      ; The abella_dep-generated test/test.mk uses GNU-make pattern
+      ; rules (%.thc: %.thm), so it cannot run under BSD make. On
+      ; FreeBSD skip that step (no-op); the GNU invocation is kept
+      ; everywhere else. Use sh, not bash: FreeBSD is not guaranteed
+      ; to have bash.
+      (run sh -c "if [ X$(uname -s) = XFreeBSD ]; then echo 'skip test.mk examples on FreeBSD: generated makefile needs GNU make'; else exec make -k -j -B -f test/test.mk all; fi")))))
 
 (rule
   (alias compat-2083)

@@ -156,7 +156,7 @@ values, internal-type keys, and axiom statement mismatches.
 Run everything from the repository root:
 
 ```sh
-bash examples/modules/run.sh _build/default/bin/abella.exe
+sh examples/modules/run.sh _build/default/bin/abella.exe
 ```
 
 The script compiles dependencies in order, checks the expected errors,

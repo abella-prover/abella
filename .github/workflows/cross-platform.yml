@@ -32,7 +32,7 @@ jobs:
           windows-compiler: mingw
       - run: opam install . --deps-only --with-test
       - name: Build
-        run: opam exec -- dune build "@default"
+        run: opam exec -- dune build --release bin/abella.exe bin/abella_doc.exe bin/abella_dep.exe bin/abella_emacs.exe
       - name: Smoke test (paths with spaces)
         run: pwsh -NoProfile -File .github/scripts/windows-smoke.ps1
       - name: OCaml tests (Unix-gated suites skip on Windows)
@@ -65,7 +65,7 @@ jobs:
           windows-compiler: mingw
       - run: opam install . --deps-only --with-test
       - name: Build
-        run: opam exec -- dune build "@default"
+        run: opam exec -- dune build --release bin/abella.exe bin/abella_doc.exe bin/abella_dep.exe bin/abella_emacs.exe
       - name: Smoke test (paths with spaces)
         run: pwsh -NoProfile -File .github/scripts/windows-smoke.ps1
       - name: OCaml tests (Unix-gated suites skip on Windows)
@@ -86,7 +86,7 @@ jobs:
   freebsd:
     name: FreeBSD
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -95,7 +95,7 @@ jobs:
         with:
           usesh: true
           prepare: |
-            pkg install -y git gmake ocaml opam
+            pkg install -y git gmake ocaml ocaml-opam
           run: |
             set -eu
             ocaml -version
@@ -112,5 +112,5 @@ jobs:
             fi
             eval "$(opam env --switch=default)"
             opam install -y . --deps-only --with-test
-            make all-release
+            gmake all-release
             dune runtest

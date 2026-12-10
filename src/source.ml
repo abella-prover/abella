@@ -138,14 +138,25 @@ let add_virtual_thc path contents =
   thc_cache_order := path :: List.filter (fun p -> p <> path) !thc_cache_order ;
   set_thc_cache_limit !thc_cache_limit
 
+let read_file_bytes path =
+  try
+    let ch = Stdlib.open_in_bin path in
+    Fun.protect ~finally:(fun () -> Stdlib.close_in ch) begin fun () ->
+      let len = in_channel_length ch in
+      really_input_string ch len
+    end
+  with
+  | Sys_error msg -> failwithf "Cannot read file %S: %s" path msg
+  | End_of_file -> failwithf "Truncated file %S" path
+
 open struct
   [@@@warning "-32-38"]
 
   exception Fail
 
   let lex_channel source path with_positions =
-    let ch = Stdlib.open_in_bin path in
-    let lb = Lexing.from_channel ~with_positions ch in
+    let contents = read_file_bytes path in
+    let lb = Lexing.from_string ~with_positions contents in
     Lexing.set_filename lb source;
     lb
 
@@ -168,8 +179,8 @@ open struct
         let path = path
         let mtime = 0.
         let dir = Some (Filename.dirname path)
-        let lex _with_positions =
-          let lb = Lexing.from_string contents in
+        let lex with_positions =
+          let lb = Lexing.from_string ~with_positions contents in
           Lexing.set_filename lb path ;
           lb
       end in
@@ -193,17 +204,6 @@ let read source =
         | Error _exn -> (spin[@tailrec]) ops
   in
   spin openers
-
-let read_file_bytes path =
-  try
-    let ch = Stdlib.open_in_bin path in
-    Fun.protect ~finally:(fun () -> Stdlib.close_in ch) begin fun () ->
-      let len = in_channel_length ch in
-      really_input_string ch len
-    end
-  with
-  | Sys_error msg -> failwithf "Cannot read file %S: %s" path msg
-  | End_of_file -> failwithf "Truncated file %S" path
 
 let read_compiled ?(suffix = ".thm") ?(compiled_suffix = ".thc") source =
   let is_virtual = virtual_exists source in

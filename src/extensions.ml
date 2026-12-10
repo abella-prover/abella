@@ -411,7 +411,20 @@ let json_of_position (lft, rgt : pos) : Json.t =
     ]
 
 let lexbuf_from_file filename =
-  match Lexing.from_channel (open_in_bin filename) with
+  let contents =
+    try
+      let ch = open_in_bin filename in
+      Fun.protect ~finally:(fun () -> close_in ch) begin fun () ->
+        let len = in_channel_length ch in
+        really_input_string ch len
+      end
+    with
+    | Sys_error msg ->
+        failwithf "Cannot read file %S: %s" filename msg
+    | End_of_file ->
+        failwithf "Truncated file %S" filename
+  in
+  match Lexing.from_string contents with
   | lexbuf ->
       lexbuf.Lexing.lex_curr_p <- {
         lexbuf.Lexing.lex_curr_p with

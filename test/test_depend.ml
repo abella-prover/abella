@@ -25,6 +25,8 @@ let with_temp_dir f =
       Unix.rmdir dir)
     (fun () -> f dir)
 
+let slash = List.map Filepath.forward_slashes
+
 let test_thm_dependencies () =
   with_temp_dir begin fun dir ->
     let base = Filename.concat dir "main" in
@@ -35,10 +37,10 @@ Show Module "Shown".
 |} ;
     let deps = Depend.file_dependencies `thm base in
     Alcotest.check (Alcotest.list Alcotest.string) "thm deps"
-      [Filename.concat dir "Lib"] deps.Depend.thms ;
+      (slash [Filename.concat dir "Lib"]) (slash deps.Depend.thms) ;
     Alcotest.check (Alcotest.list Alcotest.string) "thmod deps"
-      [Filename.concat dir "Box" ; Filename.concat dir "Shown"]
-      deps.Depend.thmods
+      (slash [Filename.concat dir "Box" ; Filename.concat dir "Shown"])
+      (slash deps.Depend.thmods)
   end
 
 let test_thmod_dependencies () =
@@ -54,7 +56,7 @@ End Main.
     Alcotest.check (Alcotest.list Alcotest.string) "thm deps" []
       deps.Depend.thms ;
     Alcotest.check (Alcotest.list Alcotest.string) "thmod deps"
-      [Filename.concat dir "Box"] deps.Depend.thmods
+      (slash [Filename.concat dir "Box"]) (slash deps.Depend.thmods)
   end
 
 let tests = suite "Depend" [

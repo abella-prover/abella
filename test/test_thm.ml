@@ -128,7 +128,14 @@ let assert_ok : ('a, 'b) Result.t -> unit = function
   | Error _ -> Alcotest.fail "command failed"
 
 let assert_contains needle haystack =
+  (* Paths in messages use the native separator (backslash on
+     Windows), so fold separators before matching. *)
+  let fold_sep s =
+    String.map (fun c -> if c = '\\' then '/' else c) s
+  in
+  let needle = fold_sep needle in
   let found = List.exists begin fun text ->
+      let text = fold_sep text in
       let n = String.length needle and h = String.length text in
       let rec spin i =
         i + n <= h && (String.sub text i n = needle || spin (i + 1))
@@ -450,7 +457,7 @@ let test_input_path_relative_imports () =
       "nested/main.thm" Src.path ;
     Filepath.set_load_path ~wrt:!D.Setup.input "lib" ;
     Alcotest.check Alcotest.string "load path"
-      "nested/lib" !Filepath.load_path ;
+      "nested/lib" (Filepath.forward_slashes !Filepath.load_path) ;
     let (status, _) = process_command "Import \"mod\"." in
     assert_ok status ;
     Alcotest.check Alcotest.bool "nested thc" true

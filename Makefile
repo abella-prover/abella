@@ -97,20 +97,16 @@ test:
 	$(DUNE) runtest --release
 
 .PHONY: publish-doc
-publish-doc: examples/make.stamp
-	rsync -aviz \
-	  --exclude '*.thc' \
-	  --exclude '*.thmodc' \
-	  --exclude '*.out' \
-	  --exclude '*.json' \
-	  --exclude '*.stamp' \
-	  --exclude '.gitignore' \
-	  examples abellaweb@origin.abella-prover.org:abella-prover.org/
+publish-doc: examples.tar.gz
 
-examples/make.stamp: $(wildcard examples/**/*.{sig,mod,thm,thmod})
-examples/make.stamp: $(wildcard _build/default/bin/abella*.exe)
-examples/make.stamp: $(wildcard $(patsubst %.thm,%.thc,$(wildcard examples/**/*.thm)))
-examples/make.stamp:
+examples.tar.gz: $(shell find examples -type f \( -name '*.thm' -o -name '*.thmod' -o -name '*.sig' -o -name '*.mod' \))
 	git clean -fxd examples
 	$(DUNE) exec bin/abella_doc.exe -- --strict-names -r examples
-	touch examples/make.stamp
+	tar czf $@ \
+	  --exclude='*.thc' \
+	  --exclude='*.thmodc' \
+	  --exclude='*.out' \
+	  --exclude='*.json' \
+	  --exclude='*.stamp' \
+	  --exclude='.gitignore' \
+	  examples

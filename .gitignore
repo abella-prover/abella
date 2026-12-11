@@ -47,3 +47,12 @@ dev-examples/
 /support/share-worker/node_modules/
 /support/share-worker/.wrangler/
 /support/share-worker/.test/
+
+# Generated example docs bundle
+/examples.tar.gz
+
+# Generated example docs artifacts (scoped to examples/)
+examples/**/*.part
+examples/**/*.json
+examples/**/*.css
+examples/**/*.js

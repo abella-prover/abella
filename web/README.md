@@ -59,13 +59,9 @@ assets are immutable for a year; `github-callback.html` is never
 stored. Workers revalidates the rest with ETags, so a redeploy takes
 effect promptly.
 
-`make publish-doc` still copies the example sources to the DreamHost
-origin over SSH. Cloudflare proxies the public apex, so that step
-cannot target the proxied `abella-prover.org` address: keep a DNS-only
-`origin.abella-prover.org` A record pointing at the DreamHost Apache
-origin and connect there as `abellaweb`. The origin SSH host key must
-be current for the `origin.abella-prover.org` known-hosts entry; verify
-it with the hosting provider before accepting a changed key.
+`make publish-doc` rebuilds the example docs with `abella_doc` and
+packs the `examples/` tree into the gitignored `examples.tar.gz` at
+the repository root.
 
 The HTML sources live in `support/web/`; `make web` writes the stamped
 copies to `web/index.html`, `web/privacy.html`, and
@@ -135,8 +131,8 @@ manifest; the file list is embedded as JSON.
 
 The deployed CSP must allow the share Worker in `connect-src`
 (`https://zips.abella-prover.org`). A doc page served with its own CSP
-needs the same origin in `connect-src`. `make publish-doc` still copies
-the raw sources because the browser fetches them when the button is
+needs the same origin in `connect-src`. `make publish-doc` includes
+the raw sources in the archive because the browser fetches them when the button is
 clicked; it no longer includes `*.project.json`.
 
 Generate a page and serve the repository root to try it locally. Use

@@ -8,7 +8,10 @@
 open Term
 open Extensions
 
-type sr = Graph.t * aty list
+(* Each closed type is paired with its precomputed predecessors in [graph].
+   Because closing forbids any future extension of a closed type's
+   predecessors, this cached list remains valid across all later updates. *)
+type sr = Graph.t * (aty * aty list) list
 
 let empty = (Graph.empty, [])
 
@@ -31,32 +34,39 @@ let aty_is_var = function
   | Tygenvar _ | Typtr _ -> true
   | Tycons _ -> false
 
+let find_closed closed aty =
+  List.find_map
+    (fun (c, preds) -> if eq_aty c aty then Some preds else None)
+    closed
+
 let close (graph, closed) atys =
   List.iter check_non_poly atys;
-  let closed = atys @ closed in
-    List.iter
-      (fun aty ->
-         match List.minus ~cmp:eq_aty (Graph.predecessors graph aty) closed with
-           | [] -> ()
-           | xs -> failwith
-               (Printf.sprintf "Cannot close %s without closing %s"
-                  (aty_to_string aty)
-                  (String.concat ", " (List.map aty_to_string xs))))
-      atys ;
-    (graph, closed)
+  let all_closed_atys = atys @ List.map fst closed in
+  let new_entries =
+    List.map begin fun aty ->
+      let preds = Graph.predecessors graph aty in
+      match List.minus ~cmp:eq_aty preds all_closed_atys with
+      | [] -> (aty, preds)
+      | xs -> failwith
+          (Printf.sprintf "Cannot close %s without closing %s"
+             (aty_to_string aty)
+             (String.concat ", " (List.map aty_to_string xs)))
+    end atys
+  in
+  (graph, new_entries @ closed)
 
-let query (graph, closed) a b =
-  not (ty_no_tyvar a) || not (ty_no_tyvar b) ||
-  not (List.mem ~cmp:eq_aty (head b) closed) || Graph.is_path graph (head a) (head b)
+let query (_graph, closed) a b =
+  if closed = [] then true else
+  let hb = head b in
+  match find_closed closed hb with
+  | None -> true
+  | Some preds ->
+      not (ty_no_tyvar b) || not (ty_no_tyvar a) ||
+      List.exists (eq_aty (head a)) preds
 
 (* check that the arc does not extend the existing subordination relation *)
-let check_no_sr_extension graph closed a b =
-  (* A variable target carries no subordination information; skip it.
-     (A variable source is still meaningful, e.g. A -> list A.) *)
-  if aty_is_var b then () else begin
-  let graph' = Graph.add_arc graph a b in
-  List.iter begin fun aty ->
-    let before = Graph.predecessors graph aty in
+let check_no_sr_extension_with graph' closed =
+  List.iter begin fun (aty, before) ->
     let after = Graph.predecessors graph' aty in
     match List.minus ~cmp:eq_aty after before with
     | [] -> ()
@@ -65,16 +75,26 @@ let check_no_sr_extension graph closed a b =
           (aty_to_string aty)
           (String.concat ", " (List.map aty_to_string xs))
   end closed
-  end
+
+let check_no_sr_extension graph closed a b =
+  (* A variable target carries no subordination information; skip it.
+     (A variable source is still meaningful, e.g. A -> list A.) *)
+  if closed = [] || aty_is_var b || eq_aty a b then () else
+  let graph' = Graph.add_arc graph a b in
+  if graph' == graph then () else
+    check_no_sr_extension_with graph' closed
 
 let add (graph, closed) a b =
   check_no_tyvar a;
   check_no_tyvar b;
   (* Arcs with a variable target carry no subordination information
      and would only poison predecessor queries, so skip them. *)
-  if aty_is_var b then (graph, closed) else begin
-  check_no_sr_extension graph closed a b;
-  (Graph.add_arc graph a b, closed)
+  if aty_is_var b then (graph, closed) else
+  let graph' = Graph.add_arc graph a b in
+  if graph' == graph then (graph, closed) else begin
+    if closed <> [] && not (eq_aty a b) then
+      check_no_sr_extension_with graph' closed ;
+    (graph', closed)
   end
 
 let update sr ty =
@@ -87,6 +107,7 @@ let update sr ty =
   aux sr ty
 
 let ensure (graph, closed) ty =
+  if closed = [] then () else
   let rec aux ty =
     match observe_ty ty with
     | Ty(args, target) ->
@@ -97,6 +118,8 @@ let ensure (graph, closed) ty =
   in
   aux ty
 
-let subordinates (graph, _closed) a =
+let subordinates (graph, closed) a =
   check_non_poly a;
-  Graph.predecessors graph a
+  match find_closed closed a with
+  | Some preds -> preds
+  | None -> Graph.predecessors graph a

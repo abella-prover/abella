@@ -813,14 +813,25 @@ let olistty = tybase olistaty
 let propaty = (atybase Reserved.prop)
 let propty = tybase propaty
 
-exception Is_prop
-let ensure_not_prop aty =
-  if aty = propaty then raise Is_prop
+let exists_ty f ty =
+  let rec aux ty =
+    match observe_ty ty with
+    | Ty (tys, bty) ->
+        f bty
+        || begin match bty with
+           | Tycons (_c, args) -> List.exists aux args
+           | Typtr {contents=TT _} ->
+               [%bug] "exists_ty: unexpected bound type pointer"
+           | Tygenvar _ | Typtr {contents=TV _} -> false
+           end
+        || List.exists aux tys
+  in
+  aux ty
 
 let contains_prop ty =
-  match iter_ty ensure_not_prop ty with
-  | () -> false
-  | exception Is_prop -> true
+  exists_ty
+    (function Tycons (c, []) -> c = Reserved.prop | _ -> false)
+    ty
 
 
 let rec tc (tyctx:tyctx) t =
@@ -906,6 +917,17 @@ let rec term_iter_tys f t =
   | Ptr _ | Susp _ ->
      [%bug] "term_iter_tys: unexpected pointer or suspension"
 
+let rec term_exists_ty f t =
+  match observe (hnorm t) with
+  | Var v -> f v.ty
+  | DB _ -> false
+  | Lam (cx, t) ->
+      List.exists (fun (_, ty) -> f ty) cx || term_exists_ty f t
+  | App (h, args) ->
+      term_exists_ty f h || List.exists (term_exists_ty f) args
+  | Ptr _ | Susp _ ->
+      [%bug] "term_exists_ty: unexpected pointer or suspension"
+
 let ty_tyvars ty =
   let seen = ref Itab.empty in
   iter_ty begin fun aty ->
@@ -917,16 +939,11 @@ let ty_tyvars ty =
   end ty;
   List.map fst (Itab.bindings !seen)
 
-let ty_contains_tyvar ty =
-  let exception Found in
-  try
-    iter_ty begin fun aty ->
-      match aty with
-      | Typtr {contents=TV _} -> raise Found
-      | _ -> ()
-    end ty;
-    false
-  with Found -> true
+let is_tyvar_aty = function
+  | Typtr {contents=TV _} -> true
+  | _ -> false
+
+let ty_contains_tyvar ty = exists_ty is_tyvar_aty ty
 
 let term_collect_tyvar_names t =
   let seen = ref Itab.empty in
@@ -942,18 +959,7 @@ let term_collect_tyvar_names t =
   List.map fst (Itab.bindings !seen)
 
 let terms_contain_tyvar l =
-  let exception Found in
-  let check_ty ty =
-    iter_ty begin fun aty ->
-      match aty with
-      | Typtr {contents=TV _} -> raise Found
-      | _ -> ()
-    end ty
-  in
-  try
-    List.iter (term_iter_tys check_ty) l;
-    false
-  with Found -> true
+  List.exists (term_exists_ty ty_contains_tyvar) l
 
 let ty_gentyvars ty =
   let seen = ref Itab.empty in
@@ -966,30 +972,14 @@ let ty_gentyvars ty =
   end ty;
   List.map fst (Itab.bindings !seen)
 
-let ty_contains_gentyvar ty =
-  let exception Found in
-  try
-    iter_ty begin fun aty ->
-      match aty with
-      | Tygenvar _ -> raise Found
-      | _ -> ()
-    end ty;
-    false
-  with Found -> true
+let is_gentyvar_aty = function
+  | Tygenvar _ -> true
+  | _ -> false
+
+let ty_contains_gentyvar ty = exists_ty is_gentyvar_aty ty
 
 let terms_contain_gentyvar l =
-  let exception Found in
-  let check_ty ty =
-    iter_ty begin fun aty ->
-      match aty with
-      | Tygenvar _ -> raise Found
-      | _ -> ()
-    end ty
-  in
-  try
-    List.iter (term_iter_tys check_ty) l;
-    false
-  with Found -> true
+  List.exists (term_exists_ty ty_contains_gentyvar) l
 
 
 (** Type substitutions *)

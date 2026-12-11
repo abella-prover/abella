@@ -166,12 +166,14 @@ let current_name stack = (top_frame stack).name
 let current_params stack = (top_frame stack).params
 let depth stack = List.length stack
 
-let sign_of_stack stack =
-  List.fold_right begin fun fr (ktable, ctable) ->
-    let ktable = Itab.fold Itab.add fr.kinds ktable in
-    let ctable = Itab.fold Itab.add fr.consts ctable in
-    (ktable, ctable)
-  end stack (Itab.empty, Itab.empty)
+let sign_of_stack = function
+  | [fr] -> (fr.kinds, fr.consts)
+  | stack ->
+      List.fold_right begin fun fr (ktable, ctable) ->
+        let ktable = Itab.fold Itab.add fr.kinds ktable in
+        let ctable = Itab.fold Itab.add fr.consts ctable in
+        (ktable, ctable)
+      end stack (Itab.empty, Itab.empty)
 
 let all_lemmas stack =
   List.flatten_map (fun fr -> Itab.bindings fr.lemmas) stack

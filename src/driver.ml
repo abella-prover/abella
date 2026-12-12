@@ -1168,7 +1168,8 @@ and exec_resolved_top frames input thm_id =
         let frames =
           List.fold_left
             (fun frames (n, (tys, t)) ->
-              Output.msg_format "%t" (Prover.print_theorem n (tys, t)) ;
+              if not !Setup.quiet then
+                Output.msg_format "%t" (Prover.print_theorem n (tys, t)) ;
               Frame.add_lemma frames n tys t fin)
             frames gen_thms
         in

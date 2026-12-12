@@ -941,7 +941,7 @@ let import_module ~(load : modname:string -> artifact) stack mi =
     | Some alias -> Frame.add_alias stack alias
     | None -> stack
   in
-  Output.msg_printf "Imported module %s." name ;
+  if not !Setup.quiet then Output.msg_printf "Imported module %s." name ;
   stack
 
 let show_module ~(load : modname:string -> artifact) stack src =

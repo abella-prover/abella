@@ -349,10 +349,12 @@ let rec process_decls ~import ~repl ~modname stack decls =
 let rec import ~load ~wrt pos impfile withs stack =
   let filename = Filepath.normalize ~wrt impfile in
   if Frame.is_imported stack filename then begin
-    Output.msg_printf "Ignoring repeated import: %S." filename ;
+    if not !Setup.quiet then
+      Output.msg_printf "Ignoring repeated import: %S." filename ;
     stack
   end else begin
-    Output.msg_printf "Importing: %S." filename ;
+    if not !Setup.quiet then
+      Output.msg_printf "Importing: %S." filename ;
     Output.link_message ~pos ~url:(filename ^ ".html") ;
     import_load ~load stack filename withs
   end

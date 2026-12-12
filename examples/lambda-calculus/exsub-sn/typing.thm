@@ -84,6 +84,7 @@ IH IH1 : induction on 2 2. split.
     HaddComm : apply add_comm to _ *Hadd.
     apply lemma_of_shift_shift to *HaddComm *HofsA *HofsB. search.
   + _ HofComp : case Hofs. case HofComp. search.
+
 Split of_step_ext as of_step, ofs_steps.
 
 Theorem of_ty_ext :
@@ -106,6 +107,7 @@ IH IH1 : induction on 2 2. split.
     HctxS : apply *IH1 to *Hctx *HofsS. search.
   + HofsA HofsB => HctxMid : apply IH1 to *Hctx *HofsA.
     apply *IH1 to *HctxMid *HofsB. search.
+
 Split of_ty_ext as of_ty, ofs_ctx.
 
 

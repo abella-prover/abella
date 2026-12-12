@@ -131,8 +131,11 @@ Theorem cr1_cr3 : forall A,
                  (forall P, beta M P -> reduce G P A) ->
                    reduce G M A).
 IH : induction on 1. intros Hty. split*.
+% CR1
 - intros Hred. case Hred.
+  % Atomic case
   + search.
+  % Arrow case
   + !Bx !Ax Hctx Hof Hwsnf HredAll => HtyA1 HtyB : case Hty. unfold. intros HbetaMM2.
     HassNeutral : assert neutral (c Ax).
     * HassOf : assert {of G (c Ax) Ax}.
@@ -145,13 +148,16 @@ IH : induction on 1. intros Hty. split*.
           HsnApp : apply HIHB1 to *HredApp.
           HsnM : apply sn_app_l to *HsnApp _. HsnForall : case HsnM.
           apply HsnForall to *HbetaMM2. search.
+% CR3
 - Hcr => intros Hneutral Hctx Hof Hwsnf HbetaReduce. case Hty (keep).
+  % Atomic type
   + unfold.
     * search.
     * search.
     * search.
     * unfold. intros HbetaMP. HredM2 : apply HbetaReduce to *HbetaMP.
       apply Hcr to *HredM2. search.
+  % Arrow type
   + !Bx !Ax HtyA1 HtyB => unfold.
     * search.
     * search.
@@ -159,6 +165,8 @@ IH : induction on 1. intros Hty. split*.
     * intros HredU.
       HIH1 HIH3 : apply IH to *HtyA1.
       HsnU : apply HIH1 to HredU.
+      % We want to induct on (sn U) so we have to abstract the
+      % variable U out entirely.
       Hgen : assert forall U, sn_be U -> reduce G U Ax -> reduce G (app M U) Bx.
       ++ IHsn : induction on 1. intros !U1 HsnU1 HredU1.
         HsnNext : case HsnU1.
@@ -180,6 +188,8 @@ IH : induction on 1. intros Hty. split*.
             +++++ _ HcrB3 : apply IH to HtyB.
               apply HcrB3 to *HneuApp *Hctx *HofApp _ *HallStep. search.
       ++ apply Hgen to *HsnU *HredU. search.
+
+% CR1
 
 Theorem reduce_sn : forall G A M,
   reduce G M A -> sn_be M.
@@ -230,6 +240,7 @@ backchain neutral_step_reduce.
 - HofU : apply reduce_of to *HredU. HtyA : apply of_ty to *Hctx HofU. search.
 - intros HbetaApp. HinvRes : apply invert_beta_app to HbetaApp _.
   case HinvRes.
+  % 1.
   + HbetaM => HbetaBody : apply invert_beta_lam to *HbetaM.
     HsnMForall : case HsnM. HsnM2 : apply HsnMForall to HbetaBody.
     backchain IH.
@@ -251,9 +262,11 @@ backchain neutral_step_reduce.
         *** apply beta2wsnf to HbetaProj.
           apply wsnf_step_eq to _ *HconfA.
           apply reduce_beta to *HredC *HbetaProj. search.
+  % 2.
   + HbetaU => HsnUForall : case HsnU. HsnU' : apply HsnUForall to HbetaU.
     HredU' : apply reduce_beta to *HredU *HbetaU.
     apply IH1 to *HsnM *HsnU' *HredU' *HwsnfM *HofBody *HclosSpec. search.
+  % 3.
   + !M1' HmstepClosApp => HmstepC HwsnfC HredC :
       apply HclosSpec to HredU.
     HofU : apply reduce_of to *HredU. HtmU : apply of_tm to *HofU.
@@ -283,10 +296,13 @@ Theorem strong_beta_ext : forall G G' M S A,
   {ctx G} -> {of G' M A} -> {wsnf M} -> reduces G S G' ->
     exists M', {mstep_su0 (clos M S) M'} /\ {wsnf M'} /\ reduce G M' A.
 IH : induction on 2. intros Hctx Hof Hwsnf Hreduces. case Hof (keep).
+% c
 - HofTy => case Hreduces.
   + apply reduce_const to *Hctx *HofTy. search.
   + apply reduce_const to *Hctx *HofTy. search.
+% var
 - case Hreduces.
+  % shift
   + !N1 HctxG HofsShift => HtmVar : apply of_tm to Hof. HnatZ : case HtmVar.
     !C Hadd : apply add_exists to *HnatZ with B = N1.
     exists var C. split.
@@ -294,6 +310,7 @@ IH : induction on 2. intros Hctx Hof Hwsnf Hreduces. case Hof (keep).
     * search.
     * HofClosVar : assert {of G (clos (var z) (shift N1)) A}.
       HofVarC : apply of_step to *HofClosVar _. backchain reduce_var.
+  % dot
   + HredM1 HreducesS1 => HwsnfM1 : apply reduce_wsnf to HredM1. search.
 - !Nidx HofVarSub => case Hreduces.
   + !N1 HctxG HofsShift => HtmVar : apply of_tm to Hof.
@@ -307,6 +324,7 @@ IH : induction on 2. intros Hctx Hof Hwsnf Hreduces. case Hof (keep).
     HnatN1 : case HtmVarN1.
     apply IH to *Hctx *HofVarSub _ *HreducesS1. search.
 - case Hwsnf.
+% app
 - !_ !N !_ HofA HofB =>
   !M' HmstepA HwsnfA' HredA : apply IH to Hctx *HofA _ Hreduces.
   + HwsnfA _ : case Hwsnf. search.
@@ -317,6 +335,7 @@ IH : induction on 2. intros Hctx Hof Hwsnf Hreduces. case Hof (keep).
   HmstepTrans : apply mstep_su0_trans to *HappA *HappB.
   _ _ _ HredAll : case HredA.
   apply HredAll to *HredB. search.
+% lam
 - !Bx !Ax !A1 HofTy HofBodyLam => HtmM1 : apply of_tm to HofBodyLam.
   HsubS : assert {sub S}.
   + Hofs : apply reduces_ofs to *Hreduces. apply ofs_sub to *Hofs. search.
@@ -362,6 +381,7 @@ IH : induction on 2. intros Hctx Hof Hwsnf Hreduces. case Hof (keep).
                   HsnM' : apply sn_clos to *HtmM' _ *HmstepGen *HwsnfGen
                     *HsnGen. search.
                 ******* backchain reduce_sn.
+                % search. % added for Abella 1.3.5, unnecessary otherwise
 
 Theorem strong_beta : forall G M A, {ctx G} -> {of G M A} -> sn_be M.
 Hassert : assert forall G M A, {ctx G} -> {of G M A} -> {wsnf M} -> sn_be M.

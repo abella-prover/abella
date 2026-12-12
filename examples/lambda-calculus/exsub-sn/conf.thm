@@ -42,14 +42,18 @@ IH : induction on 2. intros Hadd Hnat Hsub.
 Hassert : assert exists M', {mstep_su0 (clos (var N3) S') M'} /\
     {mstep_su0 (clos (var N1) (comp (shift N2) S')) M'}.
 - case Hwssnf.
+  % shift
   + !N => HnatN3 : apply add_isnat2 to Hadd Hnat.
     HaddA : apply add_exists to *Hnat with B = N.
     HaddB : apply add_exists to *HnatN3 with B = N.
     apply add_assoc to Hadd HaddB HaddA. search.
+  % dot
   + case Hnat.
+    % z
     * HnatN1 : apply add_isnat1 to Hadd.
       HaddBase : apply add_base to *HnatN1. apply add_det to *Hadd *HaddBase.
       search.
+    % s N
     * HnatN => HaddS : apply add_s to Hadd.
       HaddInv : apply add_inv_step to *Hadd.
       HsubDot : apply sub_msteps_su0 to *Hsub *Hmsteps.
@@ -69,14 +73,18 @@ IH : induction on 2. intros Hadd Hnat Hsub.
 Hassert : assert exists S'', {msteps_su0 (comp (shift N3) S') S''} /\
     {msteps_su0 (comp (shift N1) (comp (shift N2) S')) S''}.
 - case Hwssnf.
+  % shift
   + !N => HnatN3 : apply add_isnat2 to Hadd Hnat.
     HaddA : apply add_exists to *Hnat with B = N.
     HaddB : apply add_exists to *HnatN3 with B = N.
     apply add_assoc to Hadd HaddB HaddA. search.
+  % dot
   + case Hnat.
+    % z
     * HnatN1 : apply add_isnat1 to Hadd.
       HaddBase : apply add_base to *HnatN1. apply add_det to *Hadd *HaddBase.
       search.
+    % s N
     * HnatN => HaddS : apply add_s to Hadd.
       HaddInv : apply add_inv_step to *Hadd.
       HsubDot : apply sub_msteps_su0 to *Hsub *Hmsteps.
@@ -94,9 +102,9 @@ Theorem local_conf :
   (forall S S1 S2, {sub S} -> {steps su S S1} -> {steps su S S2} ->
     exists S', {msteps_su0 S1 S'} /\ {msteps_su0 S2 S'}).
 IH IH1 : induction on 2 2. split.
-- intros Htm HstepA HstepB. case HstepA.
+- intros Htm HstepA HstepB. case HstepA. % 12 sg
   % 1.1
-  + !_ !_ !S HstepA => HtmClos HsubS : case Htm. case HstepB.
+  + !_ !_ !S HstepA => HtmClos HsubS : case Htm. case HstepB. % 9 sg
     * HstepBSub => HmstepA HmstepB : apply IH to *HtmClos *HstepA *HstepBSub.
       apply mstep_su0_cong_closl to *HmstepA with S = S.
       apply mstep_su0_cong_closl to *HmstepB with S = S. search.
@@ -105,7 +113,7 @@ IH IH1 : induction on 2 2. split.
     * case HstepA.
     * case HstepA.
     * case HstepA.
-    * case HstepA.
+    * case HstepA. % 9 sg
       -- search.
       -- search.
       -- search.
@@ -122,7 +130,7 @@ IH IH1 : induction on 2 2. split.
     * case HstepA.
       -- search.
   % 1.2
-  + !_ !_ !M3 HstepsA => HtmClos HsubS : case Htm. case HstepB.
+  + !_ !_ !M3 HstepsA => HtmClos HsubS : case Htm. case HstepB. % 9 sg
     * search.
     * HstepsBSub => HmstepsA HmstepsB : apply IH1 to *HsubS *HstepsA *HstepsBSub.
       apply mstep_su0_cong_closr to *HmstepsA with M = M3.
@@ -188,7 +196,7 @@ IH IH1 : induction on 2 2. split.
     * HaddB => apply add_det to *HaddA *HaddB. search.
   % 1.10
   + case HstepB.
-    * HstepBSub => HtmClos HsubS2 : case Htm. case HstepBSub.
+    * HstepBSub => HtmClos HsubS2 : case Htm. case HstepBSub. % 9 sg
       -- search.
       -- search.
       -- search.
@@ -213,7 +221,7 @@ IH IH1 : induction on 2 2. split.
     * HstepBSub => case HstepBSub. search.
     * search.
     * search.
-- intros Hsub HstepsA HstepsB. case HstepsA.
+- intros Hsub HstepsA HstepsB. case HstepsA. % 10 sg
   % 2.1
   + !_ !_ !S3 HstepsA => HtmM HsubS3 : case Hsub. case HstepsB.
     * HstepsBSub => HmstepsA HmstepsB : apply IH to *HtmM *HstepsA *HstepsBSub.
@@ -234,7 +242,7 @@ IH IH1 : induction on 2 2. split.
     * HstepsBSub2 => case HstepsBSub2.
     * search.
   % 2.4
-  + !_ !_ !S3 HstepsA => HsubA HsubB : case Hsub. case HstepsB.
+  + !_ !_ !S3 HstepsA => HsubA HsubB : case Hsub. case HstepsB. % 7 sg
     * HstepsBSub => HmstepsA HmstepsB : apply IH1 to *HsubA *HstepsA *HstepsBSub.
       apply msteps_su0_cong_compl to *HmstepsA with S2 = S3.
       apply msteps_su0_cong_compl to *HmstepsB with S2 = S3. search.
@@ -247,7 +255,7 @@ IH IH1 : induction on 2 2. split.
         apply lemma_eta_comp to *HnatK *HsubB. search.
     * case HstepsA.
     * case HstepsA.
-    * case HstepsA.
+    * case HstepsA. % 7 sg
       -- search.
       -- search.
       -- search.
@@ -257,7 +265,7 @@ IH IH1 : induction on 2 2. split.
         apply lemma_add_shift_shift to *Hadd *HnatShift2 *HsubB. search.
       -- search.
   % 2.5
-  + !_ !_ !S4 HstepsA => HsubA HsubB : case Hsub. case HstepsB.
+  + !_ !_ !S4 HstepsA => HsubA HsubB : case Hsub. case HstepsB. % 7 sg
     * search.
     * HstepsBSub => HmstepsA HmstepsB : apply IH1 to *HsubB *HstepsA *HstepsBSub.
       apply msteps_su0_cong_compr to *HmstepsA with S1 = S4.
@@ -304,7 +312,7 @@ IH IH1 : induction on 2 2. split.
     * HaddB => apply add_det to *HaddA *HaddB. search.
   % 2.10
   + case HstepsB.
-    * HstepsBSub => case HstepsBSub.
+    * HstepsBSub => case HstepsBSub. % 7 sg
       -- search.
       -- search.
       -- search.
@@ -316,6 +324,7 @@ IH IH1 : induction on 2 2. split.
       -- search.
     * search.
     * search.
+
 Split local_conf as local_conf_tm, local_conf_sub.
 
 Theorem conf_tm' : forall M M1 M2,

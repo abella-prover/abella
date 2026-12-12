@@ -62,11 +62,13 @@ IH : induction on 4. IH1 : induction on 5. intros Htm Hmstep Hwsnf HsnBe HsnSu.
 unfold. intros Hstep.
 HtmN : apply tm_step to Htm Hstep.
 HstepCase : apply step_case to Hstep. case HstepCase.
+% beta
 - HmstepProj HbetaProj : apply project_beta to *Htm *Hstep *Hmstep *Hwsnf.
   HsnForall : case HsnBe. HsnProj : apply HsnForall to HbetaProj.
   HwsnfProj : apply beta2wsnf to *HbetaProj.
   HsnSuN : apply tm_sn_su to HtmN.
   apply IH to _ *HmstepProj *HwsnfProj *HsnProj *HsnSuN. search.
+% sigma
 - HsnSuForall : case HsnSu. HsnSuN : apply HsnSuForall to Hstep.
   HconfA HconfB : apply conf_tm to _ *Hmstep _ with M2 = N.
   apply wsnf_step_eq to Hwsnf *HconfA.
@@ -180,10 +182,14 @@ unfold. intros Hsteps. case Hsteps.
 Theorem strong_sub : forall G S G',
   {ctx G} -> {ofs G S G'} -> sns S.
 IH : induction on 2. intros Hctx Hofs. case Hofs.
+% shift z
 - unfold. intros Hsteps. case Hsteps.
+% shift (s N)
 - HofsShift => unfold. intros Hsteps. case Hsteps.
+% dot
 - HofM HofsS => HsnM : apply strong_tm to Hctx *HofM.
   HsnsS : apply *IH to *Hctx *HofsS. backchain sns_dot.
+% comp
 - HofsA HofsB => HctxMid : apply ofs_ctx to Hctx HofsA.
   HsnsA : apply IH to *HctxMid HofsB.
   HsnsB : apply *IH to Hctx HofsA.

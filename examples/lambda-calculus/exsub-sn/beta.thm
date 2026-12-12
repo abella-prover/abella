@@ -63,27 +63,34 @@ Theorem project_beta_clos : forall M1 M1' M2 S,
   {tm M1} -> {sub S} -> {step be M1 M2} -> {mstep_su0 (clos M1 S) M1'} -> {wsnf M1'} ->
     exists M2', {mstep_su0 (clos M2 S) M2'} /\ beta M1' M2'.
 IH : induction on 3. intros Htm Hsub Hstep Hmstep Hwsnf. case Htm.
+% c
 - case Hstep.
+% var
 - HnatVar => case Hstep.
+% clos
 - !S1 !M HtmClos HsubS1 => HstepBe : case Hstep.
   HconfA HconfB : apply conf_tm to _ *Hmstep _ with M2 = (clos M (comp S1 S)).
   apply wsnf_step_eq to Hwsnf *HconfA.
   apply IH to *HtmClos _ *HstepBe *HconfB *Hwsnf. search.
+% app
 - !M3 !M4 HtmA HtmB => HconfA HconfB : apply conf_tm to _ *Hmstep _
     with M2 = (app (clos M4 S) (clos M3 S)).
   apply wsnf_step_eq to Hwsnf *HconfA.
   !M1'1 !M2' HmstepAppA HmstepAppB : apply mstep_su0_inv_app to *HconfB.
   HwsnfA HwsnfB : case Hwsnf. case Hstep.
+  % appl
   + HstepBeA => !M2'1 HIH Hbeta : apply IH to _ _ *HstepBeA *HmstepAppA _.
     HbetaApp : apply beta_cong_appl to *Hbeta *HwsnfB.
     HappA : apply mstep_su0_cong_appl to *HIH with N = clos M3 S.
     HappB : apply mstep_su0_cong_appr to *HmstepAppB with M = M2'1.
     apply mstep_su0_trans to *HappA *HappB. search.
+  % appr
   + HstepBeB => !M2'1 HIH Hbeta : apply IH to _ _ *HstepBeB *HmstepAppB _.
     HbetaApp : apply beta_cong_appr to *Hbeta *HwsnfA.
     HappA : apply mstep_su0_cong_appr to *HIH with M = clos M4 S.
     HappB : apply mstep_su0_cong_appl to *HmstepAppA with N = M2'1.
     apply mstep_su0_trans to *HappA *HappB. search.
+  % beta
   + !M HstepLamApp => HconfA2 HconfB2 : apply conf_tm to _ *HmstepAppA _
       with M2 = lam (clos M (dot (var z) (comp S (shift (s z))))).
     * apply wsnf_step_eq to HwsnfA *HconfA2.
@@ -105,6 +112,7 @@ IH : induction on 3. intros Htm Hsub Hstep Hmstep Hwsnf. case Htm.
       ** search 10.
       ** search 10.
       ** apply wsnf_step_eq to Hexit2 *HconfB3. search 15.
+% lam
 - !M HtmBody => HstepBe : case Hstep.
   HconfA HconfB : apply conf_tm to _ *Hmstep _
     with M2 = lam (clos M (dot (var z) (comp S (shift (s z))))).
@@ -114,6 +122,9 @@ IH : induction on 3. intros Htm Hsub Hstep Hmstep Hwsnf. case Htm.
   HIH HbetaLam : apply IH to _ _ *HstepBe *HmstepLam *HwsnfBody.
   apply beta_cong_lam to *HbetaLam.
   apply mstep_su0_cong_lam to *HIH. search.
+
+% If M1 --> M2 with a beta-step then
+% snf(M1) --beta-> snf(M2)
 
 Theorem project_beta : forall M1 M1' M2,
   {tm M1} -> {step be M1 M2} -> {mstep_su0 M1 M1'} -> {wsnf M1'} ->

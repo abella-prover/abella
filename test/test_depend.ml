@@ -59,7 +59,43 @@ End Main.
       (slash [Filename.concat dir "Box"]) (slash deps.Depend.thmods)
   end
 
+let test_accumulated_spec_dependencies () =
+  with_temp_dir begin fun dir ->
+    let write name contents =
+      write_file (Filename.concat dir name) contents
+    in
+    write "base.sig" {|
+sig base.
+kind tm type.
+type c tm.
+|} ;
+    write "base.mod" "module base.\n" ;
+    write "main.sig" {|
+sig main.
+accum_sig base.
+type d tm -> o.
+|} ;
+    write "main.mod" {|
+module main.
+accumulate base.
+d c.
+|} ;
+    write "main.thm" "Specification \"main\".\n" ;
+    let deps =
+      Depend.file_dependencies `thm (Filename.concat dir "main")
+    in
+    Alcotest.check (Alcotest.list Alcotest.string) "spec deps"
+      (slash
+         [ Filename.concat dir "main.sig" ;
+           Filename.concat dir "base.sig" ;
+           Filename.concat dir "main.mod" ;
+           Filename.concat dir "base.mod" ])
+      (slash deps.Depend.specs)
+  end
+
 let tests = suite "Depend" [
     test_case "thm dependencies" test_thm_dependencies ;
     test_case "thmod dependencies" test_thmod_dependencies ;
+    test_case "accumulated spec dependencies"
+      test_accumulated_spec_dependencies ;
   ]

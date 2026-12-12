@@ -464,6 +464,36 @@ let test_input_path_relative_imports () =
       (Source.virtual_exists "nested/mod.thc")
   end
 
+let test_specification_accum_sibling () =
+  with_session begin fun () ->
+    Source.add_virtual "lib/base.sig" {|
+sig base.
+kind tm type.
+type c tm.
+|} ;
+    Source.add_virtual "lib/base.mod" "module base.\n" ;
+    Source.add_virtual "lib/main.sig" {|
+sig main.
+accum_sig base.
+type d tm -> o.
+|} ;
+    Source.add_virtual "lib/main.mod" {|
+module main.
+accumulate base.
+d c.
+|} ;
+    D.Setup.input := "lib/main.thm" ;
+    let (status, msgs) = process_command "Specification \"main\"." in
+    assert_ok status ;
+    Alcotest.check (Alcotest.list Alcotest.string)
+      "string lists differ" [] (error_messages msgs) ;
+    let sp = Option.get (Frame.get_spec (D.current_frames ())) in
+    Alcotest.check Alcotest.bool "accumulated constant" true
+      (Term.Itab.mem "c" (snd sp.spec_sign)) ;
+    Alcotest.check Alcotest.bool "accumulated clause" true
+      (sp.spec_clauses <> [])
+  end
+
 let test_ctype_stores_typarams () =
   with_session begin fun () ->
     assert_ok (fst (process_command
@@ -1170,6 +1200,8 @@ let tests = suite "thm" [
     test_case "import source mode" test_import_source_mode ;
     test_case "input path relative imports"
       test_input_path_relative_imports ;
+    test_case "specification accum sibling"
+      test_specification_accum_sibling ;
     test_case "ctype stores typarams" test_ctype_stores_typarams ;
     test_case "decl pred replay preserves typarams"
       test_decl_pred_replay_preserves_typarams ;

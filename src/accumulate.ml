@@ -88,15 +88,17 @@ let rec get_sign_accum_sigs filename =
           if not (Filepath.name_eq name.el (Filename.basename filename)) then
             failwithf "Expected 'sig %s.' but found 'sig %s.'"
               (Filename.basename filename) name.el ;
-          let accum_signs = List.map get_sign_ accum_sig in
+          let accum_signs =
+            List.map
+              (fun w -> get_sign (Filepath.normalize ~wrt:filename w.el))
+              accum_sig
+          in
           let sign = merge_signs (Frame.pervasive_sign :: accum_signs) in
           let sign = List.fold_left add_decl sign decls in
             H.replace sig_cache key (Some(sign, accum_sig)) ;
             (sign, accum_sig)
 
 and get_sign filename = fst (get_sign_accum_sigs filename)
-
-and get_sign_ wpos = get_sign wpos.el
 
 let merge_named_clauses ncs =
   let cmp (x, _) (y, _) = (x=y) in
@@ -133,7 +135,10 @@ let get_clauses_with_map ~sr filename =
       failwithf "Signature %s must accum_sig %s."
         fname (String.concat ", " non_accum) ;
     let accum_clauses =
-      List.flatten_map collect_mod (List.map get_el accum)
+      List.flatten_map collect_mod
+        (List.map
+           (fun w -> Filepath.normalize ~wrt:fname w.el)
+           accum)
     in
     let seen_clause cname = Term.Itab.mem cname !cmap in
     let register_clause cname res = cmap := Term.Itab.add cname res !cmap in

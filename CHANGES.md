@@ -1,6 +1,15 @@
 Changes in 2.1.1-dev from 2.1.0.2
 ---------------------------------
 
+### Bugfixes
+
+* `accum_sig` and `accumulate` now resolve the named specification
+  relative to the directory of the `.sig`/`.mod` file that names it,
+  like `Specification` and `Import`, instead of relative to the
+  current working directory. Previously, a specification in a
+  subdirectory that accumulated a sibling specification could only
+  be read when Abella was run from that directory; `abella_dep`
+  likewise failed to find the accumulated files.
 
 
 Changes in 2.1.0.2 from 2.1.0

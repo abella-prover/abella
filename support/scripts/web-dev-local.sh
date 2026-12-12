@@ -103,9 +103,9 @@ fi
 
 [ -f "$root/support/oauth-worker/.dev.vars" ] ||
   die "missing support/oauth-worker/.dev.vars"
-[ -x "$root/support/oauth-worker/node_modules/.bin/wrangler" ] ||
+[ -x "$root/support/oauth-worker/node_modules/.bin/cf" ] ||
   die "run: (cd support/oauth-worker && npm ci)"
-[ -x "$root/support/share-worker/node_modules/.bin/wrangler" ] ||
+[ -x "$root/support/share-worker/node_modules/.bin/cf" ] ||
   die "run: (cd support/share-worker && npm ci)"
 [ -f "$root/web/abella_web.js" ] ||
   die "web/ is not built; run: make web-dev"

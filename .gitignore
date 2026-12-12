@@ -36,15 +36,17 @@ dev-examples/
 /web/_headers
 # Abella Web deployment worker (static assets config and tooling)
 /support/web-deploy/node_modules/
-/support/web-deploy/.wrangler/
+/support/web-deploy/.cloudflare/
 # Abella Web OAuth worker (local secrets and build output)
 /support/oauth-worker/node_modules/
+/support/oauth-worker/.cloudflare/
 /support/oauth-worker/.wrangler/
 /support/oauth-worker/.test/
 /support/oauth-worker/.dev.vars
 
 # Abella Web ZIP worker (local build output)
 /support/share-worker/node_modules/
+/support/share-worker/.cloudflare/
 /support/share-worker/.wrangler/
 /support/share-worker/.test/
 

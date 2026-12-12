@@ -111,12 +111,12 @@ Put the development client secret in `.dev.vars`:
 GITHUB_CLIENT_SECRET=...
 ```
 
-`.dev.vars` is gitignored. Wrangler loads it with
-`wrangler dev --env dev`. Never commit it and never put the secret in
-`wrangler.jsonc`, the frontend, or this README.
+`.dev.vars` is gitignored. `cf dev` loads it with
+`cf dev --mode dev` (that is, `npm run dev`). Never commit it and never
+put the secret in `cloudflare.config.ts`, the frontend, or this README.
 
-The public development settings live under `env.dev.vars` in
-`wrangler.jsonc`:
+The public development settings live in the `dev` case of
+`cloudflare.config.ts`, as `bindings.text(...)` values:
 
 ```text
 GITHUB_CLIENT_ID=<development client id>
@@ -172,29 +172,38 @@ App, the Worker `REDIRECT_URI`, and the frontend build to match.
 
 ## Configuration
 
-`wrangler.jsonc` defines a `dev` and a `production` environment.
+`cloudflare.config.ts` defines `dev` and `production` cases, selected
+with `cf`'s `--mode` flag (`cf dev --mode dev`,
+`cf deploy --mode production`).
 
 | Variable | Kind | Notes |
 | --- | --- | --- |
 | `GITHUB_CLIENT_ID` | plain var | Public OAuth App client ID |
-| `GITHUB_CLIENT_SECRET` | secret | Set with `wrangler secret put` |
+| `GITHUB_CLIENT_SECRET` | secret | Declared with `bindings.secret()`; set with `cf workers secrets update` |
 | `ALLOWED_ORIGIN` | plain var | Exact site origin |
 | `REDIRECT_URI` | plain var | Exact registered callback URL |
 
-The production environment records the public OAuth App client ID. The
-client secret is supplied with `wrangler secret put --env production`.
+The production case records the public OAuth App client ID. The client
+secret is supplied with
+`cf workers secrets update GITHUB_CLIENT_SECRET --worker abella-web-oauth`.
 Until every required variable is present, `GET /github/config` returns
 `503` and the frontend falls back to personal access tokens.
+
+`cf` loads `cloudflare.config.ts` using Node's native TypeScript type
+stripping, so it needs a recent Node (`^22.23.0`, `^24.22.0`, or
+`^26.12.0`) from a build with stripping enabled, such as the official
+nodejs.org builds.
 
 ## Deployment
 
 1. Create the production OAuth App with homepage
    `https://web.abella-prover.org/` and callback
    `https://web.abella-prover.org/github-callback.html`.
-2. Record its client ID in `env.production.vars` in `wrangler.jsonc`.
+2. Record its client ID in the `production` case's `env` in
+   `cloudflare.config.ts`.
 3. Set the client secret:
    ```sh
-   npx wrangler secret put GITHUB_CLIENT_SECRET --env production
+   npx cf workers secrets update GITHUB_CLIENT_SECRET --worker abella-web-oauth
    ```
 4. Run the checks and deploy:
    ```sh
@@ -202,7 +211,7 @@ Until every required variable is present, `GET /github/config` returns
    npm test
    npm run deploy
    ```
-5. The production environment's `routes` entry attaches
+5. The production case's `domains` entry attaches
    `oauth.abella-prover.org` as a Worker Custom Domain. Confirm that the
    route and DNS record appear after deployment.
 6. Add that exact origin to the site's `connect-src` CSP and build the
@@ -231,7 +240,7 @@ hard to use; the rate limit is for abuse and cost control.
 ## Secret rotation
 
 1. Generate a new client secret in the GitHub OAuth App.
-2. Run `wrangler secret put GITHUB_CLIENT_SECRET --env production`.
+2. Run `npx cf workers secrets update GITHUB_CLIENT_SECRET --worker abella-web-oauth`.
 3. Verify a new sign-in works.
 4. Invalidate the old secret in GitHub if the UI offers that step.
 5. If the secret was exposed, review Worker analytics for unusual

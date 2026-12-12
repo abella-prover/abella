@@ -11,6 +11,6 @@
     "forceConsistentCasingInFileNames": true,
     "pretty": false
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "cloudflare.config.ts"],
   "exclude": ["src/**/*.test.ts"]
 }

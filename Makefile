@@ -45,7 +45,7 @@ web-dev-local:
 web-dev: web
 	( cd support && npm run web:build:dev )
 
-WEB_DEPLOY ?= npx wrangler deploy
+WEB_DEPLOY ?= npx cf deploy ../../web
 
 .PHONY: publish-web
 publish-web:
@@ -58,7 +58,7 @@ publish-web:
 .PHONY: publish-web-dry-run
 publish-web-dry-run:
 	$(MAKE) --no-print-directory publish-web \
-	  WEB_DEPLOY='npx wrangler deploy --dry-run'
+	  WEB_DEPLOY='npx cf deploy ../../web --dry-run'
 
 .PHONY: oauth-worker-check
 oauth-worker-check:

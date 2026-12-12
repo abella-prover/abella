@@ -59,22 +59,24 @@ Returns `204` with the CORS preflight headers. `GET /health` returns
 
 ## Configuration
 
-`wrangler.jsonc` binds the `ZIPS` namespace:
+`cloudflare.config.ts` binds the `ZIPS` namespace:
 
-| Environment | Worker name | KV namespace |
+| Mode | Worker name | KV namespace |
 | --- | --- | --- |
 | default (dev) | `abella-web-zips-dev` | `abella-web-zips-dev` |
 | production | `abella-web-zips` | `production-ZIPS` |
 
-Local `wrangler dev` uses Wrangler's local KV simulation, so the dev
-namespace is only used if a dev Worker is deployed.
+Local `cf dev` uses a local KV simulation, so the dev namespace is only
+used if a dev Worker is deployed. (`cloudflare.config.ts` has no
+preview-namespace field; the old Wrangler `preview_id`, which named the
+same namespace as `id`, was dropped in the migration.)
 
 ```sh
 npm ci
 npm run dev        # http://127.0.0.1:8788
 npm run check
 npm test
-npm run deploy     # wrangler deploy --env production
+npm run deploy     # cf deploy --mode production
 ```
 
 The production route is `zips.abella-prover.org`. The site CSP must

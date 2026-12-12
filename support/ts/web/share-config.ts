@@ -5,7 +5,7 @@
  */
 
 // Origins that may serve a `?zip=` handoff.  The production Worker is
-// public; the loopback origin is the `wrangler dev` Worker.  There is
+// public; the loopback origin is the `cf dev` Worker.  There is
 // deliberately no query-parameter or storage override.
 
 export const SHARE_WORKER_ORIGINS: readonly string[] = [

@@ -193,8 +193,8 @@ Register a separate development GitHub OAuth App with:
 - callback URL: `http://127.0.0.1:8000/web/github-callback.html`
 
 Put its client secret in `support/oauth-worker/.dev.vars`; the public
-client ID, allowed origin, and redirect URI are in the `dev` environment
-of `support/oauth-worker/wrangler.jsonc`. Never commit `.dev.vars`.
+client ID, allowed origin, and redirect URI are in the `dev` case
+of `support/oauth-worker/cloudflare.config.ts`. Never commit `.dev.vars`.
 
 Run the whole environment with:
 
@@ -243,12 +243,12 @@ Production OAuth deployment
 1. Create the production GitHub OAuth App with homepage
    `https://web.abella-prover.org/` and callback
    `https://web.abella-prover.org/github-callback.html`.
-2. Add its public client ID to `env.production.vars` in
-   `support/oauth-worker/wrangler.jsonc`.
+2. Add its public client ID to the `production` case's `env` in
+   `support/oauth-worker/cloudflare.config.ts`.
 3. Set the secret:
    ```sh
    cd support/oauth-worker
-   npx wrangler secret put GITHUB_CLIENT_SECRET --env production
+   npx cf workers secrets update GITHUB_CLIENT_SECRET --worker abella-web-oauth
    ```
 4. Deploy the Worker:
    ```sh

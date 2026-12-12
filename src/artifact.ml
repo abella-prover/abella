@@ -187,6 +187,18 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
           Source.add_virtual_thc artifact_path bytes ;
           if Source.virtual_exists artifact_path then
             Source.set_thc_trusted artifact_path true ;
+          (* Local sources compiled in-process in `auto' mode (e.g.,
+             Emacs with recursion disabled) would otherwise never
+             populate the on-disk .thc/.thmodc cache: the virtual
+             cache above is only consulted for virtual sources, so
+             every import would recompile transitively from source.
+             Write the bytes to disk as well so later imports in this
+             session -- and later sessions -- hit the fresh artifact
+             just like batch mode's subprocess compilation does. *)
+          if not (Source.virtual_exists path) then begin
+            try Source.write_thc_bytes ~thc_path:artifact_path bytes
+            with Failure _ | Sys_error _ -> ()
+          end ;
           bytes
       | Error (`Exit (n, text)) ->
           failwithf "Could not compile imported module %S (exit %d)%s%s"
@@ -213,7 +225,13 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
     let use_artifact = match !Driver_setup.import_mode with
       | `thc -> true
       | `source -> false
-      | `auto -> Source.is_thc_trusted Src.thc_path
+      | `auto ->
+          (* Reuse a trusted in-memory artifact, or a fresh on-disk
+             one.  The old check considered only trust, which is false
+             for local files until this session compiles them, so even
+             a fresh .thc on disk was ignored and every import
+             recompiled from source. *)
+          Source.is_thc_trusted Src.thc_path || not Src.is_stale
     in
     let what = modname ^ Spec.compiled_suffix in
     let decode bytes =

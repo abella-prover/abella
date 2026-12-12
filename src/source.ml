@@ -164,6 +164,45 @@ let add_virtual_thc path contents =
   thc_cache_order := path :: List.filter (fun p -> p <> path) !thc_cache_order ;
   set_thc_cache_limit !thc_cache_limit
 
+(* Atomically write already-marshaled artifact bytes to [thc_path] on
+   disk, for local (non-virtual) sources compiled in-process in `auto'
+   mode (e.g., Emacs).  Mirrors the temp-file + rename discipline of
+   [Source.COMPILED] so concurrent compilations do not truncate each
+   other.  Failures are reported as [Failure]; callers compiling
+   interactively should catch them and fall back to the virtual
+   cache. *)
+let write_thc_bytes ~thc_path bytes =
+  let dir = Filename.dirname thc_path in
+  let temp, ch =
+    try Filename.open_temp_file ~mode:[Open_binary]
+          ~perms:0o666 ~temp_dir:dir "abella-" ".part"
+    with Sys_error msg ->
+      failwithf "Cannot write compiled artifact %S: %s" thc_path msg
+  in
+  let remove_temp () =
+    try Sys.remove (Filename.long_path temp) with Sys_error _ -> ()
+  in
+  begin
+    try output_string ch bytes ; Stdlib.close_out ch
+    with Sys_error msg ->
+      (try Stdlib.close_out ch with Sys_error _ -> ()) ;
+      remove_temp () ;
+      failwithf "Cannot write compiled artifact %S: %s" thc_path msg
+  end ;
+  let rec rename attempt =
+    try Sys.rename (Filename.long_path temp)
+          (Filename.long_path thc_path)
+    with Sys_error msg ->
+      if attempt <= 0 then begin
+        remove_temp () ;
+        failwithf "Cannot write compiled artifact %S: %s" thc_path msg
+      end else begin
+        (try Unix.sleepf 0.05 with Unix.Unix_error _ -> ()) ;
+        rename (attempt - 1)
+      end
+  in
+  rename 40
+
 let read_file_bytes path =
   try
     let ch = Stdlib.open_in_bin (Filename.long_path path) in

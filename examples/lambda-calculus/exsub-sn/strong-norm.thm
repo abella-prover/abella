@@ -1,0 +1,193 @@
+Specification "beta-sn".
+
+Import "beta-sn".
+
+Define sn : tm -> prop by
+  sn M := forall T N, {step T M N} -> sn N.
+
+Define sns : sub -> prop by
+  sns S := forall T S', {steps T S S'} -> sns S'.
+
+Theorem sns_dot : forall M S,
+  sn M -> sns S -> sns (dot M S).
+IH : induction on 1. IH1 : induction on 2. intros HsnM HsnsS. unfold. intros Hsteps.
+case Hsteps.
+- HstepsSub => HsnForall : case HsnM. apply HsnForall to *HstepsSub.
+  backchain *IH.
+- HstepsSub => HsnsForall : case HsnsS. apply HsnsForall to *HstepsSub.
+  backchain *IH1.
+- unfold. intros Hsteps2. case Hsteps2.
+
+Theorem sns_dot_inv : forall M S2, sns (dot M S2) -> sn M /\ sns S2.
+IH : induction on 1. intros HsnsDot. HsnsForall : case HsnsDot. split.
+- unfold. intros !T !N Hsteps. HstepsDot : assert {steps T (dot M S2) (dot N S2)}.
+  HsnsDotNext : apply HsnsForall to *HstepsDot. apply *IH to *HsnsDotNext.
+  search.
+- unfold. intros !T !S' Hsteps. HstepsDot : assert {steps T (dot M S2) (dot M S')}.
+  HsnsDotNext : apply HsnsForall to *HstepsDot. apply *IH to *HsnsDotNext.
+  search.
+
+Theorem step_case : forall T M M', {step T M M'} -> T = be \/ T = su.
+IH : induction on 1. intros Hstep. case Hstep.
+- HstepSub => apply *IH to *HstepSub. search.
+- search.
+- HstepSub => apply *IH to *HstepSub. search.
+- HstepSub => apply *IH to *HstepSub. search.
+- HstepSub => apply *IH to *HstepSub. search.
+- search.
+- search.
+- search.
+- search.
+- search.
+- search.
+- search.
+- search.
+
+Theorem steps_case : forall T S S', {steps T S S'} -> T = be \/ T = su.
+IH : induction on 1. intros Hsteps. case Hsteps.
+- HstepsSub => apply step_case to *HstepsSub. search.
+- HstepsSub => apply *IH to *HstepsSub. search.
+- search.
+- HstepsSub => apply *IH to *HstepsSub. search.
+- HstepsSub => apply *IH to *HstepsSub. search.
+- search.
+- search.
+- search.
+- search.
+- search.
+
+Theorem strong_rel : forall M M',
+  {tm M} -> {mstep_su0 M M'} -> {wsnf M'} -> sn_be M' -> sn_su M -> sn M.
+IH : induction on 4. IH1 : induction on 5. intros Htm Hmstep Hwsnf HsnBe HsnSu.
+unfold. intros Hstep.
+HtmN : apply tm_step to Htm Hstep.
+HstepCase : apply step_case to Hstep. case HstepCase.
+- HmstepProj HbetaProj : apply project_beta to *Htm *Hstep *Hmstep *Hwsnf.
+  HsnForall : case HsnBe. HsnProj : apply HsnForall to HbetaProj.
+  HwsnfProj : apply beta2wsnf to *HbetaProj.
+  HsnSuN : apply tm_sn_su to HtmN.
+  apply IH to _ *HmstepProj *HwsnfProj *HsnProj *HsnSuN. search.
+- HsnSuForall : case HsnSu. HsnSuN : apply HsnSuForall to Hstep.
+  HconfA HconfB : apply conf_tm to _ *Hmstep _ with M2 = N.
+  apply wsnf_step_eq to Hwsnf *HconfA.
+    apply IH1 to _ *HconfB _ *HsnBe *HsnSuN. search.
+
+% PSN : Preservation of Strong Normalization
+
+Theorem psn : forall M M',
+  {tm M} -> {mstep_su0 M M'} -> {wsnf M'} -> sn_be M' -> sn M.
+intros Htm Hmstep Hwsnf HsnBe. apply tm_sn_su to Htm. backchain strong_rel.
+
+Theorem strong_tm : forall G M A, {ctx G} -> {of G M A} -> sn M.
+intros Hctx Hof. Htm : apply of_tm to Hof.
+HmstepW HwsnfW : apply wsnf_exists to Htm.
+HofM' : apply of_mstep_su0 to *Hof HmstepW.
+HsnBe : apply strong_beta to *Hctx *HofM'.
+backchain psn.
+
+
+Define sns_ext : sub -> prop,
+    sns_struct : sub -> prop by
+  sns_ext S := sns_struct S /\ forall T S', {steps T S S'} -> sns_ext S' ;
+  sns_struct (shift N) ;
+  sns_struct (comp S1 S2) := sns_ext S1 /\ sns_ext S2 ;
+  sns_struct (dot M S) := sn M /\ sns_ext S.
+
+Define subsub : sub -> sub -> prop by
+  subsub S S ;
+  subsub S (comp S1 S2) := subsub S S1 ;
+  subsub S (comp S1 S2) := subsub S S2 ;
+  subsub S (dot M S2) := subsub S S2.
+
+Theorem subsub_join : forall S1 S2 S3,
+  subsub S1 S2 -> subsub S2 S3 -> subsub S1 S3.
+IH : induction on 2. intros HsubsubA HsubsubB. case HsubsubB.
+- search.
+- HsubSub => apply *IH to *HsubsubA *HsubSub. search.
+- HsubSub => apply *IH to *HsubsubA *HsubSub. search.
+- HsubSub => apply *IH to *HsubsubA *HsubSub. search.
+
+Theorem subsub_step : forall T S1 S2 S1',
+  subsub S1 S2 -> {steps T S1 S1'} -> exists S2', subsub S1' S2' /\ {steps T S2 S2'}.
+IH : induction on 1. intros Hsubsub Hsteps. case Hsubsub.
+- search.
+- HsubSub => apply *IH to *HsubSub *Hsteps. search.
+- HsubSub => apply *IH to *HsubSub *Hsteps. search.
+- HsubSub => apply *IH to *HsubSub *Hsteps. search.
+
+Theorem sns2sns_ext_sub : forall S1 S2,
+  {sub S1} -> subsub S1 S2 -> sns S2 ->
+    (forall T S', {steps T S1 S'} -> sns_ext S') /\ sns_struct S1.
+IH : induction on 3. IH1 : induction on 1. intros Hsub Hsubsub Hsns. split*.
+- intros HstepsS1.
+  Hsubsub' Hsteps' : apply subsub_step to *Hsubsub HstepsS1.
+  HsnsForall : case Hsns. Hsns' : apply HsnsForall to *Hsteps'.
+  Hsub' : apply sub_step to *Hsub *HstepsS1.
+  HIH1 HIH2 : apply IH to *Hsub' *Hsubsub' *Hsns'. search.
+- HforallSteps => case Hsub.
+  + search.
+  + !S !_ HtmM HsubS => unfold.
+    * unfold. intros HstepM.
+      HextDotN : apply HforallSteps to _.
+      ** HstructDotN _ : case HextDotN. HsnN _ : case HstructDotN. search.
+    * HsubsubJoin : apply subsub_join to _ *Hsubsub with S1 = S.
+      HIH1 HIH2 : apply IH1 to *HsubS *HsubsubJoin *Hsns. search.
+  + !S3 !S4 HsubA HsubB => unfold.
+    * HsubsubJoin : apply subsub_join to _ *Hsubsub with S1 = S4.
+      HIH1 HIH2 : apply IH1 to *HsubA *HsubsubJoin *Hsns. search.
+    * HsubsubJoin : apply subsub_join to _ *Hsubsub with S1 = S3.
+      HIH1 HIH2 : apply IH1 to *HsubB *HsubsubJoin *Hsns. search.
+
+Theorem sns2sns_ext : forall S, {sub S} -> sns S -> sns_ext S.
+intros Hsub Hsns. Hext : apply sns2sns_ext_sub to *Hsub _ *Hsns. search.
+
+Theorem sns_comp_shift : forall N S, {nat N} -> sns S -> sns (comp (shift N) S).
+IH : induction on 1. IH1 : induction on 2. intros Hnat Hsns. unfold. intros Hsteps.
+case Hsteps.
+- HstepsSub => case HstepsSub.
+- HstepsSub => HsnsForall : case Hsns. apply HsnsForall to *HstepsSub.
+  backchain *IH1.
+- search.
+- _ HstepsSub => case Hnat. apply sns_dot_inv to *Hsns. backchain IH.
+- unfold. intros Hsteps2. case Hsteps2.
+
+Theorem sns_comp : forall S1 S2 G1 G2 G3,
+  {ctx G1} -> sns_ext S1 -> {ofs G3 S1 G2} -> sns S2 -> {ofs G1 S2 G3} -> sns (comp S1 S2).
+IH : induction on 2. IH1 : induction on 4. intros Hctx HextS1 HofsS1 HsnsS2 HofsS2.
+unfold. intros Hsteps. case Hsteps.
+- HstepsSub => _ HextForall : case HextS1.
+  HextS1' : apply HextForall to HstepsSub.
+  HofsS1' : apply ofs_steps to *HofsS1 *HstepsSub. backchain *IH.
+- HstepsSub => HsnsForall : case HsnsS2. HsnsS2' : apply HsnsForall to HstepsSub.
+  HofsS2' : apply ofs_steps to *HofsS2 *HstepsSub. backchain *IH1.
+- search.
+- !_ !M => HextStruct HextForall : case HextS1. !_ !TyA HofsA HofsB : case HofsS1.
+  HsnMExt HextS4 : case HextStruct.
+  HIH : apply IH to _ *HextS4 *HofsB *HsnsS2 HofsS2.
+  backchain sns_dot.
+  HofClos : assert {of G1 (clos M S2) TyA}.
+  apply strong_tm to *Hctx *HofClos. search.
+- _ HextForall : case HextS1. HsnM HpartsS : apply sns_dot_inv to *HsnsS2.
+  HofsDot HofsShiftS : case HofsS1.
+  backchain sns_comp_shift.
+  HsubShift : apply ofs_sub to *HofsDot. case HsubShift. search.
+- unfold. intros Hsteps6. case Hsteps6.
+- HextStruct7 _ : case HextS1. HextA HextB : case HextStruct7.
+  HofsA HofsB : case HofsS1.
+  HIHS4 : apply IH to _ *HextB _ *HsnsS2 HofsS2.
+  apply IH to _ *HextA _ *HIHS4 _. search.
+
+Theorem strong_sub : forall G S G',
+  {ctx G} -> {ofs G S G'} -> sns S.
+IH : induction on 2. intros Hctx Hofs. case Hofs.
+- unfold. intros Hsteps. case Hsteps.
+- HofsShift => unfold. intros Hsteps. case Hsteps.
+- HofM HofsS => HsnM : apply strong_tm to Hctx *HofM.
+  HsnsS : apply *IH to *Hctx *HofsS. backchain sns_dot.
+- HofsA HofsB => HctxMid : apply ofs_ctx to Hctx HofsA.
+  HsnsA : apply IH to *HctxMid HofsB.
+  HsnsB : apply *IH to Hctx HofsA.
+  HsubS1 : apply ofs_sub to HofsB.
+  HextS1 : apply sns2sns_ext to *HsubS1 *HsnsA.
+  apply sns_comp to *Hctx *HextS1 *HofsB *HsnsB *HofsA. search.
+

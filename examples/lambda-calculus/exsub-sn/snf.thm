@@ -1,0 +1,186 @@
+Specification "multistep".
+
+Import "lambda-sigma".
+Import "multistep".
+
+% Sigma Normal Form
+Define snf : tm -> prop by
+  snf M := forall M', {step su M M'} -> false.
+
+% Substitution Sigma Normal Form
+Define ssnf : sub -> prop by
+  ssnf S := forall S', {steps su S S'} -> false.
+
+Theorem clos_can_step_ext :
+  (forall M S, {tm M} -> {sub S} -> exists M', {step su (clos M S) M'}) /\
+  (forall S1 S2, {sub S1} -> {sub S2} -> exists S3, {steps su (comp S1 S2) S3}).
+IH IH1 : induction on 2 2. split.
+- intros Htm Hsub. case Htm.
+  + search.
+  + HnatVar => case Hsub.
+    * !N1 => apply add_exists to *HnatVar with B = N1. search.
+    * case HnatVar.
+      -- search.
+      -- search.
+    * HsubA HsubB => apply *IH1 to *HsubA *HsubB. search.
+  + search.
+  + search.
+  + search.
+- intros HsubA HsubB. case HsubA.
+  + HnatShift => case HsubB.
+    * !N1 => apply add_exists to *HnatShift with B = N1. search.
+    * case HnatShift.
+      -- search.
+      -- search.
+    * HsubA1 HsubB1 => apply *IH1 to *HsubA1 *HsubB1. search.
+  + search.
+  + search.
+
+Split clos_can_step_ext as clos_can_step, comp_can_step.
+
+Theorem snf_or_step : forall M,
+  {tm M} -> snf M \/ exists M', {step su M M'}.
+IH : induction on 1. intros Htm. case Htm.
+- left. unfold. intros Hstep. case Hstep.
+- HnatVar => left. unfold. intros Hstep. case Hstep.
+- HtmClos Hsub => apply clos_can_step to *HtmClos *Hsub. right. search.
+- HtmA HtmB => HresA : apply IH to *HtmA. HresB : apply *IH to *HtmB.
+  case HresB.
+  + HsnfB => case HresA.
+    * HsnfA => left. unfold. intros Hstep. case Hstep.
+      -- HstepSub => HsnfAForall : case HsnfA. apply HsnfAForall to *HstepSub.
+      -- HstepSub => HsnfBForall : case HsnfB. apply HsnfBForall to *HstepSub.
+    * right. search.
+  + right. search.
+- HtmBody => Hres : apply *IH to *HtmBody. case Hres.
+  + HsnfBody => left. unfold. intros Hstep. HstepSub : case Hstep.
+    HsnfForall : case HsnfBody. apply HsnfForall to *HstepSub.
+  + right. search.
+
+Theorem ssnf_or_steps : forall S,
+  {sub S} -> ssnf S \/ exists S', {steps su S S'}.
+IH : induction on 1. intros Hsub. case Hsub.
+- left. unfold. intros Hsteps. case Hsteps.
+- HtmM HsubS1 => HresM : apply snf_or_step to HtmM. HresS : apply *IH to HsubS1.
+  case HresM.
+  + HsnfM => case HresS.
+    * HssnfS1 => case HtmM.
+      -- left. unfold. intros Hsteps. case Hsteps.
+        ++ HstepSub => HsnfForall : case HsnfM. apply HsnfForall to *HstepSub.
+        ++ HstepsSub => HssnfForall : case HssnfS1.
+          apply HssnfForall to *HstepsSub.
+      -- !N HnatVar => case HsubS1.
+        ++ HnatShift => Hcmp : apply compare_nats3 to _ *HnatShift
+            with N1 = (s N). case Hcmp.
+          ** right. search.
+          ** HlesseqSS => left. unfold. intros Hsteps. case Hsteps.
+            --- HstepSub => HsnfForall : case HsnfM.
+              apply HsnfForall to *HstepSub.
+            --- HstepsSub => HssnfForall : case HssnfS1.
+              apply HssnfForall to *HstepsSub.
+            --- apply lesseq_absurd to *HlesseqSS.
+          ** HlesseqS => left. unfold. intros Hsteps. case Hsteps.
+            --- HstepSub => HsnfForall : case HsnfM.
+              apply HsnfForall to *HstepSub.
+            --- HstepsSub => HssnfForall : case HssnfS1.
+              apply HssnfForall to *HstepsSub.
+            --- apply lesseq_absurd to *HlesseqS.
+        ++ left. unfold. intros Hsteps. case Hsteps.
+          ** HstepSub => HsnfForall : case HsnfM. apply HsnfForall to *HstepSub.
+          ** HstepsSub => HssnfForall : case HssnfS1.
+            apply HssnfForall to *HstepsSub.
+        ++ left. unfold. intros Hsteps. case Hsteps.
+          ** HstepSub => HsnfForall : case HsnfM. apply HsnfForall to *HstepSub.
+          ** HstepsSub => HssnfForall : case HssnfS1.
+            apply HssnfForall to *HstepsSub.
+      -- left. unfold. intros Hsteps. case Hsteps.
+        ++ HstepSub => HsnfForall : case HsnfM. apply HsnfForall to *HstepSub.
+        ++ HstepsSub => HssnfForall : case HssnfS1.
+          apply HssnfForall to *HstepsSub.
+      -- left. unfold. intros Hsteps. case Hsteps.
+        ++ HstepSub => HsnfForall : case HsnfM. apply HsnfForall to *HstepSub.
+        ++ HstepsSub => HssnfForall : case HssnfS1.
+          apply HssnfForall to *HstepsSub.
+      -- left. unfold. intros Hsteps. case Hsteps.
+        ++ HstepSub => HsnfForall : case HsnfM. apply HsnfForall to *HstepSub.
+        ++ HstepsSub => HssnfForall : case HssnfS1.
+          apply HssnfForall to *HstepsSub.
+    * right. search.
+  + right. search.
+- HsubA HsubB => apply comp_can_step to *HsubA *HsubB. right. search.
+
+Theorem snf_exists : forall M,
+  {tm M} -> exists M', {mstep_su0 M M'} /\ snf M'.
+Hassert : assert forall M, sn_su M -> {tm M} ->
+  exists M', {mstep_su0 M M'} /\ snf M'.
+- IH : induction on 1. intros Hsn Htm. Hres : apply snf_or_step to Htm. case Hres.
+  + search.
+  + Hstep => HsnForall : case Hsn. HsnNext : apply HsnForall to Hstep.
+    HtmNext : apply tm_step to *Htm Hstep.
+    apply *IH to *HsnNext *HtmNext. search.
+- intros Htm. apply tm_sn_su to Htm. backchain *Hassert.
+
+Theorem ssnf_exists : forall S,
+  {sub S} -> exists S', {msteps_su0 S S'} /\ ssnf S'.
+Hassert : assert forall S, sns_su S -> {sub S} ->
+  exists S', {msteps_su0 S S'} /\ ssnf S'.
+- IH : induction on 1. intros Hsns Hsub. Hres : apply ssnf_or_steps to Hsub.
+  case Hres.
+  + search.
+  + Hsteps => HsnsForall : case Hsns. HsnsNext : apply HsnsForall to Hsteps.
+    HsubNext : apply sub_step to *Hsub Hsteps.
+    apply *IH to *HsnsNext *HsubNext. search.
+- intros Hsub. apply sub_sns_su to Hsub. backchain *Hassert.
+
+Theorem snf2wsnf : forall M, {tm M} -> snf M -> {wsnf M}.
+IH : induction on 1. intros Htm Hsnf. case Htm.
+- search.
+- search.
+- HtmClos Hsub => HstepClos : apply clos_can_step to *HtmClos *Hsub.
+  HsnfForall : case Hsnf. apply HsnfForall to *HstepClos.
+- HtmA HtmB => HsnfForall : case Hsnf. apply IH to *HtmA _.
+  unfold. intros HstepA. backchain HsnfForall.
+  apply *IH to *HtmB _. unfold. intros HstepB. backchain HsnfForall. search.
+- HtmBody => HsnfForall : case Hsnf. apply *IH to *HtmBody _.
+  unfold. intros HstepBody. backchain HsnfForall. search.
+
+Theorem ssnf2wssnf : forall S, {sub S} -> ssnf S -> {wssnf S}.
+IH : induction on 1. intros Hsub Hssnf. case Hsub.
+- search.
+- HtmM HsubS1 => HssnfForall : case Hssnf. apply snf2wsnf to *HtmM _.
+  unfold. intros HstepsA. backchain HssnfForall.
+  apply *IH to *HsubS1 _. unfold. intros HstepsB. backchain HssnfForall. search.
+- HsubA HsubB => HstepsComp : apply comp_can_step to *HsubA *HsubB.
+  HssnfForall : case Hssnf. apply HssnfForall to *HstepsComp.
+
+Theorem wsnf2snf : forall M, {wsnf M} -> snf M.
+IH : induction on 1. intros Hwsnf. case Hwsnf.
+- unfold. intros Hstep. case Hstep.
+- unfold. intros Hstep. case Hstep.
+- HwsnfA HwsnfB => unfold. intros Hstep. case Hstep.
+  + HstepSub => HsnfA : apply *IH to *HwsnfA. HsnfAForall : case HsnfA.
+    apply HsnfAForall to *HstepSub.
+  + HstepSub => HsnfB : apply *IH to *HwsnfB. HsnfBForall : case HsnfB.
+    apply HsnfBForall to *HstepSub.
+- HwsnfBody => unfold. intros Hstep. HstepSub : case Hstep.
+  HsnfBody : apply *IH to *HwsnfBody. HsnfForall : case HsnfBody.
+  apply HsnfForall to *HstepSub.
+
+Theorem wsnf_exists : forall M,
+  {tm M} -> exists M', {mstep_su0 M M'} /\ {wsnf M'}.
+intros Htm. Hmstep Hsnf : apply snf_exists to Htm.
+HtmNext : apply tm_mstep_su0 to *Htm Hmstep.
+apply snf2wsnf to *HtmNext *Hsnf. search.
+
+Theorem wssnf_exists : forall S,
+  {sub S} -> exists S', {msteps_su0 S S'} /\ {wssnf S'}.
+intros Hsub. Hmsteps Hssnf : apply ssnf_exists to Hsub.
+HsubNext : apply sub_msteps_su0 to *Hsub Hmsteps.
+apply ssnf2wssnf to *HsubNext *Hssnf. search.
+
+Theorem wsnf_step_eq : forall M1 M2, {wsnf M1} -> {mstep_su0 M1 M2} -> M2 = M1.
+intros Hwsnf Hmstep. case Hmstep.
+- search.
+- HstepSub _ => Hsnf : apply wsnf2snf to *Hwsnf. HsnfForall : case Hsnf.
+  apply HsnfForall to *HstepSub.
+

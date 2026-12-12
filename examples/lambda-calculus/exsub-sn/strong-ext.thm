@@ -1,0 +1,1338 @@
+Specification "strong-ext".
+
+Import "strong-norm".
+
+Define sn1 : nat -> tm -> prop by
+  sn1 N M := forall C T M', {step1 C N T M M'} -> sn1 N M'.
+
+Define sn1s : nat -> sub -> prop by
+  sn1s N S := forall C T S', {step1s C N T S S'} -> sn1s N S'.
+
+Define sn1_clo : nat -> tm -> prop by
+  sn1_clo N M := forall T M', {step1 clo N T M M'} -> sn1_clo N M'.
+
+Define sn1s_clo : nat -> sub -> prop by
+  sn1s_clo N S := forall T S', {step1s clo N T S S'} -> sn1s_clo N S'.
+
+Theorem step1_to_step_ext :
+  (forall C T M1 M2, {step1 C z T M1 M2} -> {step T M1 M2}) /\
+  (forall C T S1 S2, {step1s C z T S1 S2} -> {steps T S1 S2}).
+IH IH1 : induction on 1 1. split.
+- intros Hstep. case Hstep.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + HstepSub => apply *IH1 to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+- intros Hsteps. case Hsteps.
+  + HstepsSub => apply *IH to *HstepsSub. search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+
+Split step1_to_step_ext as step1_to_step, step1s_to_steps.
+
+Theorem step_to_step1_ext :
+  (forall T M1 M2, {step T M1 M2} -> exists C, {step1 C z T M1 M2}) /\
+  (forall T S1 S2, {steps T S1 S2} -> exists C, {step1s C z T S1 S2}).
+IH IH1 : induction on 1 1. split.
+- intros Hstep. case Hstep.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + HstepSub => apply *IH1 to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+- intros Hsteps. case Hsteps.
+  + HstepsSub => apply *IH to *HstepsSub. search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+
+Split step_to_step1_ext as step_to_step1, steps_to_step1s.
+
+Theorem step1_noc_N_ext :
+  (forall N1 N2 T M1 M2, {step1 noc N1 T M1 M2} -> {step1 noc N2 T M1 M2}) /\
+  (forall N1 N2 T S1 S2, {step1s noc N1 T S1 S2} -> {step1s noc N2 T S1 S2}).
+IH IH1 : induction on 1 1. split.
+- intros Hstep. case Hstep.
+  + HstepSub => apply *IH to *HstepSub with N2 = N2. search.
+  + HstepSub => apply *IH to *HstepSub with N2 = N2. search.
+  + HstepSub => apply *IH to *HstepSub with N2 = N2. search.
+  + HstepSub => apply *IH to *HstepSub with N2 = N2. search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+- intros Hsteps. case Hsteps.
+  + HstepsSub => apply *IH to *HstepsSub with N2 = N2. search.
+  + HstepsSub => apply *IH1 to *HstepsSub with N2 = N2. search.
+  + search.
+  + HstepsSub => apply *IH1 to *HstepsSub with N2 = N2. search.
+  + HstepsSub => apply *IH1 to *HstepsSub with N2 = N2. search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+
+Split step1_noc_N_ext as step1_noc_N, step1s_noc_N.
+
+Theorem step1_noc_to_step : forall N T M1 M2, {step1 noc N T M1 M2} -> {step T M1 M2}.
+intros Hstep. HstepZ : apply step1_noc_N to Hstep with N2 = z. backchain step1_to_step.
+
+Theorem step1s_noc_to_steps : forall N T S1 S2, {step1s noc N T S1 S2} -> {steps T S1 S2}.
+intros Hsteps. HstepsZ : apply step1s_noc_N to Hsteps with N2 = z. backchain step1s_to_steps.
+
+Theorem step1_su_N_ext :
+  (forall N1 C M1 M2, {step1 C N1 su M1 M2} -> {step1 C z su M1 M2}) /\
+  (forall N1 C S1 S2, {step1s C N1 su S1 S2} -> {step1s C z su S1 S2}).
+IH IH1 : induction on 1 1. split.
+- intros Hstep. case Hstep.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + search.
+  + HstepSub => apply *IH1 to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+- intros Hsteps. case Hsteps.
+  + HstepsSub => apply *IH to *HstepsSub. search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+
+Split step1_su_N_ext as step1_su_N, step1s_su_N.
+
+Theorem step1_su_to_step : forall C N M1 M2, {step1 C N su M1 M2} -> {step su M1 M2}.
+intros Hstep. HstepZ : apply step1_su_N to Hstep. backchain step1_to_step.
+
+Theorem step1s_su_to_steps : forall C N S1 S2, {step1s C N su S1 S2} -> {steps su S1 S2}.
+intros Hsteps. HstepsZ : apply step1s_su_N to Hsteps. backchain step1s_to_steps.
+
+Theorem step1_inc_ext :
+  (forall C N T M1 M2, {step1 C N T M1 M2} -> {step1 C (s N) T M1 M2}) /\
+  (forall C N T S1 S2, {step1s C N T S1 S2} -> {step1s C (s N) T S1 S2}).
+IH IH1 : induction on 1 1. split.
+- intros Hstep. case Hstep.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + search.
+  + HstepSub => apply *IH1 to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + HstepSub => apply *IH to *HstepSub. search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+- intros Hsteps. case Hsteps.
+  + HstepsSub => apply *IH to *HstepsSub. search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + HstepsSub => apply *IH1 to *HstepsSub. search.
+  + search.
+  + search.
+  + search.
+  + search.
+  + search.
+
+Split step1_inc_ext as step1_inc, step1s_inc.
+
+Theorem step1_inc_N : forall C N T M1 M2, {nat N} -> {step1 C z T M1 M2} -> {step1 C N T M1 M2}.
+IH : induction on 1. intros Hnat Hstep. case Hnat.
+- search.
+- HnatSub => HstepN : apply *IH to *HnatSub *Hstep.
+  apply step1_inc to *HstepN. search.
+
+Theorem step1s_inc_N : forall C N T S1 S2, {nat N} -> {step1s C z T S1 S2} -> {step1s C N T S1 S2}.
+IH : induction on 1. intros Hnat Hsteps. case Hnat.
+- search.
+- HnatSub => HstepsN : apply *IH to *HnatSub *Hsteps.
+  apply step1s_inc to *HstepsN. search.
+
+Theorem mstep_su0_to_mstep1 : forall M1 M2 N, {nat N} -> {mstep_su0 M1 M2} -> {mstep1 N M1 M2}.
+IH : induction on 2. intros Hnat Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => HstepExists : apply step_to_step1 to *HstepSub.
+  HmstepTail1 : apply IH to Hnat *HmstepTail.
+  Hstep1N : apply step1_inc_N to Hnat *HstepExists. search.
+
+Theorem msteps_su0_to_mstep1s : forall S1 S2 N, {nat N} -> {msteps_su0 S1 S2} -> {mstep1s N S1 S2}.
+IH : induction on 2. intros Hnat Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => HstepExists : apply steps_to_step1s to *HstepSub.
+  HmstepTail1 : apply IH to Hnat *HmstepTail.
+  Hstep1N : apply step1s_inc_N to Hnat *HstepExists. search.
+
+Theorem mstep0_to_mstep1 : forall M1 M2 N, {nat N} -> {mstep0 M1 M2} -> {mstep1 N M1 M2}.
+IH : induction on 2. intros Hnat Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => HstepExists : apply step_to_step1 to *HstepSub.
+  HmstepTail1 : apply IH to Hnat *HmstepTail.
+  Hstep1N : apply step1_inc_N to Hnat *HstepExists. search.
+
+Theorem msteps0_to_mstep1s : forall S1 S2 N, {nat N} -> {msteps0 S1 S2} -> {mstep1s N S1 S2}.
+IH : induction on 2. intros Hnat Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => HstepExists : apply steps_to_step1s to *HstepSub.
+  HmstepTail1 : apply IH to Hnat *HmstepTail.
+  Hstep1N : apply step1s_inc_N to Hnat *HstepExists. search.
+
+Theorem tm_step1_ext :
+  (forall C N T M M', {tm M} -> {step1 C N T M M'} -> {tm M'}) /\
+  (forall C N T S S', {sub S} -> {step1s C N T S S'} -> {sub S'}).
+IH IH1 : induction on 2 2. split.
+- intros Htm Hstep. case Hstep.
+  + HstepSub => HtmM HsubS : case Htm.
+    HtmM' : apply IH to *HtmM *HstepSub. search.
+  + HstepSub => HtmM HsubS : case Htm.
+    HsubS' : apply IH1 to *HsubS *HstepSub. search.
+  + HstepSub => HtmM HsubS : case Htm.
+    HsubS' : apply IH1 to *HsubS *HstepSub. search.
+  + HstepSub => HtmM1 HtmM2 : case Htm.
+    HtmM1' : apply IH to *HtmM1 *HstepSub. search.
+  + HstepSub => HtmM1 HtmM2 : case Htm.
+    HtmM2' : apply IH to *HtmM2 *HstepSub. search.
+  + HstepSub => HtmM : case Htm.
+    HtmM' : apply IH to *HtmM *HstepSub. search.
+  + HtmApp1 HtmApp2 : case Htm. HtmLam : case HtmApp1. search.
+  + search.
+  + HtmVar HsubDot : case Htm. HtmM HsubS : case HsubDot. search.
+  + HtmVar HsubDot : case Htm. HtmM HsubS : case HsubDot.
+    HnatS : case HtmVar. HnatN1 : case HnatS. search.
+  + Hadd => HtmVar HsubShift : case Htm. HnatN1 : case HtmVar.
+    HnatN2 : case HsubShift. apply add_isnat2 to *Hadd *HnatN2. search.
+  + HtmClos HsubS2 : case Htm. HtmM HsubS1 : case HtmClos. search.
+  + HtmApp HsubS : case Htm. HtmM1 HtmM2 : case HtmApp. search.
+  + HtmLam HsubS : case Htm. HtmM : case HtmLam. search 10.
+- intros Hsub Hsteps. case Hsteps.
+  + HstepSub => HtmM HsubS : case Hsub.
+    HtmM' : apply IH to *HtmM *HstepSub. search.
+  + HstepsSub => HtmM HsubS : case Hsub.
+    HsubS' : apply IH1 to *HsubS *HstepsSub. search.
+  + HtmVar HsubShift : case Hsub. HnatK : case HtmVar. search.
+  + HstepsSub => HsubS1 HsubS2 : case Hsub.
+    HsubS1' : apply IH1 to *HsubS1 *HstepsSub. search.
+  + HstepsSub => HsubS1 HsubS2 : case Hsub.
+    HsubS2' : apply IH1 to *HsubS2 *HstepsSub. search.
+  + HsubShift HsubS : case Hsub. search.
+  + HsubDot HsubS2 : case Hsub. HtmM HsubS1 : case HsubDot. search.
+  + HsubShift HsubDot : case Hsub. HtmM HsubS : case HsubDot.
+    HnatS : case HsubShift. HnatN1 : case HnatS. search.
+  + Hadd => HsubShift1 HsubShift2 : case Hsub.
+    HnatN1 : case HsubShift1. HnatN2 : case HsubShift2.
+    apply add_isnat2 to *Hadd *HnatN2. search.
+  + HsubComp HsubS3 : case Hsub. HsubS1 HsubS2 : case HsubComp. search.
+Split tm_step1_ext as tm_step1, sub_step1s.
+
+Theorem tm_mstep1 : forall N M1 M2, {tm M1} -> {mstep1 N M1 M2} -> {tm M2}.
+IH : induction on 2. intros Htm Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => HtmMid : apply tm_step1 to *Htm *HstepSub.
+  apply *IH to *HtmMid *HmstepTail. search.
+
+Theorem sub_mstep1s : forall N S1 S2, {sub S1} -> {mstep1s N S1 S2} -> {sub S2}.
+IH : induction on 2. intros Hsub Hmsteps. case Hmsteps.
+- search.
+- HstepSub HmstepsTail => HsubMid : apply sub_step1s to *Hsub *HstepSub.
+  apply *IH to *HsubMid *HmstepsTail. search.
+
+Theorem of_step1_ext :
+  (forall C N G T M M' A, {of G M A} -> {step1 C N T M M'} -> {of G M' A}) /\
+  (forall C N G T S S' G', {ofs G S G'} -> {step1s C N T S S'} -> {ofs G S' G'}).
+IH IH1 : induction on 2 2. split.
+- intros Hof Hstep. case Hstep.
+  + HstepSub => Hofs HofM : case Hof. apply IH to *HofM *HstepSub. search.
+  + HstepSub => Hofs HofM : case Hof. apply IH1 to *Hofs *HstepSub. search.
+  + HstepSub => Hofs HofM : case Hof. apply IH1 to *Hofs *HstepSub. search.
+  + HstepSub => HofA HofB : case Hof. apply *IH to *HofA *HstepSub. search.
+  + HstepSub => HofA HofB : case Hof. apply *IH to *HofB *HstepSub. search.
+  + HstepSub => HofTy HofBody : case Hof. apply *IH to *HofBody *HstepSub.
+    search.
+  + HofA HofB : case Hof. case HofA. search.
+  + Hofs HofC : case Hof. case HofC. search.
+  + HofVar HofDot : case Hof. case HofVar. case HofDot. search.
+  + HofVar HofDot : case Hof. case HofVar. case HofDot. search.
+  + Hadd => HofsShift HofVar : case Hof.
+    HsubShift : apply ofs_sub to HofsShift. HnatShift : case HsubShift.
+    HaddComm : apply add_comm to _ *Hadd.
+    apply lemma_of_var_shift to *HaddComm *HofsShift *HofVar. search.
+  + _ HofClos : case Hof. case HofClos. search.
+  + _ HofApp : case Hof. case HofApp. search.
+  + _ HofLam : case Hof. case HofLam. search 10.
+- intros Hofs Hsteps. case Hsteps.
+  + HstepsSub => HofM HofsS : case Hofs. apply IH to *HofM *HstepsSub. search.
+  + HstepsSub => HofM HofsS : case Hofs. apply IH1 to *HofsS *HstepsSub.
+    search.
+  + !G'1 !A HofVar HofsShift : case Hofs.
+    Hass : assert forall G K, {of G (var K) A} -> {ofs G (shift (s K)) G'1} ->
+        {ofs G (shift K) (cons G'1 A)}.
+    * IH2 : induction on 1. intros HofVar2 HofsShift2.
+      HofsShiftSub : case HofsShift2. case HofVar2.
+      -- case HofsShiftSub. search.
+      -- HofVarSub => apply *IH2 to *HofVarSub *HofsShiftSub. search.
+    * apply Hass to *HofVar *HofsShift. search.
+  + HstepsSub => HofsA HofsB : case Hofs. apply IH1 to *HofsB *HstepsSub.
+    search.
+  + HstepsSub => HofsA HofsB : case Hofs. apply *IH1 to *HofsA *HstepsSub.
+    search.
+  + HofsA HofsB : case Hofs. case HofsB. search.
+  + _ HofDot : case Hofs. case HofDot. search.
+  + HofShift HofDot : case Hofs. case HofShift. case HofDot. search.
+  + Hadd => HofsA HofsB : case Hofs.
+    HsubShift : apply ofs_sub to HofsA. HnatShift : case HsubShift.
+    HaddComm : apply add_comm to _ *Hadd.
+    apply lemma_of_shift_shift to *HaddComm *HofsA *HofsB. search.
+  + _ HofComp : case Hofs. case HofComp. search.
+Split of_step1_ext as of_step1, ofs_step1s.
+
+Theorem of_mstep1 : forall N G M M' A, {of G M A} -> {mstep1 N M M'} -> {of G M' A}.
+IH : induction on 2. intros Hof Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => HofMid : apply of_step1 to *Hof *HstepSub.
+  apply *IH to *HofMid *HmstepTail. search.
+
+Theorem of_mstep1_clo : forall N G M M' A, {of G M A} -> {mstep1_clo N M M'} -> {of G M' A}.
+IH : induction on 2. intros Hof Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => HofMid : apply of_step1 to *Hof *HstepSub.
+  apply *IH to *HofMid *HmstepTail. search.
+
+Theorem is_sn1_clo : forall N G M A,
+  (forall G S G', {ctx G} -> {ofs G S G'} -> sn1s N S) ->
+    {ctx G} -> {of G M A} -> sn1_clo (s N) M.
+IH : induction on 3. intros HsnsAll Hctx Hof. case Hof.
+- unfold. intros Hstep. case Hstep.
+- unfold. intros Hstep. case Hstep.
+- unfold. intros Hstep. case Hstep.
+- HofsS HofM => Hclos : assert forall M S, sn1_clo (s N) M -> sn1s N S ->
+      sn1_clo (s N) (clos M S).
+  * IH1 : induction on 1. IH2 : induction on 2. intros HsnM HsnS.
+    unfold. intros Hstep. case Hstep.
+    -- HstepSub => HsnMForall : case HsnM.
+       HsnM' : apply HsnMForall to *HstepSub. backchain *IH1.
+    -- HstepSub => HsnSForall : case HsnS.
+       HsnS' : apply HsnSForall to *HstepSub. backchain *IH2.
+  * Hctx' : apply ofs_ctx to Hctx HofsS.
+    HsnS : apply HsnsAll to *Hctx *HofsS.
+    HsnM : apply IH to HsnsAll *Hctx' *HofM. backchain Hclos.
+- HofM1 HofM2 => Happ : assert forall N M1 M2, sn1_clo N M1 -> sn1_clo N M2 ->
+      sn1_clo N (app M1 M2).
+  * IH1 : induction on 1. IH2 : induction on 2. intros HsnM1 HsnM2.
+    unfold. intros Hstep. case Hstep.
+    -- HstepSub => HsnM1Forall : case HsnM1.
+       HsnM1' : apply HsnM1Forall to *HstepSub. backchain *IH1.
+    -- HstepSub => HsnM2Forall : case HsnM2.
+       HsnM2' : apply HsnM2Forall to *HstepSub. backchain *IH2.
+  * HsnM1 : apply IH to HsnsAll Hctx *HofM1.
+    HsnM2 : apply IH to HsnsAll Hctx *HofM2. backchain Happ.
+- HofTy HofM => Hlam : assert forall N M, sn1_clo N M -> sn1_clo N (lam M).
+  * IH1 : induction on 1. intros HsnM. unfold. intros Hstep. case Hstep.
+    -- HstepSub => HsnMForall : case HsnM.
+       HsnM' : apply HsnMForall to *HstepSub. backchain *IH1.
+  * HsnM : apply IH to HsnsAll _ *HofM. backchain Hlam.
+
+Theorem is_sn1s_clo : forall N G S G',
+  (forall G S G', {ctx G} -> {ofs G S G'} -> sn1s N S) ->
+    {ctx G} -> {ofs G S G'} -> sn1s_clo (s N) S.
+IH : induction on 3. intros HsnsAll Hctx Hofs. case Hofs.
+- unfold. intros Hstep. case Hstep.
+- unfold. intros Hstep. case Hstep.
+- HofM HofsS => Hdot : assert forall N M S, sn1_clo N M -> sn1s_clo N S ->
+      sn1s_clo N (dot M S).
+  * IH1 : induction on 1. IH2 : induction on 2. intros HsnM HsnS.
+    unfold. intros Hstep. case Hstep.
+    -- HstepSub => HsnMForall : case HsnM.
+       HsnM' : apply HsnMForall to *HstepSub. backchain *IH1.
+    -- HstepSub => HsnSForall : case HsnS.
+       HsnS' : apply HsnSForall to *HstepSub. backchain *IH2.
+  * HsnM : apply is_sn1_clo to HsnsAll Hctx *HofM.
+    HsnS : apply IH to HsnsAll Hctx *HofsS. backchain Hdot.
+- HofsS2 HofsS1 => Hcomp : assert forall N S1 S2, sn1s_clo N S1 ->
+      sn1s_clo N S2 -> sn1s_clo N (comp S1 S2).
+  * IH1 : induction on 1. IH2 : induction on 2. intros HsnS1 HsnS2.
+    unfold. intros Hstep. case Hstep.
+    -- HstepSub => HsnS1Forall : case HsnS1.
+       HsnS1' : apply HsnS1Forall to *HstepSub. backchain *IH1.
+    -- HstepSub => HsnS2Forall : case HsnS2.
+       HsnS2' : apply HsnS2Forall to *HstepSub. backchain *IH2.
+  * Hctx' : apply ofs_ctx to Hctx HofsS2.
+    HsnS2 : apply IH to HsnsAll Hctx *HofsS2.
+    HsnS1 : apply IH to HsnsAll Hctx' *HofsS1. backchain Hcomp.
+
+Theorem mstep1_clo_cong_closl : forall N M M' S,
+  {mstep1_clo N M M'} -> {mstep1_clo N (clos M S) (clos M' S)}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with S = S. search.
+
+Theorem mstep1_clo_cong_closr : forall N M S S',
+  {mstep1s_clo N S S'} -> {mstep1_clo (s N) (clos M S) (clos M S')}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with M = M. search.
+
+Theorem mstep1_clo_cong_appl : forall N M1 M1' M2,
+  {mstep1_clo N M1 M1'} -> {mstep1_clo N (app M1 M2) (app M1' M2)}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with M2 = M2. search.
+
+Theorem mstep1_clo_cong_appr : forall N M1 M2 M2',
+  {mstep1_clo N M2 M2'} -> {mstep1_clo N (app M1 M2) (app M1 M2')}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with M1 = M1. search.
+
+Theorem mstep1_clo_cong_lam : forall N M M',
+  {mstep1_clo N M M'} -> {mstep1_clo N (lam M) (lam M')}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail. search.
+
+Theorem mstep1s_clo_cong_dotl : forall N M M' S,
+  {mstep1_clo N M M'} -> {mstep1s_clo N (dot M S) (dot M' S)}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with S = S. search.
+
+Theorem mstep1s_clo_cong_dotr : forall N M S S',
+  {mstep1s_clo N S S'} -> {mstep1s_clo N (dot M S) (dot M S')}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with M = M. search.
+
+Theorem mstep1s_clo_cong_compl : forall N S1 S1' S2,
+  {mstep1s_clo N S1 S1'} -> {mstep1s_clo N (comp S1 S2) (comp S1' S2)}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with S2 = S2. search.
+
+Theorem mstep1s_clo_cong_compr : forall N S1 S2 S2',
+  {mstep1s_clo N S2 S2'} -> {mstep1s_clo N (comp S1 S2) (comp S1 S2')}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with S1 = S1. search.
+
+Theorem mstep1_cong_closl : forall N M M' S,
+  {mstep1 N M M'} -> {mstep1 N (clos M S) (clos M' S)}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with S = S. search.
+
+Theorem mstep1_cong_closr : forall N M S S',
+  {mstep1s N S S'} -> {mstep1 (s N) (clos M S) (clos M S')}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with M = M. search.
+
+Theorem mstep1_cong_appl : forall N M1 M1' M2,
+  {mstep1 N M1 M1'} -> {mstep1 N (app M1 M2) (app M1' M2)}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with M2 = M2. search.
+
+Theorem mstep1_cong_appr : forall N M1 M2 M2',
+  {mstep1 N M2 M2'} -> {mstep1 N (app M1 M2) (app M1 M2')}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with M1 = M1. search.
+
+Theorem mstep1_cong_lam : forall N M M',
+  {mstep1 N M M'} -> {mstep1 N (lam M) (lam M')}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail. search.
+
+Theorem mstep1s_cong_dotl : forall N M M' S,
+  {mstep1 N M M'} -> {mstep1s N (dot M S) (dot M' S)}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with S = S. search.
+
+Theorem mstep1s_cong_dotr : forall N M S S',
+  {mstep1s N S S'} -> {mstep1s N (dot M S) (dot M S')}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with M = M. search.
+
+Theorem mstep1s_cong_compl : forall N S1 S1' S2,
+  {mstep1s N S1 S1'} -> {mstep1s N (comp S1 S2) (comp S1' S2)}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with S2 = S2. search.
+
+Theorem mstep1s_cong_compr : forall N S1 S2 S2',
+  {mstep1s N S2 S2'} -> {mstep1s N (comp S1 S2) (comp S1 S2')}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail with S1 = S1. search.
+
+Theorem mstep1_clo_trans : forall N M1 M2 M3,
+    {mstep1_clo N M1 M2} -> {mstep1_clo N M2 M3} -> {mstep1_clo N M1 M3}.
+IH : induction on 1. intros HmstepA HmstepB. case HmstepA.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail *HmstepB. search.
+
+Theorem mstep1_trans : forall N M1 M2 M3,
+    {mstep1 N M1 M2} -> {mstep1 N M2 M3} -> {mstep1 N M1 M3}.
+IH : induction on 1. intros HmstepA HmstepB. case HmstepA.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail *HmstepB. search.
+
+Theorem mstep1s_trans : forall N S1 S2 S3,
+    {mstep1s N S1 S2} -> {mstep1s N S2 S3} -> {mstep1s N S1 S3}.
+IH : induction on 1. intros HmstepA HmstepB. case HmstepA.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail *HmstepB. search.
+
+Theorem mstep1_clo_inc : forall N M1 M2, {mstep1_clo N M1 M2} -> {mstep1_clo (s N) M1 M2}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => HstepInc : apply step1_inc to *HstepSub.
+  apply *IH to *HmstepTail. search.
+
+Theorem mstep1_inc : forall N M1 M2, {mstep1 N M1 M2} -> {mstep1 (s N) M1 M2}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => HstepInc : apply step1_inc to *HstepSub.
+  apply *IH to *HmstepTail. search.
+
+Theorem mstep1s_inc : forall N S1 S2, {mstep1s N S1 S2} -> {mstep1s (s N) S1 S2}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => HstepInc : apply step1s_inc to *HstepSub.
+  apply *IH to *HmstepTail. search.
+
+Theorem mstep1_clo_split_clos : forall N M M2 S2,
+    {mstep1_clo (s N) M (clos M2 S2)} ->
+      exists M1 S1, M = clos M1 S1 /\ {mstep1_clo (s N) M1 M2} /\ {mstep1s N S1 S2}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => !M1e !S1e Heq HmstepMid HmstepsSub : apply *IH to *HmstepTail.
+  case HstepSub.
+  search.
+  search.
+
+Theorem mstep1_clo_split_app : forall N M M3 M4,
+    {mstep1_clo N M (app M3 M4)} ->
+      exists M1 M2, M = app M1 M2 /\ {mstep1_clo N M1 M3} /\ {mstep1_clo N M2 M4}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => !M1e !M2e Heq HmstepA HmstepB : apply *IH to *HmstepTail.
+  case HstepSub.
+  search.
+  search.
+
+Theorem mstep1_clo_split_lam : forall N M M2,
+    {mstep1_clo N M (lam M2)} -> exists M1, M = lam M1 /\ {mstep1_clo N M1 M2}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => !M1e Heq HmstepMid : apply *IH to *HmstepTail.
+  case HstepSub.
+  search.
+
+Theorem mstep1_clo_split_c : forall N M A, {mstep1_clo N M (c A)} -> M = c A.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => Heq : apply *IH to *HmstepTail. case HstepSub.
+
+Theorem mstep1_clo_split_var : forall N M N', {mstep1_clo N M (var N')} -> M = var N'.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => Heq : apply *IH to *HmstepTail. case HstepSub.
+
+Theorem step1_case_C : forall C N T M M', {step1 C N T M M'} -> C = clo \/ C = noc.
+IH : induction on 1. intros Hstep. case Hstep.
+- HstepSub => apply *IH to *HstepSub. search.
+- search.
+- search.
+- HstepSub => apply *IH to *HstepSub. search.
+- HstepSub => apply *IH to *HstepSub. search.
+- HstepSub => apply *IH to *HstepSub. search.
+- search.
+- search.
+- search.
+- search.
+- search.
+- search.
+- search.
+- search.
+
+Theorem step1s_case_C : forall C N T S S', {step1s C N T S S'} -> C = clo \/ C = noc.
+IH : induction on 1. intros Hsteps. case Hsteps.
+- HstepSub => apply step1_case_C to *HstepSub. search.
+- HstepsSub => apply *IH to *HstepsSub. search.
+- search.
+- HstepsSub => apply *IH to *HstepsSub. search.
+- HstepsSub => apply *IH to *HstepsSub. search.
+- search.
+- search.
+- search.
+- search.
+- search.
+
+Theorem wcomp_result : forall K S1 S2,
+    {wcomp K S1 S2} -> (exists N, S2 = shift N) \/ (exists M S, S2 = dot M S).
+IH : induction on 1. intros Hwcomp. case Hwcomp.
+- search.
+- search.
+- HwcompSub => Hres : apply *IH to *HwcompSub. case Hres. search. search.
+- HwcompA HwcompB => Hres : apply IH to *HwcompA. case Hres.
+  + Hres2 : apply *IH to *HwcompB. case Hres2. search. search.
+- HwcompSub => Hres : apply *IH to *HwcompSub. case Hres. search.
+
+Theorem wcomp_nat : forall N S1 S2, {wcomp N S1 S2} -> {nat N}.
+IH : induction on 1. intros Hwcomp. case Hwcomp.
+- Hadd => Hnat : apply add_isnat1 to *Hadd. search.
+- search.
+- HwcompA HwcompB => apply *IH to *HwcompA. search.
+- HwcompSub => apply *IH to *HwcompSub. search.
+- HwcompSub => apply *IH to *HwcompSub. search.
+
+Theorem msteps_su0_shift_shift : forall N1 N2 N3 S1 S2,
+    {nat N2} -> {add N1 N2 N3} -> {msteps_su0 (comp (shift N3) S1) S2} -> 
+      ((exists N, S2 = shift N) \/ (exists M S, S2 = dot M S)) ->
+      {msteps_su0 (comp (shift N2) (comp (shift N1) S1)) S2}.
+IH : induction on 3. intros Hnat Hadd Hmsteps Hdisj. case Hmsteps.
+- case Hdisj.
+- HstepsSub HmstepsTail => case HstepsSub.
+  + HstepsShift => case HstepsShift.
+  + HstepsS1 => apply IH to *Hnat *Hadd *HmstepsTail *Hdisj. search.
+  + case Hadd. search.
+  + case Hadd.
+    * search.
+    * HaddSub => apply IH to *Hnat *HaddSub *HmstepsTail *Hdisj. search.
+  + !N4 !N5 Hadd5 => HaddComm : apply add_comm to _ Hadd.
+    !Ce HaddN1N5 : apply add_exists to _ with A = N1, B = N5.
+    apply add_isnat1 to *Hadd. search.
+    HaddAssoc : apply add_assoc to *HaddComm *Hadd5 HaddN1N5.
+    case HmstepsTail.
+    * search 10.
+    * HstepsS4 HmstepsTail2 => case HstepsS4.
+
+Theorem wcomp_to_msteps_su0 : forall N S1 S2,
+    {sub S1} -> {wcomp N S1 S2} -> {msteps_su0 (comp (shift N) S1) S2}.
+IH : induction on 2. intros Hsub Hwcomp. case Hwcomp.
+- search.
+- search.
+- HwcompSub => HtmM HsubS : case Hsub.
+  Hmsteps : apply IH to *HsubS *HwcompSub. search.
+- !Scomp2 !N2 !Scomp1 HwcompA HwcompB => HsubScomp1 HsubScomp2 : case Hsub.
+  HmstepsShift : apply IH to HsubScomp1 *HwcompA.
+  HmstepsComp : apply IH to *HsubScomp2 HwcompB.
+  Hcomp : assert forall N S3, {sub S3} ->
+      {msteps_su0 (comp (shift N) S3) (shift N2)} ->
+      {msteps_su0 (comp (shift N2) Scomp2) S2} ->
+      {msteps_su0 (comp (shift N) (comp S3 Scomp2)) S2}.
+  * IH1 : induction on 2. intros HsubS3 HmstepsShift2 HmstepsComp2.
+    case HmstepsShift2.
+    -- HstepsSub HmstepsTail => case HstepsSub.
+      ++ HstepsShiftPrem => case HstepsShiftPrem.
+      ++ HstepsS3 => HsubS3' : apply sub_step to *HsubS3 HstepsS3.
+         HmstepsIH : apply IH1 to *HsubS3' *HmstepsTail *HmstepsComp2. search.
+      ++ HmstepsCompS6 : apply msteps_su0_cong_compl to *HmstepsTail with S2 = Scomp2.
+         apply msteps_su0_trans to *HmstepsCompS6 *HmstepsComp2. search.
+      ++ HtmMsub HsubS : case HsubS3.
+         apply IH1 to _ *HmstepsTail *HmstepsComp2. search.
+      ++ Hadd54 => case HmstepsTail.
+         ** backchain msteps_su0_shift_shift.
+            apply add_isnat1 to *Hadd54. search.
+            HnatS4 : case HsubS3. backchain add_comm.
+            backchain wcomp_result.
+         ** HstepsShift3 HmstepsTail2 => case HstepsShift3.
+  * apply Hcomp to *HsubScomp1 *HmstepsShift *HmstepsComp. search.
+- !S !M !Scomp2 !Scomp1 HwcompSub => HsubScomp2 HsubScomp1 : case Hsub.
+  HmstepsDot : apply IH to *HsubScomp2 *HwcompSub.
+  Hdot : assert forall N S3, {msteps_su0 (comp (shift N) S3) (dot M S)} ->
+      {msteps_su0 (comp (shift N) (comp S3 Scomp1)) (dot (clos M Scomp1) (comp S Scomp1))}.
+  * IH1 : induction on 1. intros Hmsteps2. case Hmsteps2.
+    -- HstepsSub HmstepsTail => case HstepsSub.
+      ++ HstepsShiftPrem => case HstepsShiftPrem.
+      ++ apply IH1 to *HmstepsTail. search.
+      ++ HmstepsCompS6 : apply msteps_su0_cong_compl to *HmstepsTail with S2 = Scomp1.
+         apply msteps_su0_trans to *HmstepsCompS6 _
+           with S3 = dot (clos M Scomp1) (comp S Scomp1). search.
+      ++ apply IH1 to *HmstepsTail. search.
+      ++ HaddShift => case HmstepsTail.
+         HstepsShift2 HmstepsTail2 => case HstepsShift2.
+  * apply Hdot to *HmstepsDot. search.
+
+Theorem wcomp0_to_msteps_su0 : forall S1 S2,
+    {sub S1} -> {wcomp z S1 S2} -> {msteps_su0 S1 S2}.
+intros Hsub Hwcomp. Hmsteps : apply wcomp_to_msteps_su0 to *Hsub Hwcomp.
+HcompShift : assert forall S1, {msteps_su0 (comp (shift z) S1) S2} ->
+    {msteps_su0 S1 S2}.
+* IH : induction on 1. intros Hmsteps2. case Hmsteps2.
+  - Hdisj : apply wcomp_result to *Hwcomp. case Hdisj.
+  - HstepsSub HmstepsTail => case HstepsSub.
+    + HstepsShift => case HstepsShift.
+    + apply IH to *HmstepsTail. search.
+    + search.
+    + HaddShift => case HaddShift. search.
+* apply HcompShift to *Hmsteps. search.
+
+Theorem sub_wcomp : forall N S1 S2, {sub S1} -> {wcomp N S1 S2} -> {sub S2}.
+intros Hsub Hwcomp. Hmsteps : apply wcomp_to_msteps_su0 to Hsub Hwcomp.
+Hnat : apply wcomp_nat to *Hwcomp.
+apply sub_msteps_su0 to _ *Hmsteps. search.
+
+Theorem mstep1s_split_dot : forall N M1 S1 S,
+    {mstep1s N (dot M1 S1) S} ->
+      (exists M2 S2, S = dot M2 S2 /\ {mstep1 N M1 M2} /\ {mstep1s N S1 S2}) \/
+      (exists K, S = shift K /\ {mstep1 N M1 (var K)} /\ {mstep1s N S1 (shift (s K))}).
+IH : induction on 1. intros Hmsteps. case Hmsteps.
+- search.
+- HstepSub HmstepsTail => case HstepSub.
+  + HstepM1 => Hres : apply *IH to *HmstepsTail. case Hres. search. search.
+  + HstepsS1 => Hres : apply *IH to *HmstepsTail. case Hres. search. search.
+  + case HmstepsTail.
+    * search.
+    * HstepShift HmstepsTail2 => case HstepShift.
+
+Theorem wcomp_exists : forall K S1,
+    {nat K} -> {sub S1} -> exists S2, {wcomp K S1 S2}.
+IH : induction on 2. intros HnatK Hsub. case Hsub.
+- !N HnatN => !C HaddKN : apply add_exists to *HnatK with B = N. search.
+- HtmM HsubS => case HnatK.
+  + search.
+  + HnatSub => !S2 HwcompS : apply IH to *HnatSub *HsubS. search.
+- HsubS1 HsubS2 => !Smid HwcompK : apply IH to HnatK HsubS1.
+  Hres : apply wcomp_result to HwcompK. case Hres.
+  + !N HeqSmid => Hmsteps : apply wcomp_to_msteps_su0 to HsubS1 HwcompK.
+    HsubSmid : apply sub_msteps_su0 to _ *Hmsteps.
+    HnatSmid : case HsubSmid.
+    Hexists2 : apply IH to *HnatSmid *HsubS2. search.
+  + !M !S HeqSmid => search.
+
+Theorem lemma_comp_shift : forall K S1 S2,
+    {msteps_su0 (comp (shift K) S1) S2} ->
+      ((exists N, S2 = shift N) \/ (exists M S, S2 = dot M S)) ->
+      {msteps_su0 (dot (clos (var K) S1) (comp (shift (s K)) S1)) S2}.
+IH : induction on 1. intros Hmsteps Hdisj. case Hmsteps.
+- case Hdisj.
+- !S1 HstepsSub HmstepsTail => case HstepsSub.
+  + HstepsShift => case HstepsShift.
+  + HstepsS1 => HmstepsIH : apply IH to *HmstepsTail *Hdisj. search.
+  + backchain msteps_su0_trans
+      with S2 = dot (clos (var z) S2) (comp (shift (s z)) S1).
+    backchain msteps_su0_cong_dotl. backchain mstep_su0_cong_closr.
+    backchain msteps_su0_trans
+      with S2 = dot (clos (var z) S2) (comp (shift (s z)) S2).
+    backchain msteps_su0_cong_dotr. backchain msteps_su0_cong_compr.
+    case Hdisj. search. search.
+  + apply IH to *HmstepsTail *Hdisj. search.
+  + HaddShift => search.
+
+Theorem lemma_wcomp_shift : forall N K S1 S2,
+    {nat N} -> {sub S1} -> {wcomp K S1 S2} ->
+      {mstep1s N (dot (clos (var K) S1) (comp (shift (s K)) S1)) S2}.
+intros Hnat Hsub Hwcomp.
+Hmsteps : apply wcomp_to_msteps_su0 to *Hsub Hwcomp.
+Hres : apply wcomp_result to *Hwcomp.
+Hmsteps2 : apply lemma_comp_shift to *Hmsteps *Hres.
+Hmstep1s : apply msteps_su0_to_mstep1s to *Hnat *Hmsteps2. search.
+
+Theorem mstep1_clo_to_mstep1 : forall N M1 M2, {mstep1_clo N M1 M2} -> {mstep1 N M1 M2}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail. search.
+
+Theorem mstep1s_clo_to_mstep1s : forall N S1 S2, {mstep1s_clo N S1 S2} -> {mstep1s N S1 S2}.
+IH : induction on 1. intros Hmstep. case Hmstep.
+- search.
+- HstepSub HmstepTail => apply *IH to *HmstepTail. search.
+Define
+    mstep1_cong_search : nat -> tm -> tm -> prop,
+    mstep1s_cong_search : nat -> sub -> sub -> prop by
+  mstep1_cong_search (s N) (clos M S) (clos M' S') :=
+      mstep1_cong_search (s N) M M' /\ mstep1s_cong_search N S S' ;
+  mstep1_cong_search N (app M1 M2) (app M1' M2') :=
+      mstep1_cong_search N M1 M1' /\ mstep1_cong_search N M2 M2' ;
+  mstep1_cong_search N (lam M) (lam M') := mstep1_cong_search N M M' ;
+  mstep1_cong_search (s N) M M' := mstep1_cong_search N M M' ;
+  mstep1_cong_search N M M' := {mstep1 N M M'} ;
+  mstep1_cong_search N M M' := {mstep1_clo N M M'} ;
+  mstep1s_cong_search N (dot M S) (dot M' S') :=
+      mstep1_cong_search N M M' /\ mstep1s_cong_search N S S' ;
+  mstep1s_cong_search N (comp S1 S2) (comp S1' S2') :=
+      mstep1s_cong_search N S1 S1' /\ mstep1s_cong_search N S2 S2' ;
+  mstep1s_cong_search (s N) S S' := mstep1s_cong_search N S S' ;
+  mstep1s_cong_search N S S' := {mstep1s N S S'} ;
+  mstep1s_cong_search N S S' := {mstep1s_clo N S S'}.
+
+Theorem mstep1_cong_search_apply_ext :
+    (forall N M M', mstep1_cong_search N M M' -> {mstep1 N M M'}) /\
+    (forall N S S', mstep1s_cong_search N S S' -> {mstep1s N S S'}).
+IH IH1 : induction on 1 1. split.
+- intros Hsearch. case Hsearch.
+  + !S' !M'1 !S !_ !_ HsearchM HsearchS => apply IH to *HsearchM.
+    apply IH1 to *HsearchS.
+    backchain mstep1_trans with M2 = clos M'1 S. backchain mstep1_cong_closl.
+    backchain mstep1_cong_closr.
+  + !M2' !M1' !M2 !M1 HsearchM1 HsearchM2 => apply IH to *HsearchM1.
+    apply IH to *HsearchM2.
+    backchain mstep1_trans with M2 = app M1' M2. backchain mstep1_cong_appl.
+    backchain mstep1_cong_appr.
+  + HsearchM => apply IH to *HsearchM. backchain mstep1_cong_lam.
+  + HsearchM => apply IH to *HsearchM. backchain mstep1_inc.
+  + search.
+  + backchain mstep1_clo_to_mstep1.
+- intros Hsearch. case Hsearch.
+  + !S'1 !_ !_ !M HsearchM HsearchS => apply IH to *HsearchM.
+    apply IH1 to *HsearchS.
+    backchain mstep1s_trans with S2 = dot M S'1. backchain mstep1s_cong_dotr.
+    backchain mstep1s_cong_dotl.
+  + !S2' !S1' !S2 !S1 HsearchS1 HsearchS2 => apply IH1 to *HsearchS1.
+    apply IH1 to *HsearchS2.
+    backchain mstep1s_trans with S2 = comp S1' S2. backchain mstep1s_cong_compl.
+    backchain mstep1s_cong_compr.
+  + HsearchS => apply IH1 to *HsearchS. backchain mstep1s_inc.
+  + search.
+  + backchain mstep1s_clo_to_mstep1s.
+Split mstep1_cong_search_apply_ext as mstep1_cong_search_apply, mstep1s_cong_search_apply.
+
+Theorem commute_wcomp_step1 : forall K C N T S1 S2 S1',
+    {nat K} -> {sub S1} -> {nat N} -> {step1s C N T S1 S2} -> {wcomp K S1 S1'} ->
+      exists S2', {wcomp K S2 S2'} /\ {mstep1s (s N) S1' S2'}.
+IH : induction on 4. intros HnatK Hsub HnatN Hsteps Hwcomp. case Hsteps.
+- HstepM1 => case Hwcomp.
+  + HstepInc : apply step1_inc to *HstepM1. search.
+  + search.
+- HstepsS1 => case Hwcomp.
+  + HstepsInc : apply step1s_inc to *HstepsS1. search.
+  + HwcompPrem => HnatSub : case HnatK. HtmM HsubS : case Hsub.
+    apply IH to *HnatSub *HsubS *HnatN *HstepsS1 *HwcompPrem. search.
+- case Hwcomp.
+  + search.
+  + HwcompPrem => HaddPrem : case HwcompPrem.
+    apply add_twiddle to *HaddPrem. search.
+- !S1'1 !S4 !S3 HstepsS4 => case Hwcomp.
+  + HwcompA HwcompB => HsubS4e HsubS3e : case Hsub.
+    !Smid HwcompSmid HmstepsSmid : apply IH to *HnatK *HsubS4e *HnatN *HstepsS4 *HwcompA.
+    case HwcompSmid.
+    * HaddSmid => case HmstepsSmid. exists S1'. split. search. search.
+      ** HstepShift Htail2 => case HstepShift.
+    * HstepShift HmstepsTail2 : case HmstepsSmid. case HstepShift.
+    * HstepShift HmstepsTail2 : case HmstepsSmid. search. case HstepShift.
+    * HstepShift HmstepsTail2 : case HmstepsSmid. search. case HstepShift.
+    * HstepShift HmstepsTail2 : case HmstepsSmid. case HstepShift.
+  + !S !M HwcompDot => HsubS4e HsubS3e : case Hsub.
+    !Smid HwcompSmid HmstepsSmid : apply IH to *HnatK HsubS4e HnatN *HstepsS4 HwcompDot.
+    Hsplit : apply mstep1s_split_dot to HmstepsSmid.
+    case Hsplit.
+    * !M2 !S5 HeqSmid HmstepM2 HmstepsS5 => exists dot (clos M2 S3) (comp S5 S3).
+      split. search. backchain mstep1s_cong_search_apply.
+    * !K1 HeqSmid HmstepVar HmstepsShift => HsubDotMS : apply sub_wcomp to *HsubS4e *HwcompDot.
+      HsubSmid : apply sub_mstep1s to *HsubDotMS *HmstepsSmid.
+      HnatK1 : case HsubSmid.
+      !S5 HwcompS5 : apply wcomp_exists to *HnatK1 HsubS3e.
+      exists S5. split.
+      -- search.
+      -- apply lemma_wcomp_shift to _ _ *HwcompS5 with N = s N.
+         backchain mstep1s_trans
+           with S2 = dot (clos (var K1) S3) (comp (shift (s K1)) S3).
+         backchain mstep1s_cong_search_apply.
+- HstepsS2 => case Hwcomp.
+  + HwcompA HwcompB => HsubS1e HsubS2e : case Hsub.
+    HnatN2 : apply wcomp_nat to HwcompB.
+    apply IH to _ *HsubS2e *HnatN *HstepsS2 HwcompB. search.
+  + HwcompDot => HstepsInc : apply step1s_inc to HstepsS2. search.
+- case Hwcomp.
+  + HwcompShiftz HwcompS1 => HaddPrem : case HwcompShiftz.
+    HaddComm : apply add_comm to _ *HaddPrem.
+    case HaddComm. search.
+  + HwcompDot => case HwcompDot.
+- case Hwcomp.
+  + HwcompA HwcompB => HwcompPrem : case HwcompA. search.
+  + HwcompDot => case HwcompDot. search. search.
+- case Hwcomp.
+  + HwcompA HwcompB => HaddPrem : case HwcompA. case HwcompB.
+    * case HaddPrem.
+    * apply add_inv_step to *HaddPrem. search.
+  + HwcompDot => case HwcompDot.
+- HaddSteps => case Hwcomp.
+  + HwcompA HwcompB => HaddA : case HwcompA. HaddB : case HwcompB.
+    HaddAssoc : apply add_assoc to *HaddA *HaddB *HaddSteps. search.
+  + HwcompDot => case HwcompDot.
+- case Hwcomp.
+  + HwcompA HwcompB => case HwcompA. search.
+  + HwcompDot => case HwcompDot. search. search.
+
+Theorem commute_wcomp_mstep1 : forall K N S1 S2 S1',
+    {nat K} -> {sub S1} -> {nat N} -> {mstep1s N S1 S2} -> {wcomp K S1 S1'} ->
+      exists S2', {wcomp K S2 S2'} /\ {mstep1s (s N) S1' S2'}.
+IH : induction on 4. intros HnatK Hsub HnatN Hmsteps Hwcomp. case Hmsteps.
+- search.
+- HstepSub HmstepsTail => !S2' HwcompS2' HmstepsS1' : apply commute_wcomp_step1 to _ _ _ HstepSub *Hwcomp.
+  HsubS2 : apply sub_step1s to *Hsub *HstepSub.
+  !S2'' HwcompS2'' HmstepsS2'' : apply IH to _ *HsubS2 _ *HmstepsTail *HwcompS2'.
+  HmstepsTrans : apply mstep1s_trans to *HmstepsS1' *HmstepsS2''. search.
+
+Theorem mstep1s_split_dot2 : forall N S M2 S2,
+    {nat N} -> {sub S} -> {mstep1s N S (dot M2 S2)} ->
+      exists M1 S1, {msteps_su0 S (dot M1 S1)} /\ {mstep1 (s N) M1 M2} /\ {mstep1s (s N) S1 S2}.
+intros Hnat Hsub Hmsteps.
+!Sw HwcompSw : apply wcomp_exists to _ Hsub with K = z.
+!S2' HwcompS2' HmstepsSw : apply commute_wcomp_mstep1 to _ _ _ *Hmsteps HwcompSw.
+Hres : apply wcomp_result to HwcompSw. case Hres.
+- !N HeqSw => case HwcompS2'.
+  HstepShift Htail : case HmstepsSw. case HstepShift.
+- !M1 !S1 HeqSw => case HwcompS2'.
+  HmstepsSw0 : apply wcomp0_to_msteps_su0 to *Hsub *HwcompSw.
+  Hsplit : apply mstep1s_split_dot to *HmstepsSw.
+  case Hsplit.
+  + !M1' !S1' HeqS2' HmstepM1' HmstepsS1' => search.
+
+Theorem mstep1s_split_shift2 : forall N S K,
+    {nat N} -> {sub S} -> {mstep1s N S (shift K)} ->
+      {msteps_su0 S (shift K)} \/
+      (exists M1 S1, {msteps_su0 S (dot M1 S1)} /\
+        {mstep1 (s N) M1 (var K)} /\ {mstep1s (s N) S1 (shift (s K))}).
+intros Hnat Hsub Hmsteps.
+!Sw HwcompSw : apply wcomp_exists to _ Hsub with K = z.
+!S2' HwcompS2' HmstepsSw : apply commute_wcomp_mstep1 to _ _ _ *Hmsteps HwcompSw.
+Hres : apply wcomp_result to HwcompSw.
+HmstepsSw0 : apply wcomp0_to_msteps_su0 to *Hsub *HwcompSw.
+case Hres.
+- !N HeqSw => left. HaddZ : case HwcompS2'.
+  case HaddZ. HstepShift Htail : case HmstepsSw. search. case HstepShift.
+- !M1 !S1 HeqSw => right.
+  Hsplit : apply mstep1s_split_dot to *HmstepsSw.
+  case Hsplit.
+  + !M2 !S2 HeqS2' HmstepM2 HmstepsS2 => case HwcompS2'.
+  + !K' HeqS2' HmstepVar HmstepsShift => HaddZ : case HwcompS2'.
+    case HaddZ. search.
+
+Theorem commute_clo_noc : forall M1 M2 M3 N T,
+    {nat N} -> {tm M1} -> {mstep1_clo (s N) M1 M2} -> {step1 noc z T M2 M3} ->
+      exists M, {mstep M1 M} /\ {mstep1 (s (s N)) M M3}.
+IH : induction on 4. intros Hnat Htm HmstepClo Hstep. case Hstep.
+- HstepSub => !M1e !S1e Hmstep1 Hmsteps1 : apply mstep1_clo_split_clos to *HmstepClo.
+  !HexM HmstepHex Hmstep1Hex : apply IH to _ _ *Hmstep1 *HstepSub.
+  case Htm. search.
+  apply mstep_cong_closl to *HmstepHex with S = S1e.
+  exists clos HexM S1e. split. search.
+  backchain mstep1_cong_search_apply.
+- HstepSub => !M1a !M1b HmstepA HmstepB : apply mstep1_clo_split_app to *HmstepClo.
+  !HexM HmstepHex Hmstep1Hex : apply IH to _ _ *HmstepA *HstepSub.
+  case Htm. search.
+  apply mstep_cong_appl to *HmstepHex with N = M1b.
+  exists app HexM M1b. split. search.
+  backchain mstep1_cong_search_apply.
+- HstepSub => !M1a !M1b HmstepA HmstepB : apply mstep1_clo_split_app to *HmstepClo.
+  !HexM HmstepHex Hmstep1Hex : apply IH to _ _ *HmstepB *HstepSub.
+  case Htm. search.
+  apply mstep_cong_appr to *HmstepHex with M = M1a.
+  exists app M1a HexM. split. search.
+  backchain mstep1_cong_search_apply.
+- HstepSub => !M1b Hmstep1 : apply mstep1_clo_split_lam to *HmstepClo.
+  !HexM HmstepHex Hmstep1Hex : apply IH to _ _ *Hmstep1 *HstepSub.
+  case Htm. search.
+  HmstepLam : apply mstep_cong_lam to *HmstepHex.
+  Hmstep1Lam : apply mstep1_cong_lam to *Hmstep1Hex.
+  exists lam HexM. search.
+- !M1a !M1b HmstepA HmstepB : apply mstep1_clo_split_app to *HmstepClo.
+  !M1a' HmstepA' : apply mstep1_clo_split_lam to *HmstepA.
+  exists clos M1a' (dot M1b (shift z)). split. search.
+  backchain mstep1_cong_search_apply.
+- !M1e !S1e Hmstep1 Hmsteps1 : apply mstep1_clo_split_clos to *HmstepClo.
+  HeqC : apply mstep1_clo_split_c to *Hmstep1. search.
+- !M1e !S1e Hmstep1 Hmsteps1 : apply mstep1_clo_split_clos to *HmstepClo.
+  HeqVar : apply mstep1_clo_split_var to *Hmstep1.
+  !M5 !S5 Hmsteps0 HmstepM5 HmstepsS5 : apply mstep1s_split_dot2 to _ _ *Hmsteps1.
+  case Htm. search.
+  exists M5. split.
+  !Smid Hsteps1e HmstepsTail0 : case Hmsteps0.
+  * search.
+  * Hmsteps1e : assert {msteps_su0 S1e Smid}.
+    HmstepCloSmid : apply mstep0_cong_closr to *Hmsteps1e with M = var z.
+    Hmstep0All : apply mstep0_trans to *HmstepCloSmid _ with M3 = M5.
+    Hmstep0Mid : apply mstep0_cong_closr to *HmstepsTail0 with M = var z.
+    Hmstep0Dot : assert {mstep0 (clos (var z) (dot M5 S5)) M5}.
+    Hmstep0Trans : apply mstep0_trans to *Hmstep0Mid *Hmstep0Dot.
+    search.
+    case Hmstep0All. case HmstepsTail0. search 10.
+    HmstepsSmid : assert {msteps_su0 Smid (dot (clos (var z) S1e) S5)}.
+    Hmstep0Mid2 : apply mstep0_cong_closr to *HmstepsSmid with M = var z.
+    Hmstep0Dot2 : assert {mstep0 (clos (var z) (dot (clos (var z) S1e) S5)) (clos (var z) S1e)}.
+    Hmstep0Trans2 : apply mstep0_trans to *Hmstep0Mid2 *Hmstep0Dot2.
+    HstepMid : assert {step su (clos (var z) S1e) (clos (var z) Smid)}.
+    search. search.
+  * apply mstep1_inc to *HmstepM5. search.
+- !_ !N2 !_ => !M1e !S1e Hmstep1 Hmsteps1 : apply mstep1_clo_split_clos to *HmstepClo.
+  HeqVar : apply mstep1_clo_split_var to *Hmstep1.
+  !M5 !S5 Hmsteps0 HmstepM5 HmstepsS5 : apply mstep1s_split_dot2 to _ _ *Hmsteps1.
+  case Htm. search.
+  exists clos (var N2) S5. split.
+  !Smid Hsteps1e HmstepsTail0 : case Hmsteps0.
+  * search.
+  * Hmsteps1e : assert {msteps_su0 S1e Smid}.
+    HmstepCloSmid : apply mstep0_cong_closr to *Hmsteps1e with M = var (s N2).
+    Hmstep0All : apply mstep0_trans to *HmstepCloSmid _ with M3 = clos (var N2) S5.
+    Hmstep0Mid : apply mstep0_cong_closr to *HmstepsTail0 with M = var (s N2).
+    Hmstep0Dot : assert {mstep0 (clos (var (s N2)) (dot M5 S5)) (clos (var N2) S5)}.
+    Hmstep0Trans : apply mstep0_trans to *Hmstep0Mid *Hmstep0Dot.
+    search.
+    case Hmstep0All. search.
+  * apply mstep1_cong_closr to *HmstepsS5 with M = var N2. search.
+- !N3 !N2 !N1 Hadd => !M1e !S1e Hmstep1 Hmsteps1 : apply mstep1_clo_split_clos to *HmstepClo.
+  HeqVar : apply mstep1_clo_split_var to *Hmstep1.
+  HtmVar HsubS1e : case Htm.
+  HsplitShift : apply mstep1s_split_shift2 to _ *HsubS1e *Hmsteps1.
+  case HsplitShift.
+  + HmstepsShift => exists var N3.
+    split.
+    !Smid Hsteps1e HmstepsTail0 : case HmstepsShift.
+    * search.
+    * Hmsteps1e : assert {msteps_su0 S1e Smid}.
+      HmstepCloSmid : apply mstep0_cong_closr to *Hmsteps1e with M = var N1.
+      Hmstep0All : apply mstep0_trans to *HmstepCloSmid _ with M3 = var N3.
+      Hmstep0Mid : apply mstep0_cong_closr to *HmstepsTail0 with M = var N1.
+      Hmstep0Dot : assert {mstep0 (clos (var N1) (shift N2)) (var N3)}.
+      Hmstep0Trans : apply mstep0_trans to *Hmstep0Mid *Hmstep0Dot.
+      search.
+      case Hmstep0All. search.
+    * search.
+  + !M5 !S5 HmstepsDot HmstepVar HmstepsShiftS => case Hadd.
+    * !M4 !_ !_ Hstep1Var Hmstep1TailVar : case HmstepVar. exists M5. split.
+      !Smid Hsteps1e HmstepsTail0 : case HmstepsDot.
+      -- search.
+      -- Hmsteps1e : assert {msteps_su0 S1e Smid}.
+        HmstepCloSmid : apply mstep0_cong_closr to *Hmsteps1e with M = var z.
+        Hmstep0All : apply mstep0_trans to *HmstepCloSmid _ with M3 = M5.
+        Hmstep0Mid : apply mstep0_cong_closr to *HmstepsTail0 with M = var z.
+        Hmstep0Dot : assert {mstep0 (clos (var z) (dot M5 S5)) M5}.
+        Hmstep0Trans : apply mstep0_trans to *Hmstep0Mid *Hmstep0Dot.
+        search.
+        case Hmstep0All. case HmstepsTail0. search 10. search.
+      -- backchain mstep1_inc.
+      -- exists M5. split.
+        ++ !Smid Hsteps1e HmstepsTail0 : case HmstepsDot.
+           ** search.
+           ** Hmsteps1e : assert {msteps_su0 S1e Smid}.
+              HmstepCloSmid : apply mstep0_cong_closr to *Hmsteps1e with M = var z.
+              Hmstep0All : apply mstep0_trans to *HmstepCloSmid _ with M3 = M5.
+              Hmstep0Mid : apply mstep0_cong_closr to *HmstepsTail0 with M = var z.
+              Hmstep0Dot : assert {mstep0 (clos (var z) (dot M5 S5)) M5}.
+              Hmstep0Trans : apply mstep0_trans to *Hmstep0Mid *Hmstep0Dot.
+              search.
+              case Hmstep0All. case HmstepsTail0. search 10.
+              HmstepsSmid : assert {msteps_su0 Smid (dot (clos (var z) S1e) S5)}.
+              Hmstep0Mid2 : apply mstep0_cong_closr to *HmstepsSmid with M = var z.
+              Hmstep0Dot2 : assert {mstep0 (clos (var z) (dot (clos (var z) S1e) S5)) (clos (var z) S1e)}.
+              Hmstep0Trans2 : apply mstep0_trans to *Hmstep0Mid2 *Hmstep0Dot2.
+              HstepMid : assert {step su (clos (var z) S1e) (clos (var z) Smid)}.
+              search. search.
+        ++ Hstep1Inc : apply step1_inc to *Hstep1Var.
+           Hmstep1TailInc : apply mstep1_inc to *Hmstep1TailVar. search.
+    * !N3' !N1' HaddSub => exists clos (var N1') S5. split.
+      !Smid Hsteps1e HmstepsTail0 : case HmstepsDot.
+      -- search 10.
+      -- Hmsteps1e : assert {msteps_su0 S1e Smid}.
+        HmstepCloSmid : apply mstep0_cong_closr to *Hmsteps1e with M = var (s N1').
+        Hmstep0All : apply mstep0_trans to *HmstepCloSmid _ with M3 = clos (var N1') S5.
+        Hmstep0Mid : apply mstep0_cong_closr to *HmstepsTail0 with M = var (s N1').
+        Hmstep0Dot : assert {mstep0 (clos (var (s N1')) (dot M5 S5)) (clos (var N1') S5)}.
+        Hmstep0Trans : apply mstep0_trans to *Hmstep0Mid *Hmstep0Dot.
+        search.
+        case Hmstep0All. search.
+      -- Hmstep1Clos : apply mstep1_cong_closr to HmstepsShiftS with M = var N1'.
+        HaddStep : apply add_step to *HaddSub.
+        case HmstepVar.
+        Hmstep1VarStep : assert {mstep1 (s^2 N) (clos (var N1') (shift (s N2))) (var (s N3'))}.
+        Hmstep1Trans : apply mstep1_trans to *Hmstep1Clos *Hmstep1VarStep. search.
+        Hmstep1VarStep2 : assert {mstep1 (s^2 N) (clos (var N1') (shift (s N2))) (var (s N3'))}.
+        Hmstep1Trans2 : apply mstep1_trans to *Hmstep1Clos *Hmstep1VarStep2. search.
+- !M1e !S1e Hmstep1 Hmsteps1 : apply mstep1_clo_split_clos to *HmstepClo.
+  !M5 !S4 HmstepM5 HmstepsS4 : apply mstep1_clo_split_clos to *Hmstep1.
+  exists clos M5 (comp S4 S1e). split. search.
+  backchain mstep1_cong_search_apply.
+- !M1e !S1e Hmstep1 Hmsteps1 : apply mstep1_clo_split_clos to *HmstepClo.
+  !M8 !M7 HmstepM8 HmstepM7 : apply mstep1_clo_split_app to *Hmstep1.
+  exists app (clos M8 S1e) (clos M7 S1e). split. search.
+  backchain mstep1_cong_search_apply.
+- !M1e !S1e Hmstep1 Hmsteps1 : apply mstep1_clo_split_clos to *HmstepClo.
+  !M5 HmstepM5 : apply mstep1_clo_split_lam to *Hmstep1.
+  exists lam (clos M5 (dot (var z) (comp S1e (shift (s z))))). split. search.
+  backchain mstep1_cong_search_apply.
+  search 10.
+
+Theorem mstep1_split_clo_noc : forall N M1 M2,
+    {mstep1 N M1 M2} -> {mstep1_clo N M1 M2} \/
+      (exists T M1' M2', {mstep1_clo N M1 M1'} /\ {step1 noc z T M1' M2'} /\ {mstep1 N M2' M2}).
+IH : induction on 1. intros Hmstep. case Hmstep.
+- left. search.
+- HstepSub HmstepTail => Hcase : apply step1_case_C to HstepSub. case Hcase.
+  + Hres : apply IH to *HmstepTail. case Hres.
+    * left. search.
+    * right. search.
+  + right. HstepZ : apply step1_noc_N to *HstepSub with N2 = z. search.
+
+Theorem commute_clo_noc2 : forall M1 M2 M3 N T,
+    {nat N} -> {tm M1} -> sn M1 -> {mstep1_clo (s N) M1 M2} -> {step1 noc z T M2 M3} ->
+      exists M N', {mstep M1 M} /\ {nat N'} /\ {mstep1_clo (s N') M M3}.
+Hassert : assert forall M1 M2 M3 N,
+    {nat N} -> {tm M1} -> sn M1 -> {mstep0 M1 M2} -> {mstep1 (s N) M2 M3} ->
+      exists M4 N', {mstep0 M2 M4} /\ {nat N'} /\ {mstep1_clo (s N') M4 M3}.
+* IH : induction on 3. intros Hnat Htm Hsn Hmstep0 Hmstep1. case Hmstep0.
+  - HsplitRes : apply mstep1_split_clo_noc to *Hmstep1. case HsplitRes.
+    + search.
+    + !T' !M1' !M2' Hmstep1Clo HstepNoc Hmstep1Tail =>
+      !Mmid HmstepMid Hmstep1Mid : apply commute_clo_noc to _ _ *Hmstep1Clo *HstepNoc.
+      Hmstep1TailInc : apply mstep1_inc to *Hmstep1Tail.
+      Hmstep1Trans : apply mstep1_trans to *Hmstep1Mid *Hmstep1TailInc.
+      HstepMid Hmstep0Mid : case HmstepMid.
+      HsnForall : case Hsn. HsnMid : apply HsnForall to HstepMid.
+      HtmMid : apply tm_step to *Htm HstepMid.
+      !M4 !N'' Hmstep0M4 HnatN'' Hmstep1CloM4 : apply IH to _ *HtmMid *HsnMid Hmstep0Mid *Hmstep1Trans.
+      Hmstep0Trans : apply mstep0_trans to *Hmstep0Mid *Hmstep0M4. search.
+  - HstepSub HmstepTail => HsnForall : case Hsn. HsnMid : apply HsnForall to HstepSub.
+    HtmMid : apply tm_step to *Htm HstepSub.
+    Hres : apply IH to _ *HtmMid *HsnMid *HmstepTail *Hmstep1. search.
+* intros Hnat Htm Hsn HmstepClo Hstep.
+  !Mmid HmstepMid Hmstep1Mid : apply commute_clo_noc to _ _ *HmstepClo *Hstep.
+HstepMid Hmstep0Mid : case HmstepMid.
+HsnForall : case Hsn. HsnMid : apply HsnForall to HstepMid.
+HtmMid : apply tm_step to *Htm HstepMid.
+!Mfinal !N' Hmstep0Final HnatN' Hmstep1CloFinal : apply Hassert to _ *HtmMid *HsnMid Hmstep0Mid *Hmstep1Mid.
+Hmstep0Trans : apply mstep0_trans to *Hmstep0Mid *Hmstep0Final. search.
+
+Theorem mstep1_clo_inc_N : forall N1 N2 N3 M1 M2,
+    {add N1 N2 N3} -> {nat N2} -> {mstep1_clo N1 M1 M2} -> {mstep1_clo N3 M1 M2}.
+IH : induction on 2. intros Hadd Hnat Hmstep. case Hnat.
+- HaddComm : apply add_comm to _ *Hadd. case HaddComm. search.
+- HnatSub => HaddTwiddle : apply add_twiddle to *Hadd.
+  HmstepInc : apply mstep1_clo_inc to *Hmstep.
+  HmstepS : apply IH to *HaddTwiddle *HnatSub *HmstepInc. search.
+
+Theorem mstep1_clo_trans_N : forall N1 N2 M1 M2 M3,
+    {nat N1} -> {nat N2} -> {mstep1_clo N1 M1 M2} -> {mstep1_clo N2 M2 M3} ->
+      exists N3, {nat N3} /\ {mstep1_clo (s N3) M1 M3}.
+intros Hnat1 Hnat2 Hmstep1 Hmstep2.
+Hcompare : apply compare_nats to Hnat1 Hnat2. case Hcompare.
+- Hlesseq => !Ndiff HaddDiff : apply lesseq_imp_add to *Hlesseq.
+  HnatDiff : apply add_isnat3 to HaddDiff _.
+  Hmstep1' : apply mstep1_clo_inc_N to *HaddDiff _ *Hmstep1.
+  HmstepTrans : apply mstep1_clo_trans to *Hmstep1' *Hmstep2.
+  HmstepInc : apply mstep1_clo_inc to *HmstepTrans. search.
+- Hlesseq => !Ndiff HaddDiff : apply lesseq_imp_add to *Hlesseq.
+  HnatDiff : apply add_isnat3 to HaddDiff _.
+  Hmstep2Inc : apply mstep1_clo_inc to *Hmstep2.
+  Hmstep2' : apply mstep1_clo_inc_N to *HaddDiff _ *Hmstep2Inc.
+  HmstepTrans : apply mstep1_clo_trans to *Hmstep1 *Hmstep2'.
+  HmstepInc : apply mstep1_clo_inc to *HmstepTrans. search.
+
+Theorem is_sn1 : forall G A M1 M2 M3 N1 N2,
+    {nat N1} -> {nat N2} -> {ctx G} -> {of G M1 A} -> sn M1 -> {mstep0 M1 M2} ->
+      {mstep1_clo (s N1) M2 M3} -> sn1_clo N2 M3 ->
+        (forall G M A, {ctx G} -> {of G M A} -> sn1_clo N2 M) ->
+          sn1 N2 M3.
+IH : induction on 5. IH1 : induction on 8. intros Hnat1 Hnat2 Hctx Hof Hsn Hmstep0 Hmstep1Clo Hsn1Clo HallSn1.
+case Hmstep0.
+- unfold. intros !C !T !M' Hstep1.
+  HstepCase : apply step1_case_C to Hstep1. case HstepCase.
+  + Hsn1CloForall : case Hsn1Clo. Hsn1Clo' : apply Hsn1CloForall to Hstep1.
+    !N3 HnatN3 Hmstep1CloTrans : apply mstep1_clo_trans_N to _ _ *Hmstep1Clo _
+      with M3 = M'.
+    apply IH1 to _ _ _ _ *Hsn _ *Hmstep1CloTrans *Hsn1Clo' *HallSn1. search.
+  + Hstep1Z : apply step1_noc_N to *Hstep1 with N2 = z.
+    !Mmid !N' HmstepMid HnatN' Hmstep1CloMid : apply commute_clo_noc2 to _ _ Hsn Hmstep1Clo Hstep1Z.
+    Htm : apply of_tm to *Hof. search.
+    HstepMid Hmstep0Mid : case HmstepMid.
+    HsnForall : case Hsn. HsnMid : apply HsnForall to HstepMid.
+    Hof' : apply of_mstep1_clo to Hof *Hmstep1Clo.
+    HofMid : apply of_step1 to *Hof' *Hstep1Z.
+    Hsn1CloMid : apply HallSn1 to _ HofMid.
+    HofM4 : apply of_step to *Hof *HstepMid.
+    Hres : apply IH to _ _ _ *HofM4 *HsnMid *Hmstep0Mid *Hmstep1CloMid
+      *Hsn1CloMid *HallSn1. search.
+- HstepSub HmstepTail => HofMid : apply of_step to *Hof HstepSub.
+  HsnForall : case Hsn. HsnMid : apply HsnForall to HstepSub.
+  apply IH to _ _ _ *HofMid *HsnMid *HmstepTail *Hmstep1Clo *Hsn1Clo *HallSn1.
+  search.
+
+Theorem strong_tm_0 : forall M, sn M -> sn1 z M.
+IH : induction on 1. intros Hsn. unfold. intros Hstep1.
+Hstep : apply step1_to_step to *Hstep1.
+HsnForall : case Hsn. HsnNext : apply HsnForall to *Hstep.
+apply IH to *HsnNext. search.
+
+Theorem strong_sub_0 : forall S, sns S -> sn1s z S.
+IH : induction on 1. intros Hsns. unfold. intros Hstep1.
+Hstep : apply step1s_to_steps to *Hstep1.
+HsnsForall : case Hsns. HsnsNext : apply HsnsForall to *Hstep.
+apply IH to *HsnsNext. search.
+
+Theorem sn1s_dot : forall N M S,
+  sn1 N M -> sn1s N S -> sn1s N (dot M S).
+IH : induction on 1. IH1 : induction on 2. intros HsnM HsnS. unfold. intros Hsteps.
+case Hsteps.
+- HstepsSub => HsnForall : case HsnM. apply HsnForall to *HstepsSub.
+  backchain *IH.
+- HstepsSub => HsnSForall : case HsnS. apply HsnSForall to *HstepsSub.
+  backchain *IH1.
+- unfold. intros Hsteps2. case Hsteps2.
+
+Theorem sn1s_dot_inv : forall N M S2, sn1s N (dot M S2) -> sn1 N M /\ sn1s N S2.
+IH : induction on 1. intros HsnsDot. HsnsForall : case HsnsDot. split.
+- unfold. intros !C !T !M' Hstep1.
+  HstepsDot : assert {step1s C N T (dot M S2) (dot M' S2)}.
+  HsnsDotNext : apply HsnsForall to *HstepsDot. apply *IH to *HsnsDotNext.
+  search.
+- unfold. intros !C !T !S' Hstep1.
+  HstepsDot : assert {step1s C N T (dot M S2) (dot M S')}.
+  HsnsDotNext : apply HsnsForall to *HstepsDot. apply *IH to *HsnsDotNext.
+  search.
+Define sn1s_ext : nat -> sub -> prop,
+    sn1s_struct : nat -> sub -> prop by
+  sn1s_ext N S := sn1s_struct N S /\ forall C T S', {step1s C N T S S'} -> sn1s_ext N S' ;
+  sn1s_struct N (shift K) ;
+  sn1s_struct N (comp S1 S2) := sn1s_ext N S1 /\ sn1s_ext N S2 ;
+  sn1s_struct N (dot M S) := sn1 N M /\ sn1s_ext N S.
+
+Theorem subsub_step1 : forall C N T S1 S2 S1',
+  subsub S1 S2 -> {step1s C N T S1 S1'} -> exists S2', subsub S1' S2' /\ {step1s C N T S2 S2'}.
+IH : induction on 1. intros Hsubsub Hsteps. case Hsubsub.
+- search.
+- HsubSub => apply *IH to *HsubSub *Hsteps. search.
+- HsubSub => apply *IH to *HsubSub *Hsteps. search.
+- HsubSub => apply *IH to *HsubSub *Hsteps. search.
+
+Theorem sn1s2sn1s_ext_sub : forall N S1 S2,
+  {sub S1} -> subsub S1 S2 -> sn1s N S2 ->
+    (forall C T S', {step1s C N T S1 S'} -> sn1s_ext N S') /\ sn1s_struct N S1.
+IH : induction on 3. IH1 : induction on 1. intros Hsub Hsubsub Hsns. split*.
+- intros HstepsS1.
+  Hsubsub' Hsteps' : apply subsub_step1 to *Hsubsub HstepsS1.
+  HsnsForall : case Hsns. Hsns' : apply HsnsForall to *Hsteps'.
+  Hsub' : apply sub_step1s to *Hsub *HstepsS1.
+  HIH1 HIH2 : apply IH to *Hsub' *Hsubsub' *Hsns'. search.
+- HforallSteps => case Hsub.
+  + search.
+  + !S !_ HtmM HsubS => unfold.
+    * unfold. intros HstepM.
+      HextDotM' : apply HforallSteps to _.
+      ** HstructDot _ : case HextDotM'. HsnM' _ : case HstructDot. search.
+    * HsubsubJoin : apply subsub_join to _ *Hsubsub with S1 = S.
+      HIH1 HIH2 : apply IH1 to *HsubS *HsubsubJoin *Hsns. search.
+  + !S3 !S4 HsubA HsubB => unfold.
+    * HsubsubJoin : apply subsub_join to _ *Hsubsub with S1 = S4.
+      HIH1 HIH2 : apply IH1 to *HsubA *HsubsubJoin *Hsns. search.
+    * HsubsubJoin : apply subsub_join to _ *Hsubsub with S1 = S3.
+      HIH1 HIH2 : apply IH1 to *HsubB *HsubsubJoin *Hsns. search.
+
+Theorem sn1s2sn1s_ext : forall N S, {sub S} -> sn1s N S -> sn1s_ext N S.
+intros Hsub Hsns. Hext : apply sn1s2sn1s_ext_sub to *Hsub _ *Hsns. search.
+
+Theorem sn1s_comp_shift : forall N K S, {nat K} -> sn1s N S -> sn1s N (comp (shift K) S).
+IH : induction on 1. IH1 : induction on 2. intros Hnat Hsns. unfold. intros Hsteps.
+case Hsteps.
+- HstepsSub => case HstepsSub.
+- HstepsSub => HsnsForall : case Hsns. apply HsnsForall to *HstepsSub.
+  backchain *IH1.
+- search.
+- _ HstepsSub => case Hnat. apply sn1s_dot_inv to *Hsns. backchain IH.
+- unfold. intros Hsteps2. case Hsteps2.
+
+Theorem sn1s_comp : forall N S1 S2 G1 G2 G3,
+  {ctx G1} -> sn1s_ext N S1 -> {ofs G3 S1 G2} -> sn1s N S2 -> {ofs G1 S2 G3} ->
+    (forall G M A, {ctx G} -> {of G M A} -> sn1 N M) ->
+      sn1s N (comp S1 S2).
+IH : induction on 2. IH1 : induction on 4. intros Hctx HextS1 HofsS1 HsnsS2 HofsS2 HallSn1.
+unfold. intros Hsteps. case Hsteps.
+- HstepsSub => _ HextForall : case HextS1.
+  HextS1' : apply HextForall to HstepsSub.
+  HofsS1' : apply ofs_step1s to *HofsS1 *HstepsSub. backchain *IH.
+- HstepsSub => HsnsForall : case HsnsS2. HsnsS2' : apply HsnsForall to HstepsSub.
+  HofsS2' : apply ofs_step1s to *HofsS2 *HstepsSub. backchain *IH1.
+- search.
+- !_ !M => HextStruct HextForall : case HextS1. !_ !TyA HofsA HofsB : case HofsS1.
+  HsnMExt HextS4 : case HextStruct.
+  HIH : apply IH to _ *HextS4 *HofsB *HsnsS2 HofsS2 HallSn1.
+  backchain sn1s_dot.
+  HofClos : assert {of G1 (clos M S2) TyA}.
+  HsnClos : apply HallSn1 to *Hctx *HofClos. search.
+- _ HextForall : case HextS1. HsnM HpartsS : apply sn1s_dot_inv to *HsnsS2.
+  HofsDot HofsShiftS : case HofsS1.
+  backchain sn1s_comp_shift.
+  HsubShift : apply ofs_sub to *HofsDot. case HsubShift. search.
+- unfold. intros Hsteps6. case Hsteps6.
+- HextStruct7 _ : case HextS1. HextA HextB : case HextStruct7.
+  HofsA HofsB : case HofsS1.
+  HIHS4 : apply IH to _ *HextB _ *HsnsS2 HofsS2 HallSn1.
+  apply IH to _ *HextA _ *HIHS4 _ _. search.
+
+Theorem strong_N : forall N, {nat N} ->
+    (forall G M A, {ctx G} -> {of G M A} -> sn1 N M) /\
+    (forall G S G', {ctx G} -> {ofs G S G'} -> sn1s N S).
+IH : induction on 1. intros Hnat. case Hnat.
+- split.
+  + intros Hctx Hof. HsnM : apply strong_tm to *Hctx *Hof. backchain strong_tm_0.
+  + intros Hctx Hofs. Hsns : apply strong_sub to *Hctx *Hofs. backchain strong_sub_0.
+- HnatSub => HIH1 HIH2 : apply IH to HnatSub. split*.
+  + intros Hctx Hof.
+    Hsn1Clo : apply is_sn1_clo to HIH2 Hctx Hof.
+    HsnM : apply strong_tm to Hctx Hof.
+    HisSn1 : apply is_sn1 to _ _ _ *Hof *HsnM _ _ *Hsn1Clo _ with N1 = z, M2 = M.
+    * intros Hctx2 Hof2. Hsn1Clo2 : apply is_sn1_clo to *HIH2 *Hctx2 *Hof2. search.
+    * search.
+  + Hsn1All => IH1 : induction on 2. intros Hctx Hofs. case Hofs.
+    * unfold. intros Hstep. case Hstep.
+    * unfold. intros Hstep. case Hstep.
+    * HofM HofsS => Hsn1M : apply Hsn1All to Hctx *HofM.
+      Hsn1sS : apply IH1 to *Hctx *HofsS. backchain sn1s_dot.
+    * HofsS2 HofsS1 => HctxMid : apply ofs_ctx to Hctx HofsS2.
+      Hsn1sS2 : apply IH1 to Hctx HofsS2.
+      Hsn1sS1 : apply IH1 to *HctxMid HofsS1.
+      HsubS1 : apply ofs_sub to HofsS1.
+      HextS1 : apply sn1s2sn1s_ext to *HsubS1 *Hsn1sS1.
+      apply sn1s_comp to *Hctx *HextS1 *HofsS1 *Hsn1sS2 *HofsS2 *Hsn1All. search.

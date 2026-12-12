@@ -1,0 +1,488 @@
+Specification "sigma-strong".
+
+Import "add".
+
+% We define both a strong normalization predicate and a hereditary strong
+% normalization predicate for expressions.  The theorems esn2esn_ext_sub and
+% esn_ext2esn below prove them equivalent.  Inducting on the hereditary strong
+% normalization predicate allows us to also call the induction hypothesis on
+% subexpressions.
+
+% Strong normalization of expressions
+Define esn : exp -> prop by
+  esn S := forall S', {estep S S'} -> esn S'.
+
+% Hereditary strong normalization of expressions
+Define esn_ext : exp -> prop,
+    esn_struct : exp -> prop by
+  esn_ext S := esn_struct S /\ forall S', {estep S S'} -> esn_ext S' ;
+  esn_struct ec ;
+  esn_struct (evar N) ;
+  esn_struct (eshift N) ;
+  esn_struct (eclos S1 S2) := esn_ext S1 /\ esn_ext S2 ;
+  esn_struct (edot S1 S2) := esn_ext S1 /\ esn_ext S2 ;
+  esn_struct (elam S) := esn_ext S.
+
+Theorem subexp_join : forall S1 S2 S3,
+  {subexp S1 S2} -> {subexp S2 S3} -> {subexp S1 S3}.
+IH : induction on 2. intros HsubA HsubB. case HsubB.
+- search.
+- HsubBSub => apply *IH to *HsubA *HsubBSub. search.
+- HsubBSub => apply *IH to *HsubA *HsubBSub. search.
+- HsubBSub => apply *IH to *HsubA *HsubBSub. search.
+- HsubBSub => apply *IH to *HsubA *HsubBSub. search.
+- HsubBSub => apply *IH to *HsubA *HsubBSub. search.
+
+Theorem subexp_step : forall S1 S2 S1',
+  {subexp S1 S2} -> {estep S1 S1'} -> exists S2', {subexp S1' S2'} /\ {estep S2 S2'}.
+IH : induction on 1. intros Hsub Hstep. case Hsub.
+- search.
+- HsubSub => apply *IH to *HsubSub *Hstep. search.
+- HsubSub => apply *IH to *HsubSub *Hstep. search.
+- HsubSub => apply *IH to *HsubSub *Hstep. search.
+- HsubSub => apply *IH to *HsubSub *Hstep. search.
+- HsubSub => apply *IH to *HsubSub *Hstep. search.
+
+Theorem exp_step : forall S1 S2, {exp S1} -> {estep S1 S2} -> {exp S2}.
+IH : induction on 2. intros Hexp Hstep. case Hstep.
+- HstepSub => HexpA HexpB : case Hexp.
+  apply *IH to *HexpA *HstepSub. search.
+- HstepSub => HexpA HexpB : case Hexp.
+  apply *IH to *HexpB *HstepSub. search.
+- HstepSub => HexpA HexpB : case Hexp.
+  apply *IH to *HexpA *HstepSub. search.
+- HstepSub => HexpA HexpB : case Hexp.
+  apply *IH to *HexpB *HstepSub. search.
+- HstepSub => HexpBody : case Hexp.
+  apply *IH to *HexpBody *HstepSub. search.
+- search.
+- _ HexpDot : case Hexp. case HexpDot. search.
+- HexpVar HexpDot : case Hexp. HnatVar : case HexpVar.
+  case HexpDot. case HnatVar. search.
+- Hadd => HexpVar HexpShift : case Hexp. HnatShift : case HexpShift.
+  apply add_isnat2 to *Hadd *HnatShift. search.
+- HexpClos _ : case Hexp. case HexpClos. search.
+- HexpDot _ : case Hexp. case HexpDot. search.
+- HexpLam _ : case Hexp. case HexpLam. search 10.
+- HexpVar _ : case Hexp. case HexpVar. search.
+- case Hexp. search.
+- HexpShift HexpDot : case Hexp. HnatShift : case HexpShift.
+  case HexpDot. case HnatShift. search.
+- Hadd => _ HexpShift : case Hexp. HnatShift : case HexpShift.
+  apply add_isnat2 to *Hadd *HnatShift. search.
+
+Theorem esn2esn_ext_sub : forall S1 S2,
+  {exp S1} -> {subexp S1 S2} -> esn S2 -> esn_ext S1.
+IH : induction on 3. IH1 : induction on 1. intros Hexp Hsub Hesn. unfold.
+- case Hexp.
+  + search.
+  + search.
+  + !S !M => unfold.
+    * apply subexp_join to _ Hsub with S1 = M. backchain IH1 with S2 = S2.
+    * apply subexp_join to _ Hsub with S1 = S. backchain IH1 with S2 = S2.
+  + !M2 !M1 => unfold.
+    * apply subexp_join to _ Hsub with S1 = M1. backchain IH1 with S2 = S2.
+    * apply subexp_join to _ Hsub with S1 = M2. backchain IH1 with S2 = S2.
+  + !M => unfold. apply subexp_join to _ Hsub with S1 = M.
+    backchain IH1 with S2 = S2.
+  + search.
+- intros Hstep. HsubStep HstepSub : apply subexp_step to Hsub Hstep.
+  HesnForall : case Hesn. apply HesnForall to *HstepSub.
+  apply exp_step to *Hexp *Hstep. backchain IH.
+
+% Strong normalization and hereditary strong normalization are equivalent
+
+Theorem esn2esn_ext : forall S, {exp S} -> esn S -> esn_ext S.
+intros Hexp Hesn. backchain esn2esn_ext_sub.
+
+Theorem esn_ext2esn : forall S, esn_ext S -> esn S.
+IH : induction on 1. intros Hext. unfold. intros Hstep.
+_ HextForall : case Hext. HextStep : apply HextForall to *Hstep.
+apply *IH to *HextStep. search.
+
+% The predicate nolam E specifies that E contains no lambdas.  It also excludes
+% constants even though it doesn't really matter, but it reduces the number of
+% cases we need to consider in the proofs.
+Define nolam : exp -> prop by
+  nolam (evar N) := {nat N} ;
+  nolam (eshift N) := {nat N} ;
+  nolam (eclos V VS) := nolam V /\ nolam VS ;
+  nolam (edot V S) := nolam V /\ nolam S.
+
+Theorem nolam2exp : forall S, nolam S -> {exp S}.
+IH : induction on 1. intros Hnolam. case Hnolam.
+- search.
+- search.
+- HnolamA HnolamB => apply IH to *HnolamA. apply *IH to *HnolamB. search.
+- HnolamA HnolamB => apply IH to *HnolamA. apply *IH to *HnolamB. search.
+
+Theorem nolam_step : forall S1 S2, nolam S1 -> {estep S1 S2} -> nolam S2.
+IH : induction on 2. intros Hnolam Hstep. case Hstep.
+- HstepSub => HnolamA HnolamB : case Hnolam.
+  apply *IH to *HnolamA *HstepSub. search.
+- HstepSub => HnolamA HnolamB : case Hnolam.
+  apply *IH to *HnolamB *HstepSub. search.
+- HstepSub => HnolamA HnolamB : case Hnolam.
+  apply *IH to *HnolamA *HstepSub. search.
+- HstepSub => HnolamA HnolamB : case Hnolam.
+  apply *IH to *HnolamB *HstepSub. search.
+- case Hnolam.
+- HnolamEc _ : case Hnolam. case HnolamEc.
+- _ HnolamDot : case Hnolam. case HnolamDot. search.
+- HnolamVar HnolamDot : case Hnolam. HnatVar : case HnolamVar.
+  case HnolamDot. case HnatVar. search.
+- Hadd => _ HnolamShift : case Hnolam. case HnolamShift.
+  apply add_isnat2 to *Hadd _. search.
+- HnolamClos _ : case Hnolam. case HnolamClos. search.
+- HnolamDot _ : case Hnolam. case HnolamDot. search.
+- HnolamLam _ : case Hnolam. case HnolamLam.
+- HnolamVar _ : case Hnolam. case HnolamVar. search.
+- case Hnolam. search.
+- HnolamShift HnolamDot : case Hnolam. HnatShift : case HnolamShift.
+  case HnolamDot. case HnatShift. search.
+- Hadd => _ HnolamShift : case Hnolam. case HnolamShift.
+  apply add_isnat2 to *Hadd _. search.
+
+Theorem esn_dot : forall S1 S2, esn S1 -> esn S2 -> esn (edot S1 S2).
+IH : induction on 1. IH1 : induction on 2. intros HesnA HesnB. unfold. intros Hstep.
+case Hstep.
+- HstepSub => HesnAForall : case HesnA. apply HesnAForall to *HstepSub.
+  backchain *IH.
+- HstepSub => HesnBForall : case HesnB. apply HesnBForall to *HstepSub.
+  backchain *IH1.
+- unfold. intros Hstep2. case Hstep2.
+
+Theorem esn_dot_inv : forall S1 S2, esn (edot S1 S2) -> esn S1 /\ esn S2.
+IH : induction on 1. intros HesnDot. HesnForall : case HesnDot. split.
+- unfold. intros !S' Hstep. HstepDot : assert {estep (edot S1 S2) (edot S' S2)}.
+  HesnDotStep : apply HesnForall to *HstepDot. apply *IH to *HesnDotStep. search.
+- unfold. intros !S' Hstep. HstepDot : assert {estep (edot S1 S2) (edot S1 S')}.
+  HesnDotStep : apply HesnForall to *HstepDot. apply *IH to *HesnDotStep. search.
+
+Theorem esn_clos_var : forall N S, {nat N} -> esn S -> esn (eclos (evar N) S).
+IH : induction on 1. IH1 : induction on 2. intros Hnat Hesn. unfold. intros Hstep.
+case Hstep.
+- HstepSub => case HstepSub.
+- HstepSub => HesnForall : case Hesn. apply HesnForall to *HstepSub.
+  backchain *IH1.
+- apply esn_dot_inv to *Hesn. search.
+- case Hnat. apply esn_dot_inv to *Hesn. backchain *IH.
+- unfold. intros Hstep2. case Hstep2.
+
+Theorem esn_clos_shift : forall N S, {nat N} -> esn S -> esn (eclos (eshift N) S).
+IH : induction on 1. IH1 : induction on 2. intros Hnat Hesn. unfold. intros Hstep.
+case Hstep.
+- HstepSub => case HstepSub.
+- HstepSub => HesnForall : case Hesn. apply HesnForall to *HstepSub.
+  backchain *IH1.
+- search.
+- case Hnat. apply esn_dot_inv to *Hesn. backchain *IH.
+- unfold. intros Hstep2. case Hstep2.
+
+Theorem esn_lam : forall S, esn S -> esn (elam S).
+IH : induction on 1. intros Hesn. HesnForall : case Hesn. unfold. intros Hstep.
+HstepSub : case Hstep. apply HesnForall to *HstepSub. backchain *IH.
+
+% Strong normalization of lambda-free closures
+
+Theorem esn_clos_nolam : forall S1 S2,
+  esn_ext S1 -> nolam S1 -> esn S2 -> esn (eclos S1 S2).
+IH : induction on 1. IH1 : induction on 3. intros HesnExt Hnolam Hesn. unfold.
+intros Hstep. case Hstep.
+- HstepSub => _ HesnExtForall : case HesnExt.
+  apply HesnExtForall to HstepSub. apply nolam_step to *Hnolam *HstepSub.
+  backchain *IH.
+- HstepSub => HesnForall : case Hesn. apply HesnForall to *HstepSub.
+  backchain *IH1.
+- unfold. intros Hstep2. case Hstep2.
+- apply esn_dot_inv to *Hesn. search.
+- _ HesnS : apply esn_dot_inv to *Hesn. HnatVar : case Hnolam. case HnatVar.
+  case HesnS. backchain esn_clos_var.
+- unfold. intros Hstep2. case Hstep2.
+- HesnExtStruct HesnExtForall : case HesnExt. HnolamM HnolamS : case Hnolam.
+  HesnExtM HesnExtS : case HesnExtStruct.
+  HesnClosS : apply IH to *HesnExtS *HnolamS *Hesn.
+  apply *IH to *HesnExtM *HnolamM *HesnClosS. search.
+- HesnExtStruct HesnExtForall : case HesnExt. HnolamM HnolamN : case Hnolam.
+  HesnExtM HesnExtN : case HesnExtStruct.
+  apply IH to *HesnExtM *HnolamM Hesn.
+  apply *IH to *HesnExtN *HnolamN *Hesn. backchain esn_dot.
+- case Hnolam.
+- search.
+- _ HesnS : apply esn_dot_inv to *Hesn. HnatShift : case Hnolam. case HnatShift.
+  case HesnS. backchain esn_clos_shift.
+- unfold. intros Hstep2. case Hstep2.
+
+% Strong normalization of lambda-free expressions
+
+Theorem nolam_esn : forall S, nolam S -> esn S.
+IH : induction on 1. intros Hnolam. case Hnolam.
+- unfold. intros Hstep. case Hstep.
+- unfold. intros Hstep. case Hstep.
+- HnolamA HnolamB => apply IH to HnolamA. apply *IH to *HnolamB.
+  backchain esn_clos_nolam. backchain esn2esn_ext. backchain nolam2exp.
+- HnolamA HnolamB => apply IH to *HnolamA. apply *IH to *HnolamB.
+  backchain esn_dot.
+
+% Simulation relation containing M ~ M and S ~ (eclos S (eshift (s z)))
+% such that whenever M1 ~ M2 and M2 --> M2' then
+% either there exists M1' with M1 --> M1' and M1' ~ M2' (a sync step)
+% or M1 ~ M2' (a zero-step)
+Define exp_under_shift : exp -> exp -> prop by
+  exp_under_shift ec ec ;
+  exp_under_shift V1 V2 := nolam V1 /\ nolam V2 ;
+  exp_under_shift (eclos M S) (eclos M S') := exp_under_shift S S' ;
+  exp_under_shift (edot M1 M2) (edot M1' M2') := exp_under_shift M1 M1' /\ exp_under_shift M2 M2' ;
+  exp_under_shift (elam M) (elam M') := exp_under_shift M M' ;
+  exp_under_shift M (eclos M S) := nolam S ;
+  exp_under_shift (eclos M S) (eclos M' S) := exp_under_shift M M' /\ nolam S.
+
+Theorem exp_exp_under_shift : forall S1 S2,
+  {exp S1} -> exp_under_shift S1 S2 -> {exp S2}.
+IH : induction on 2. intros Hexp Hunder. case Hunder.
+- search.
+- HnolamA HnolamB => backchain nolam2exp.
+- HunderSub => case Hexp. apply *IH to _ *HunderSub. search.
+- HunderA HunderB => case Hexp. apply IH to _ *HunderA.
+  apply *IH to _ *HunderB. search.
+- HunderSub => case Hexp. apply *IH to _ *HunderSub. search.
+- HnolamS => apply nolam2exp to *HnolamS. search.
+- HunderM HnolamS => case Hexp. apply *IH to _ *HunderM. search.
+
+Theorem under_shift_refl : forall M, {exp M} -> exp_under_shift M M.
+IH : induction on 1. intros Hexp. case Hexp.
+- search.
+- search.
+- HexpA HexpB => apply IH to *HexpA. apply *IH to *HexpB. search.
+- HexpA HexpB => apply IH to *HexpA. apply *IH to *HexpB. search.
+- HexpBody => apply *IH to *HexpBody. search.
+- search.
+
+% An inductive characterization of
+% (1) that M1 ~ M2 is a simulation (as described above) and
+% (2) that sequences of zero-steps are strongly normalizing
+% (see Theorem is_esn_rel_under_shift below)
+% This means that when M1 ~ M2 and M1 is strongly normalizing then M2
+% is also strongly normalizing (Theorem exp_under_shift_esn below)
+Define esn_rel_under_shift : exp -> exp -> prop by
+  esn_rel_under_shift M' M := exp_under_shift M' M /\
+      forall M2, {estep M M2} ->
+        (exists M'2, {estep M' M'2} /\ exp_under_shift M'2 M2) \/
+        esn_rel_under_shift M' M2.
+
+Theorem nolam2esn_rel_under_shift' : forall M M',
+  nolam M -> nolam M' -> esn M' -> esn_rel_under_shift M M'.
+IH : induction on 3. intros HnolamM HnolamM' Hesn. unfold. search. intros Hstep.
+HesnForall : case Hesn. apply HesnForall to Hstep.
+apply nolam_step to _ *Hstep. right. backchain *IH.
+
+Theorem nolam2esn_rel_under_shift : forall M M',
+  nolam M -> nolam M' -> esn_rel_under_shift M M'.
+intros HnolamM HnolamM'. apply nolam_esn to HnolamM'.
+backchain nolam2esn_rel_under_shift'.
+
+Theorem lemma_esn_rel_cong_clos_right : forall M S S',
+  {exp S} -> {exp S'} -> {exp M} -> esn_rel_under_shift S S'
+    -> esn_rel_under_shift (eclos M S) (eclos M S').
+IH : induction on 4. intros HexpS HexpS' HexpM Hrel.
+Hunder HrelForall : case Hrel. unfold. search. intros Hstep. case Hstep.
+- left. search.
+- HstepSub => HrelStep : apply HrelForall to HstepSub. case HrelStep.
+  + left. search.
+  + right. apply exp_step to _ *HstepSub. backchain *IH.
+- left. search.
+- case Hunder.
+  + HnolamS HnolamDot => right. case HexpS'. case HnolamDot.
+    backchain nolam2esn_rel_under_shift.
+  + left. search.
+- case Hunder.
+  + HnolamS HnolamDot => right. case HexpS'. case HnolamDot.
+    HnatM : case HexpM. case HnatM. backchain nolam2esn_rel_under_shift.
+  + left. search.
+- Hadd => case HexpS'. apply add_isnat2 to *Hadd _. right. case Hunder.
+  case HexpM. backchain nolam2esn_rel_under_shift.
+- left. search.
+- left. search.
+- !M1 => left. exists elam (eclos M1 (edot (evar z) (eclos S (eshift (s z))))).
+  search 10.
+- left. search.
+- case Hunder.
+  + HnolamS HnolamDot => right. case HexpS'. case HnolamDot.
+    HnatM : case HexpM. case HnatM. backchain nolam2esn_rel_under_shift.
+  + left. search.
+- Hadd => case HexpS'. apply add_isnat2 to *Hadd _. right. case Hunder.
+  case HexpM. backchain nolam2esn_rel_under_shift.
+
+Theorem lemma_esn_rel_cong_dot : forall M1 M2 M1' M2',
+  esn_rel_under_shift M1 M1' -> esn_rel_under_shift M2 M2' ->
+    esn_rel_under_shift (edot M1 M2) (edot M1' M2').
+IH : induction on 1. IH1 : induction on 2. intros HrelA HrelB.
+HunderA HrelAForall : case HrelA (keep). HunderB HrelBForall : case HrelB (keep).
+unfold. search. intros Hstep. case Hstep.
+- HstepSub => HrelStep : apply HrelAForall to HstepSub. case HrelStep.
+  + left. search.
+  + HrelMS => right. apply *IH to *HrelMS *HrelB. search.
+- HstepSub => HrelStep : apply HrelBForall to HstepSub. case HrelStep.
+  + left. search.
+  + HrelMS => right. apply *IH1 to *HrelA *HrelMS. search.
+- HnolamA HnolamVar : case HunderA. HnolamB HnolamShift : case HunderB.
+  case HnolamVar. right. backchain nolam2esn_rel_under_shift.
+
+Theorem lemma_esn_rel_cong_lam : forall M M',
+  esn_rel_under_shift M M' -> esn_rel_under_shift (elam M) (elam M').
+IH : induction on 1. intros Hrel. Hunder HrelForall : case Hrel.
+unfold. search. intros Hstep. HstepSub : case Hstep.
+HrelStep : apply HrelForall to *HstepSub. case HrelStep.
+- left. search.
+- HrelMS => right. apply *IH to *HrelMS. search.
+
+Theorem lemma_esn_rel_cong_clos_left : forall M1 M2 S,
+  {exp M1} -> nolam S -> esn_rel_under_shift M1 M2 -> esn_rel_under_shift (eclos M1 S) (eclos M2 S).
+IH : induction on 3. intros HexpM1 HnolamS Hrel.
+Hunder HrelForall : case Hrel. unfold. search. intros Hstep. case Hstep.
+- HstepSub => HrelStep : apply HrelForall to *HstepSub. case HrelStep.
+  + left. search.
+  + right. backchain *IH.
+- HstepSub => left. apply nolam_step to _ HstepSub. search.
+- case Hunder.
+  + left. search.
+  + HnolamA HnolamEc => case HnolamEc.
+- right. case HnolamS. case Hunder. backchain nolam2esn_rel_under_shift.
+- right. HunderM1 HnolamVar : case Hunder. case HnolamS.
+  HnatVar : case HnolamVar. case HnatVar. backchain nolam2esn_rel_under_shift.
+- Hadd => right. case HnolamS. case Hunder. apply add_isnat2 to *Hadd _.
+  backchain nolam2esn_rel_under_shift.
+- !S1 => case Hunder.
+  + HnolamM1 HnolamClos => right. case HnolamClos.
+    backchain nolam2esn_rel_under_shift.
+  + left. search.
+  + HnolamS1 => right. apply nolam2exp to HnolamS. apply nolam2exp to HnolamS1.
+    backchain lemma_esn_rel_cong_clos_right.
+    backchain nolam2esn_rel_under_shift.
+  + left. search.
+- case Hunder.
+  + HnolamM1 HnolamDot => right. case HnolamDot.
+    backchain nolam2esn_rel_under_shift.
+  + left. search.
+- case Hunder.
+  + HnolamA HnolamLam => case HnolamLam.
+  + !M4 => left. exists elam (eclos M4 (edot (evar z) (eclos S (eshift (s z))))).
+    search 10.
+- right. case Hunder. backchain nolam2esn_rel_under_shift.
+- right. HunderM1 HnolamShift : case Hunder. case HnolamS.
+  HnatShift : case HnolamShift. case HnatShift.
+  backchain nolam2esn_rel_under_shift.
+- Hadd => right. case HnolamS. case Hunder. apply add_isnat2 to *Hadd _.
+  backchain nolam2esn_rel_under_shift.
+
+Theorem is_esn_rel_under_shift : forall M' M,
+  {exp M'} -> exp_under_shift M' M -> esn_rel_under_shift M' M.
+IH : induction on 1. intros Hexp Hunder. case Hunder.
+% c
+- unfold. search. intros Hstep. case Hstep.
+% n
+- HnolamA HnolamB => backchain nolam2esn_rel_under_shift.
+% M[S]
+- HunderSub => HexpM HexpS : case Hexp.
+  apply exp_exp_under_shift to HexpS HunderSub.
+  apply *IH to HexpS HunderSub. backchain lemma_esn_rel_cong_clos_right.
+% dot M1 M2
+- HunderA HunderB => HexpA HexpB : case Hexp.
+  HrelA : apply IH to *HexpA *HunderA. HrelB : apply *IH to *HexpB *HunderB.
+  apply lemma_esn_rel_cong_dot to *HrelA *HrelB. search.
+% lam M
+- HunderSub => HexpBody : case Hexp. HrelBody : apply *IH to *HexpBody *HunderSub.
+  apply lemma_esn_rel_cong_lam to *HrelBody. search.
+% M ~ M[S]
+- HnolamS => Hassert : assert forall S, esn S -> nolam S ->
+    esn_rel_under_shift M' (eclos M' S).
+  + IH1 : induction on 1. intros !S1 HesnS HnolamS1. unfold. search. intros Hstep.
+    case Hstep.
+    * left. search.
+    * HstepSub => HesnForall : case HesnS. apply HesnForall to HstepSub.
+      apply nolam_step to _ *HstepSub. right. backchain *IH1.
+    * right. unfold. search. intros Hstep2. case Hstep2.
+    * right. case HnolamS1. backchain nolam2esn_rel_under_shift.
+    * right. case HnolamS1. HnatVar : case Hexp. case HnatVar.
+      backchain nolam2esn_rel_under_shift.
+    * Hadd => right. case HnolamS1. case Hexp. apply add_isnat2 to *Hadd _.
+      backchain nolam2esn_rel_under_shift.
+    * HexpA HexpB : case Hexp. right. apply nolam2exp to HnolamS1.
+      backchain lemma_esn_rel_cong_clos_right. backchain IH.
+    * right. case Hexp. backchain lemma_esn_rel_cong_dot.
+      backchain IH. backchain *IH.
+    * right. case Hexp. backchain lemma_esn_rel_cong_lam. backchain IH.
+      search 10.
+    * right. backchain nolam2esn_rel_under_shift.
+    * right. HnatShift : case Hexp. case HnolamS1. case HnatShift.
+      backchain nolam2esn_rel_under_shift.
+    * Hadd => right. case Hexp. case HnolamS1. apply add_isnat2 to *Hadd _.
+      backchain nolam2esn_rel_under_shift.
+  + HesnS : apply nolam_esn to HnolamS. apply *Hassert to *HesnS *HnolamS. search.
+% M[V] ~ M'[V]
+- HunderM HnolamSsub => HexpA HexpB : case Hexp.
+  apply *IH to HexpA *HunderM. backchain lemma_esn_rel_cong_clos_left.
+
+Theorem exp_under_shift_esn : forall M' M,
+  {exp M'} -> esn M' -> exp_under_shift M' M -> esn M.
+IH : induction on 2. intros Hexp Hesn Hunder.
+Hrel : apply is_esn_rel_under_shift to Hexp *Hunder.
+Hassert : assert forall M, esn_rel_under_shift M' M -> esn M.
+- IH1 : induction on 1. intros HrelM. HunderM HrelForall : case HrelM.
+  unfold. intros Hstep. HrelStep : apply HrelForall to *Hstep. case HrelStep.
+  % sync step
+  + HstepSync HunderSync => HesnForall : case Hesn.
+    HesnM2 : apply HesnForall to HstepSync.
+    HexpM2 : apply exp_step to *Hexp *HstepSync.
+    apply *IH to *HexpM2 *HesnM2 *HunderSync. search.
+  % 0 step
+  + HrelStep => apply *IH1 to *HrelStep. search.
+- apply *Hassert to *Hrel. search.
+
+% As a corollary to the above theorem we get
+% esn S ==> esn (eclos S (eshift (s z)))
+% which in turn gives
+% esn S1 /\ esn S2 ==> esn (eclos S1 S2)
+
+Theorem esn_clos : forall S1 S2,
+  esn_ext S1 -> {exp S1} -> esn S2 -> {exp S2} -> esn (eclos S1 S2).
+IH : induction on 1. IH1 : induction on 3. intros HesnExt HexpA HesnB HexpB. unfold.
+intros Hstep. case Hstep.
+- HstepSub => _ HesnExtForall : case HesnExt. apply HesnExtForall to HstepSub.
+  apply exp_step to *HexpA *HstepSub. backchain *IH.
+- HstepSub => HesnForall : case HesnB. apply HesnForall to HstepSub.
+  apply exp_step to *HexpB *HstepSub. backchain *IH1.
+- unfold. intros Hstep2. case Hstep2.
+- apply esn_dot_inv to *HesnB. search.
+- _ HesnS : apply esn_dot_inv to *HesnB. HnatVar : case HexpA. case HnatVar.
+  case HesnS. backchain esn_clos_var.
+- unfold. intros Hstep2. case Hstep2.
+- HesnExtStruct HesnExtForall : case HesnExt. HexpM HexpS : case HexpA.
+  HesnExtM HesnExtS : case HesnExtStruct.
+  HesnClosS : apply IH to *HesnExtS HexpS *HesnB HexpB. backchain *IH.
+- HesnExtStruct HesnExtForall : case HesnExt. HexpM HexpN : case HexpA.
+  HesnExtM HesnExtN : case HesnExtStruct.
+  apply IH to *HesnExtM *HexpM HesnB HexpB.
+  apply *IH to *HesnExtN *HexpN *HesnB *HexpB. backchain esn_dot.
+- HesnExtStruct HesnExtForall : case HesnExt. HexpM : case HexpA.
+  HesnExtM : case HesnExtStruct.
+  backchain esn_lam. backchain *IH. backchain esn_dot.
+  + unfold. intros Hstep2. case Hstep2.
+  + backchain exp_under_shift_esn.
+- search.
+- _ HesnS : apply esn_dot_inv to *HesnB. HnatShift : case HexpA. case HnatShift.
+  case HesnS. backchain esn_clos_shift.
+- unfold. intros Hstep2. case Hstep2.
+
+% Strong normalization of all expressions
+
+Theorem exp_esn : forall S, {exp S} -> esn S.
+IH : induction on 1. intros Hexp. case Hexp.
+- unfold. intros Hstep. case Hstep.
+- unfold. intros Hstep. case Hstep.
+- HexpA HexpB => apply IH to HexpA. apply *IH to HexpB.
+  backchain esn_clos. backchain esn2esn_ext.
+- HexpA HexpB => apply IH to *HexpA. apply *IH to *HexpB. backchain esn_dot.
+- HexpBody => apply *IH to *HexpBody. backchain esn_lam.
+- unfold. intros Hstep. case Hstep.
+

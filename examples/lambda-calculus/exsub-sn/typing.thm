@@ -1,0 +1,111 @@
+Specification "typing".
+
+Import "add".
+
+Theorem of_tm_ext :
+  (forall G M A, {of G M A} -> {tm M}) /\
+  (forall G S G', {ofs G S G'} -> {sub S}).
+IH IH1 : induction on 1 1. split.
+- intros Hof. case Hof.
+  + search.
+  + search.
+  + HofVar => HtmVar : apply *IH to *HofVar. case HtmVar. search.
+  + Hofs HofM => apply IH1 to *Hofs. apply *IH to *HofM. search.
+  + HofA HofB => apply IH to *HofA. apply *IH to *HofB. search.
+  + HofTy HofBody => apply *IH to *HofBody. search.
+- intros Hofs. case Hofs.
+  + search.
+  + HofsShift => HsubShift : apply *IH1 to *HofsShift. case HsubShift. search.
+  + HofM HofsS => apply IH to *HofM. apply *IH1 to *HofsS. search.
+  + HofsA HofsB => apply IH1 to *HofsA. apply *IH1 to *HofsB. search.
+
+Split of_tm_ext as of_tm, ofs_sub.
+
+Theorem lemma_of_var_shift : forall N1 N2 N3 G1 G2 A,
+  {add N1 N2 N3} -> {ofs G1 (shift N1) G2} -> {of G2 (var N2) A} ->
+    {of G1 (var N3) A}.
+IH : induction on 1. intros Hadd Hofs Hof. case Hadd.
+- case Hofs. search.
+- HaddSub => HofsShift : case Hofs.
+  apply *IH to *HaddSub *HofsShift *Hof. search.
+
+Theorem lemma_of_shift_shift : forall N1 N2 N3 G1 G2 G3,
+  {add N1 N2 N3} -> {ofs G1 (shift N1) G2} -> {ofs G2 (shift N2) G3} ->
+    {ofs G1 (shift N3) G3}.
+IH : induction on 1. intros Hadd HofsA HofsB. case Hadd.
+- case HofsA. search.
+- HaddSub => HofsShift : case HofsA.
+  apply *IH to *HaddSub *HofsShift *HofsB. search.
+
+Theorem of_step_ext :
+  (forall G T M N A, {of G M A} -> {step T M N} -> {of G N A})
+  /\
+  (forall G T S S' G', {ofs G S G'} -> {steps T S S'} -> {ofs G S' G'}).
+IH IH1 : induction on 2 2. split.
+- intros Hof Hstep. case Hstep.
+  + HstepSub => Hofs HofM : case Hof. apply IH to *HofM *HstepSub. search.
+  + HstepsSub => Hofs HofM : case Hof. apply IH1 to *Hofs *HstepsSub. search.
+  + HstepSub => HofA HofB : case Hof. apply *IH to *HofA *HstepSub. search.
+  + HstepSub => HofA HofB : case Hof. apply *IH to *HofB *HstepSub. search.
+  + HstepSub => HofTy HofBody : case Hof. apply *IH to *HofBody *HstepSub.
+    search.
+  + HofA HofB : case Hof. case HofA. search.
+  + Hofs HofC : case Hof. case HofC. search.
+  + HofVar HofDot : case Hof. case HofVar. case HofDot. search.
+  + HofVar HofDot : case Hof. case HofVar. case HofDot. search.
+  + Hadd => HofsShift HofVar : case Hof.
+    HsubShift : apply ofs_sub to HofsShift. HnatShift : case HsubShift.
+    HaddComm : apply add_comm to _ *Hadd.
+    apply lemma_of_var_shift to *HaddComm *HofsShift *HofVar. search.
+  + _ HofClos : case Hof. case HofClos. search.
+  + _ HofApp : case Hof. case HofApp. search.
+  + _ HofLam : case Hof. case HofLam. search 10.
+- intros Hofs Hsteps. case Hsteps.
+  + HstepsSub => HofM HofsS : case Hofs. apply IH to *HofM *HstepsSub. search.
+  + HstepsSub => HofM HofsS : case Hofs. apply IH1 to *HofsS *HstepsSub.
+    search.
+  + !G'1 !A HofVar HofsShift : case Hofs.
+    Hass : assert forall G K, {of G (var K) A} -> {ofs G (shift (s K)) G'1} ->
+        {ofs G (shift K) (cons G'1 A)}.
+    * IH2 : induction on 1. intros HofVar2 HofsShift2.
+      HofsShiftSub : case HofsShift2. case HofVar2.
+      -- case HofsShiftSub. search.
+      -- HofVarSub => apply *IH2 to *HofVarSub *HofsShiftSub. search.
+    * apply Hass to *HofVar *HofsShift. search.
+  + HstepsSub => HofsA HofsB : case Hofs. apply IH1 to *HofsB *HstepsSub.
+    search.
+  + HstepsSub => HofsA HofsB : case Hofs. apply *IH1 to *HofsA *HstepsSub.
+    search.
+  + HofsA HofsB : case Hofs. case HofsB. search.
+  + _ HofDot : case Hofs. case HofDot. search.
+  + HofShift HofDot : case Hofs. case HofShift. case HofDot. search.
+  + Hadd => HofsA HofsB : case Hofs.
+    HsubShift : apply ofs_sub to HofsA. HnatShift : case HsubShift.
+    HaddComm : apply add_comm to _ *Hadd.
+    apply lemma_of_shift_shift to *HaddComm *HofsA *HofsB. search.
+  + _ HofComp : case Hofs. case HofComp. search.
+Split of_step_ext as of_step, ofs_steps.
+
+Theorem of_ty_ext :
+  (forall G M A, {ctx G} -> {of G M A} -> {ty A}) /\
+  (forall G S G', {ctx G} -> {ofs G S G'} -> {ctx G'}).
+IH IH1 : induction on 2 2. split.
+- intros Hctx Hof. case Hof.
+  + search.
+  + case Hctx. search.
+  + HofVar => HctxSub _ : case Hctx. apply *IH to *HctxSub *HofVar. search.
+  + Hofs HofM => HctxG : apply IH1 to *Hctx *Hofs. apply *IH to *HctxG *HofM.
+    search.
+  + HofA HofB => HtyArrow : apply IH to *Hctx *HofA. case HtyArrow. search.
+  + HofTy HofBody => apply *IH to _ *HofBody. search.
+- intros Hctx Hofs. case Hofs.
+  + search.
+  + HofsShift => HctxSub _ : case Hctx. apply *IH1 to *HctxSub *HofsShift.
+    search.
+  + HofM HofsS => HtyA : apply IH to Hctx *HofM.
+    HctxS : apply *IH1 to *Hctx *HofsS. search.
+  + HofsA HofsB => HctxMid : apply IH1 to *Hctx *HofsA.
+    apply *IH1 to *HctxMid *HofsB. search.
+Split of_ty_ext as of_ty, ofs_ctx.
+
+

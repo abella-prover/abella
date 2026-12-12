@@ -1,0 +1,362 @@
+Specification "multistep".
+
+% Confluence of the sigma-fragment by combining local confluence with strong normalization
+
+Import "lambda-sigma".
+Import "multistep".
+Import "snf".
+
+Theorem lemma_twiddle : forall N1 N2,
+  {nat N1} -> exists N3, {add N1 (s N2) N3} /\ {add (s N1) N2 N3}.
+intros Hnat. Hadd : apply add_exists to *Hnat with B = (s N2).
+apply add_twiddle to Hadd. search.
+
+Theorem lemma_eta_comp : forall N S,
+  {nat N} -> {sub S} -> exists S', {msteps_su0 (comp (shift N) S) S'} /\
+    {msteps_su0 (dot (clos (var N) S) (comp (shift (s N)) S)) S'}.
+IH : induction on 1. intros Hnat Hsub.
+!S' Hmsteps Hwssnf : apply wssnf_exists to Hsub.
+Hassert : assert exists S'', {msteps_su0 (comp (shift N) S') S''} /\
+    {msteps_su0 (dot (clos (var N) S') (comp (shift (s N)) S')) S''}.
+- case Hwssnf.
+  + !N1 => apply add_exists to *Hnat with B = N1. search.
+  + case Hnat.
+    * search.
+    * HnatN1 => HsubDot : apply sub_msteps_su0 to *Hsub *Hmsteps.
+      HtmM HsubS1 : case HsubDot. apply *IH to *HnatN1 *HsubS1. search.
+- HmstepsA HmstepsB : case Hassert.
+  Hcomp1 : apply msteps_su0_cong_compr to Hmsteps with S1 = shift N.
+  Hcomp2 : apply msteps_su0_trans to *Hcomp1 *HmstepsA.
+  Hclos1 : apply mstep_su0_cong_closr to Hmsteps with M = var N.
+  Hcomp3 : apply msteps_su0_cong_compr to *Hmsteps with S1 = shift (s N).
+  Hdot1 : apply msteps_su0_cong_dotl to *Hclos1 with S = comp (shift (s N)) S.
+  Hdot2 : apply msteps_su0_cong_dotr to *Hcomp3 with M = clos (var N) S'.
+  Hdot3 : apply msteps_su0_trans to *Hdot1 *Hdot2.
+  apply msteps_su0_trans to *Hdot3 *HmstepsB. search.
+
+Theorem lemma_add_var_shift : forall N1 N2 N3 S,
+  {add N1 N2 N3} -> {nat N2} -> {sub S} -> exists M, {mstep_su0 (clos (var N3) S) M} /\
+    {mstep_su0 (clos (var N1) (comp (shift N2) S)) M}.
+IH : induction on 2. intros Hadd Hnat Hsub.
+!S' Hmsteps Hwssnf : apply wssnf_exists to Hsub.
+Hassert : assert exists M', {mstep_su0 (clos (var N3) S') M'} /\
+    {mstep_su0 (clos (var N1) (comp (shift N2) S')) M'}.
+- case Hwssnf.
+  + !N => HnatN3 : apply add_isnat2 to Hadd Hnat.
+    HaddA : apply add_exists to *Hnat with B = N.
+    HaddB : apply add_exists to *HnatN3 with B = N.
+    apply add_assoc to Hadd HaddB HaddA. search.
+  + case Hnat.
+    * HnatN1 : apply add_isnat1 to Hadd.
+      HaddBase : apply add_base to *HnatN1. apply add_det to *Hadd *HaddBase.
+      search.
+    * HnatN => HaddS : apply add_s to Hadd.
+      HaddInv : apply add_inv_step to *Hadd.
+      HsubDot : apply sub_msteps_su0 to *Hsub *Hmsteps.
+      HtmM HsubS1 : case HsubDot. apply *IH to *HaddInv *HnatN *HsubS1. search.
+- HmstepA HmstepB : case Hassert.
+  Hclos1 : apply mstep_su0_cong_closr to Hmsteps with M = var N3.
+  Hmstep1 : apply mstep_su0_trans to *Hclos1 *HmstepA.
+  Hcomp1 : apply msteps_su0_cong_compr to *Hmsteps with S1 = shift N2.
+  Hclos2 : apply mstep_su0_cong_closr to *Hcomp1 with M = var N1.
+  apply mstep_su0_trans to *Hclos2 *HmstepB. search.
+
+Theorem lemma_add_shift_shift : forall N1 N2 N3 S,
+  {add N1 N2 N3} -> {nat N2} -> {sub S} -> exists S', {msteps_su0 (comp (shift N3) S) S'} /\
+    {msteps_su0 (comp (shift N1) (comp (shift N2) S)) S'}.
+IH : induction on 2. intros Hadd Hnat Hsub.
+!S' Hmsteps Hwssnf : apply wssnf_exists to Hsub.
+Hassert : assert exists S'', {msteps_su0 (comp (shift N3) S') S''} /\
+    {msteps_su0 (comp (shift N1) (comp (shift N2) S')) S''}.
+- case Hwssnf.
+  + !N => HnatN3 : apply add_isnat2 to Hadd Hnat.
+    HaddA : apply add_exists to *Hnat with B = N.
+    HaddB : apply add_exists to *HnatN3 with B = N.
+    apply add_assoc to Hadd HaddB HaddA. search.
+  + case Hnat.
+    * HnatN1 : apply add_isnat1 to Hadd.
+      HaddBase : apply add_base to *HnatN1. apply add_det to *Hadd *HaddBase.
+      search.
+    * HnatN => HaddS : apply add_s to Hadd.
+      HaddInv : apply add_inv_step to *Hadd.
+      HsubDot : apply sub_msteps_su0 to *Hsub *Hmsteps.
+      HtmM HsubS1 : case HsubDot. apply *IH to *HaddInv *HnatN *HsubS1. search.
+- HmstepsA HmstepsB : case Hassert.
+  Hcomp1 : apply msteps_su0_cong_compr to Hmsteps with S1 = shift N3.
+  Hcomp2 : apply msteps_su0_trans to *Hcomp1 *HmstepsA.
+  Hcomp3 : apply msteps_su0_cong_compr to *Hmsteps with S1 = shift N2.
+  Hcomp4 : apply msteps_su0_cong_compr to *Hcomp3 with S1 = shift N1.
+  apply msteps_su0_trans to *Hcomp4 *HmstepsB. search.
+
+Theorem local_conf :
+  (forall M M1 M2, {tm M} -> {step su M M1} -> {step su M M2} ->
+    exists M', {mstep_su0 M1 M'} /\ {mstep_su0 M2 M'}) /\
+  (forall S S1 S2, {sub S} -> {steps su S S1} -> {steps su S S2} ->
+    exists S', {msteps_su0 S1 S'} /\ {msteps_su0 S2 S'}).
+IH IH1 : induction on 2 2. split.
+- intros Htm HstepA HstepB. case HstepA.
+  % 1.1
+  + !_ !_ !S HstepA => HtmClos HsubS : case Htm. case HstepB.
+    * HstepBSub => HmstepA HmstepB : apply IH to *HtmClos *HstepA *HstepBSub.
+      apply mstep_su0_cong_closl to *HmstepA with S = S.
+      apply mstep_su0_cong_closl to *HmstepB with S = S. search.
+    * search.
+    * case HstepA.
+    * case HstepA.
+    * case HstepA.
+    * case HstepA.
+    * case HstepA.
+      -- search.
+      -- search.
+      -- search.
+      -- search.
+      -- search.
+      -- Hadd => HtmVar HsubShift : case HtmClos. HnatShift : case HsubShift.
+        apply lemma_add_var_shift to *Hadd *HnatShift *HsubS. search.
+      -- search.
+      -- search.
+      -- search 15.
+    * case HstepA.
+      -- search.
+      -- search.
+    * case HstepA.
+      -- search.
+  % 1.2
+  + !_ !_ !M3 HstepsA => HtmClos HsubS : case Htm. case HstepB.
+    * search.
+    * HstepsBSub => HmstepsA HmstepsB : apply IH1 to *HsubS *HstepsA *HstepsBSub.
+      apply mstep_su0_cong_closr to *HmstepsA with M = M3.
+      apply mstep_su0_cong_closr to *HmstepsB with M = M3. search.
+    * search.
+    * case HstepsA.
+      -- search.
+      -- search.
+      -- search.
+    * case HstepsA.
+      -- search.
+      -- search.
+      -- !K => HnatVar : case HtmClos. HnatN : case HnatVar.
+        apply lemma_twiddle to *HnatN with N2 = K. search.
+    * case HstepsA.
+    * search.
+    * search.
+    * search.
+  % 1.3
+  + !_ !_ !N HstepA => HtmA HtmN : case Htm. case HstepB.
+    * HstepBSub => HmstepA HmstepB : apply IH to *HtmA *HstepA *HstepBSub.
+      apply mstep_su0_cong_appl to *HmstepA with N = N.
+      apply mstep_su0_cong_appl to *HmstepB with N = N. search.
+    * search.
+  % 1.4
+  + !_ !_ !M3 HstepA => HtmA HtmB : case Htm. case HstepB.
+    * search.
+    * HstepBSub => HmstepA HmstepB : apply IH to *HtmB *HstepA *HstepBSub.
+      apply mstep_su0_cong_appr to *HmstepA with M = M3.
+      apply mstep_su0_cong_appr to *HmstepB with M = M3. search.
+  % 1.5
+  + HstepA => HtmBody : case Htm. HstepBSub : case HstepB.
+    HmstepA HmstepB : apply IH to *HtmBody *HstepA *HstepBSub.
+    apply mstep_su0_cong_lam to *HmstepA. apply mstep_su0_cong_lam to *HmstepB.
+    search.
+  % 1.6
+  + case HstepB.
+    * HstepBSub => case HstepBSub.
+    * search.
+    * search.
+  % 1.7
+  + case HstepB.
+    * HstepBSub => case HstepBSub.
+    * HstepsBSub => case HstepsBSub.
+      -- search.
+      -- search.
+      -- search.
+    * search.
+  % 1.8
+  + case HstepB.
+    * HstepBSub => case HstepBSub.
+    * HstepsBSub => case HstepsBSub.
+      -- search.
+      -- search.
+      -- !K => HtmVar _ : case Htm. HnatVar : case HtmVar.
+        HnatN : case HnatVar. apply lemma_twiddle to *HnatN with N2 = K.
+        search.
+    * search.
+  % 1.9
+  + HaddA => case HstepB.
+    * HstepBSub => case HstepBSub.
+    * HstepsBSub => case HstepsBSub.
+    * HaddB => apply add_det to *HaddA *HaddB. search.
+  % 1.10
+  + case HstepB.
+    * HstepBSub => HtmClos HsubS2 : case Htm. case HstepBSub.
+      -- search.
+      -- search.
+      -- search.
+      -- search.
+      -- search.
+      -- Hadd => HtmVar HsubShift : case HtmClos. HnatShift : case HsubShift.
+        apply lemma_add_var_shift to *Hadd *HnatShift *HsubS2. search.
+      -- search.
+      -- search.
+      -- search 15.
+    * search.
+    * search.
+  % 1.11
+  + case HstepB.
+    * HstepBSub => case HstepBSub.
+      -- search.
+      -- search.
+    * search.
+    * search.
+  % 1.12
+  + case HstepB.
+    * HstepBSub => case HstepBSub. search.
+    * search.
+    * search.
+- intros Hsub HstepsA HstepsB. case HstepsA.
+  % 2.1
+  + !_ !_ !S3 HstepsA => HtmM HsubS3 : case Hsub. case HstepsB.
+    * HstepsBSub => HmstepsA HmstepsB : apply IH to *HtmM *HstepsA *HstepsBSub.
+      apply msteps_su0_cong_dotl to *HmstepsA with S = S3.
+      apply msteps_su0_cong_dotl to *HmstepsB with S = S3. search.
+    * search.
+    * case HstepsA.
+  % 2.2
+  + !_ !_ !M HstepsA => HtmM HsubS3 : case Hsub. case HstepsB.
+    * search.
+    * HstepsBSub => HmstepsA HmstepsB : apply IH1 to *HsubS3 *HstepsA *HstepsBSub.
+      apply msteps_su0_cong_dotr to *HmstepsA with M = M.
+      apply msteps_su0_cong_dotr to *HmstepsB with M = M. search.
+    * case HstepsA.
+  % 2.3
+  + case HstepsB.
+    * HstepsBSub => case HstepsBSub.
+    * HstepsBSub2 => case HstepsBSub2.
+    * search.
+  % 2.4
+  + !_ !_ !S3 HstepsA => HsubA HsubB : case Hsub. case HstepsB.
+    * HstepsBSub => HmstepsA HmstepsB : apply IH1 to *HsubA *HstepsA *HstepsBSub.
+      apply msteps_su0_cong_compl to *HmstepsA with S2 = S3.
+      apply msteps_su0_cong_compl to *HmstepsB with S2 = S3. search.
+    * search.
+    * case HstepsA.
+    * case HstepsA.
+      -- search.
+      -- search.
+      -- HtmVar _ : case HsubA. HnatK : case HtmVar.
+        apply lemma_eta_comp to *HnatK *HsubB. search.
+    * case HstepsA.
+    * case HstepsA.
+    * case HstepsA.
+      -- search.
+      -- search.
+      -- search.
+      -- search.
+      -- search.
+      -- Hadd => _ HsubShift2 : case HsubA. HnatShift2 : case HsubShift2.
+        apply lemma_add_shift_shift to *Hadd *HnatShift2 *HsubB. search.
+      -- search.
+  % 2.5
+  + !_ !_ !S4 HstepsA => HsubA HsubB : case Hsub. case HstepsB.
+    * search.
+    * HstepsBSub => HmstepsA HmstepsB : apply IH1 to *HsubB *HstepsA *HstepsBSub.
+      apply msteps_su0_cong_compr to *HmstepsA with S1 = S4.
+      apply msteps_su0_cong_compr to *HmstepsB with S1 = S4. search.
+    * search.
+    * search.
+    * case HstepsA.
+      -- search.
+      -- search.
+      -- !K => HnatVar : case HsubA. HnatN : case HnatVar.
+        apply lemma_twiddle to *HnatN with N2 = K. search.
+    * case HstepsA.
+    * search.
+  % 2.6
+  + case HstepsB.
+    * HstepsBSub => case HstepsBSub.
+    * search.
+    * search.
+    * Hadd => case Hadd. search.
+  % 2.7
+  + case HstepsB.
+    * HstepsBSub => case HstepsBSub.
+      -- search.
+      -- search.
+      -- !K => HsubDot2 HsubS3 : case Hsub. HtmVar _ : case HsubDot2.
+        HnatK : case HtmVar. apply lemma_eta_comp to *HnatK *HsubS3. search.
+    * search.
+    * search.
+  % 2.8
+  + case HstepsB.
+    * HstepsBSub => case HstepsBSub.
+    * HstepsBSub2 => case HstepsBSub2.
+      -- search.
+      -- search.
+      -- !K => HsubShift _ : case Hsub. HnatVar : case HsubShift.
+        HnatN : case HnatVar. apply lemma_twiddle to *HnatN with N2 = K.
+        search.
+    * search.
+  % 2.9
+  + HaddA => case HstepsB.
+    * HstepsBSub => case HstepsBSub.
+    * HstepsBSub2 => case HstepsBSub2.
+    * case HaddA. search.
+    * HaddB => apply add_det to *HaddA *HaddB. search.
+  % 2.10
+  + case HstepsB.
+    * HstepsBSub => case HstepsBSub.
+      -- search.
+      -- search.
+      -- search.
+      -- search.
+      -- search.
+      -- Hadd => HsubComp HsubS3 : case Hsub. _ HsubShift2 : case HsubComp.
+        HnatShift2 : case HsubShift2.
+        apply lemma_add_shift_shift to *Hadd *HnatShift2 *HsubS3. search.
+      -- search.
+    * search.
+    * search.
+Split local_conf as local_conf_tm, local_conf_sub.
+
+Theorem conf_tm' : forall M M1 M2,
+  {tm M} -> sn_su M -> {mstep_su0 M M1} -> {mstep_su0 M M2} ->
+    exists M', {mstep_su0 M1 M'} /\ {mstep_su0 M2 M'}.
+IH : induction on 2. intros Htm Hsn HmstepA HmstepB. case HmstepA.
+- search.
+- HstepA HmstepTailA => case HmstepB.
+  + search.
+  + HstepB HmstepTailB => HsnForall : case Hsn.
+    HsnA : apply HsnForall to HstepA. HsnB : apply HsnForall to HstepB.
+    HlocA HlocB : apply local_conf_tm to Htm HstepA HstepB.
+    HtmA : apply tm_step to Htm HstepA. HtmB : apply tm_step to Htm HstepB.
+    HinnerA HinnerB : apply IH to *HtmA *HsnA *HmstepTailA *HlocA.
+    HmstepMid : apply mstep_su0_trans to *HlocB *HinnerB.
+    HouterA HouterB : apply *IH to *HtmB *HsnB *HmstepMid *HmstepTailB.
+    apply mstep_su0_trans to *HinnerA *HouterA. search.
+
+Theorem conf_sub' : forall S S1 S2,
+  {sub S} -> sns_su S -> {msteps_su0 S S1} -> {msteps_su0 S S2} ->
+    exists S', {msteps_su0 S1 S'} /\ {msteps_su0 S2 S'}.
+IH : induction on 2. intros Hsub Hsns HmstepsA HmstepsB. case HmstepsA.
+- search.
+- HstepsA HmstepsTailA => case HmstepsB.
+  + search.
+  + HstepsB HmstepsTailB => HsnsForall : case Hsns.
+    HsnsA : apply HsnsForall to HstepsA. HsnsB : apply HsnsForall to HstepsB.
+    HlocA HlocB : apply local_conf_sub to Hsub HstepsA HstepsB.
+    HsubA : apply sub_step to Hsub HstepsA. HsubB : apply sub_step to Hsub HstepsB.
+    HinnerA HinnerB : apply IH to *HsubA *HsnsA *HmstepsTailA *HlocA.
+    HmstepsMid : apply msteps_su0_trans to *HlocB *HinnerB.
+    HouterA HouterB : apply *IH to *HsubB *HsnsB *HmstepsMid *HmstepsTailB.
+    apply msteps_su0_trans to *HinnerA *HouterA. search.
+
+Theorem conf_tm : forall M M1 M2,
+  {tm M} -> {mstep_su0 M M1} -> {mstep_su0 M M2} ->
+    exists M', {mstep_su0 M1 M'} /\ {mstep_su0 M2 M'}.
+intros Htm HmstepA HmstepB. apply tm_sn_su to Htm. backchain conf_tm'.
+
+Theorem conf_sub : forall S S1 S2,
+  {sub S} -> {msteps_su0 S S1} -> {msteps_su0 S S2} ->
+    exists S', {msteps_su0 S1 S'} /\ {msteps_su0 S2 S'}.
+intros Hsub HmstepsA HmstepsB. apply sub_sns_su to Hsub. backchain conf_sub'.
+

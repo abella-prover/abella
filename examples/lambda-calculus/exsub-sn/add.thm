@@ -1,0 +1,139 @@
+Specification "add".
+
+Theorem add_base : forall N, {nat N} -> {add N z N}.
+IH : induction on 1. intros Hnat. case Hnat.
+- search.
+- HnatSub => apply *IH to *HnatSub. search.
+
+Theorem add_step : forall A B C, {add A B C} -> {add A (s B) (s C)}.
+IH : induction on 1. intros Hadd. case Hadd.
+- search.
+- HaddSub => apply *IH to *HaddSub. search.
+
+Theorem add_s : forall A B C, {add A (s B) C} -> exists C', C = s C'.
+intros Hadd. case Hadd.
+- search.
+- search.
+
+Theorem add_inv_step : forall A B C, {add A (s B) (s C)} -> {add A B C}.
+IH : induction on 1. intros Hadd. case Hadd.
+- search.
+- HaddSub => apply add_s to HaddSub. apply *IH to *HaddSub. search.
+
+Theorem add_twiddle : forall A B C, {add A (s B) C} -> {add (s A) B C}.
+IH : induction on 1. intros Hadd. case Hadd.
+- search.
+- HaddSub => apply *IH to *HaddSub. search.
+
+Theorem add_comm : forall A B C, {nat B} -> {add A B C} -> {add B A C}.
+IH : induction on 2. intros Hnat Hadd. case Hadd.
+- apply add_base to Hnat. search.
+- HaddSub => HaddComm : apply *IH to Hnat *HaddSub.
+  apply add_step to *HaddComm. search.
+
+Theorem add_det : forall A B C D,
+  {add A B C} -> {add A B D} -> C = D.
+IH : induction on 1. intros HaddC HaddD. case HaddC.
+- case HaddD. search.
+- HaddSubC => HaddSubD : case HaddD.
+  apply *IH to *HaddSubC *HaddSubD. search.
+
+Theorem add_assoc : forall A B C AB BC ABC,
+  {add A B AB} -> {add AB C ABC} -> {add B C BC} -> {add A BC ABC}.
+IH : induction on 1. intros HaddAB HaddABC HaddBC. case HaddAB.
+- apply add_det to *HaddABC *HaddBC. search.
+- HaddABSub => HaddABCSub : case HaddABC.
+  apply *IH to *HaddABSub *HaddABCSub HaddBC. search.
+
+Theorem add_exists : forall A B,
+  {nat A} -> exists C, {add A B C}.
+IH : induction on 1. intros Hnat. case Hnat.
+- search.
+- HnatSub => apply *IH to *HnatSub with B = B. search.
+
+Theorem add_isnat1 : forall A B C,
+  {add A B C} -> {nat A}.
+IH : induction on 1. intros Hadd. case Hadd.
+- search.
+- HaddSub => apply *IH to *HaddSub. search.
+
+Theorem add_isnat2 : forall A B C,
+  {add A B C} -> {nat B} -> {nat C}.
+IH : induction on 1. intros Hadd Hnat. case Hadd.
+- search.
+- HaddSub => apply *IH to *HaddSub *Hnat. search.
+
+Theorem add_isnat3 : forall A B C,
+  {add A B C} -> {nat C} -> {nat B}.
+IH : induction on 1. intros Hadd Hnat. case Hadd.
+- search.
+- HaddSub => HnatSub : case Hnat.
+  apply *IH to *HaddSub *HnatSub. search.
+
+Theorem lesseq_isnat : forall N1 N2,
+  {lesseq N1 N2} -> {nat N1}.
+IH : induction on 1. intros Hlesseq. case Hlesseq.
+- search.
+- HlesseqSub => apply *IH to *HlesseqSub. search.
+
+Theorem add_imp_lesseq : forall A B C,
+  {add A B C} -> {lesseq A C}.
+IH : induction on 1. intros Hadd. case Hadd.
+- search.
+- HaddSub => apply *IH to *HaddSub. search.
+
+Theorem lesseq_absurd : forall N,
+  {lesseq (s N) N} -> false.
+IH : induction on 1. intros Hlesseq. case Hlesseq.
+- HlesseqSub => apply *IH to *HlesseqSub.
+
+Theorem lesseq_trans : forall A B C,
+  {lesseq A B} -> {lesseq B C} -> {lesseq A C}.
+IH : induction on 1. intros HlesseqAB HlesseqBC. case HlesseqAB.
+- search.
+- HlesseqABSub => HlesseqBCSub : case HlesseqBC.
+  apply *IH to *HlesseqABSub *HlesseqBCSub. search.
+
+Theorem lesseq_refl : forall N,
+  {nat N} -> {lesseq N N}.
+IH : induction on 1. intros Hnat. case Hnat.
+- search.
+- HnatSub => apply *IH to *HnatSub. search.
+
+Theorem lesseq_step : forall N1 N2,
+  {lesseq N1 N2} -> {lesseq N1 (s N2)}.
+IH : induction on 1. intros Hlesseq. case Hlesseq.
+- search.
+- HlesseqSub => apply *IH to *HlesseqSub. search.
+
+Theorem lesseq_imp_add : forall N1 N2,
+  {lesseq N1 N2} -> exists N, {add N1 N N2}.
+IH : induction on 1. intros Hlesseq. case Hlesseq.
+- search.
+- HlesseqSub => apply *IH to *HlesseqSub. search.
+
+Theorem compare_nats : forall N1 N2,
+  {nat N1} -> {nat N2} -> ({lesseq N1 N2} \/ {lesseq (s N2) N1}).
+IH : induction on 1. intros Hnat1 Hnat2. case Hnat1.
+- left. search.
+- Hnat1Sub => case Hnat2.
+  + right. search.
+  + Hnat2Sub => Hcmp : apply *IH to *Hnat1Sub *Hnat2Sub.
+    case Hcmp.
+    * search.
+    * search.
+
+Theorem compare_nats3 : forall N1 N2,
+  {nat N1} -> {nat N2} -> (N1 = N2 \/ {lesseq (s N1) N2} \/ {lesseq (s N2) N1}).
+IH : induction on 1. intros Hnat1 Hnat2. case Hnat1.
+- case Hnat2.
+  + search.
+  + left. right. search.
+- Hnat1Sub => case Hnat2.
+  + right. search.
+  + Hnat2Sub => Hcmp : apply *IH to *Hnat1Sub *Hnat2Sub.
+    case Hcmp.
+    * search.
+    * search.
+    * search.
+

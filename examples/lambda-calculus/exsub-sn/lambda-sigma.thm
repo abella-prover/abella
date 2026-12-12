@@ -1,0 +1,117 @@
+Specification "lambda-sigma".
+
+% Strong sigma-normalization of terms and substitutions by conversion to expressions
+% Expressions correspond to collapsing app and dot to edot, and clos and comp to eclos
+
+Import "sigma-strong".
+
+Theorem tm_step_ext :
+  (forall T M M', {tm M} -> {step T M M'} -> {tm M'}) /\
+  (forall T S S', {sub S} -> {steps T S S'} -> {sub S'}).
+IH IH1 : induction on 2 2. split.
+- intros Htm Hstep. case Hstep.
+  + HstepSub => HtmA HtmB : case Htm. apply *IH to *HtmA *HstepSub. search.
+  + HstepSub => HtmA HtmB : case Htm. apply *IH1 to *HtmB *HstepSub. search.
+  + HstepSub => HtmA HtmB : case Htm. apply *IH to *HtmA *HstepSub. search.
+  + HstepSub => HtmA HtmB : case Htm. apply *IH to *HtmB *HstepSub. search.
+  + HstepSub => HtmBody : case Htm. apply *IH to *HtmBody *HstepSub. search.
+  + HtmLam HtmN : case Htm. case HtmLam. search.
+  + search.
+  + _ HsubDot : case Htm. case HsubDot. search.
+  + HtmVar HsubDot : case Htm. HnatVar : case HtmVar. case HsubDot.
+    case HnatVar. search.
+  + Hadd => _ HsubShift : case Htm. case HsubShift.
+    apply add_isnat2 to *Hadd _. search.
+  + HtmClos _ : case Htm. case HtmClos. search.
+  + HtmApp _ : case Htm. case HtmApp. search.
+  + HtmLam _ : case Htm. case HtmLam. search 10.
+- intros Hsub Hsteps. case Hsteps.
+  + HstepSub => HsubA HsubB : case Hsub. apply *IH to *HsubA *HstepSub. search.
+  + HstepSub => HsubA HsubB : case Hsub. apply *IH1 to *HsubB *HstepSub. search.
+  + HtmVar _ : case Hsub. case HtmVar. search.
+  + HstepSub => HsubA HsubB : case Hsub. apply *IH1 to *HsubA *HstepSub. search.
+  + HstepSub => HsubA HsubB : case Hsub. apply *IH1 to *HsubB *HstepSub. search.
+  + case Hsub. search.
+  + HsubDot _ : case Hsub. case HsubDot. search.
+  + HsubShift HsubDot : case Hsub. HnatShift : case HsubShift. case HsubDot.
+    case HnatShift. search.
+  + Hadd => _ HsubShift : case Hsub. case HsubShift.
+    apply add_isnat2 to *Hadd _. search.
+  + HsubComp _ : case Hsub. case HsubComp. search.
+
+Split tm_step_ext as tm_step, sub_step.
+
+Theorem conv_exists :
+  (forall M, {tm M} -> exists E, {convtm M E} /\ {exp E}) /\
+  (forall S, {sub S} -> exists E, {convsub S E} /\ {exp E}).
+IH IH1 : induction on 1 1. split.
+- intros Htm. case Htm.
+  + search.
+  + search.
+  + HtmA HsubB => apply IH to *HtmA. apply IH1 to *HsubB. search.
+  + HtmA HtmB => apply IH to *HtmA. apply *IH to *HtmB. search.
+  + HtmBody => apply *IH to *HtmBody. search.
+- intros Hsub. case Hsub.
+  + search.
+  + HtmA HsubB => apply IH to *HtmA. apply *IH1 to *HsubB. search.
+  + HsubA HsubB => apply IH1 to *HsubA. apply *IH1 to *HsubB. search.
+
+Split conv_exists as convtm_exists, convsub_exists.
+
+Theorem conv_step :
+  (forall M1 M2 E1, {step su M1 M2} -> {convtm M1 E1} ->
+    exists E2, {estep E1 E2} /\ {convtm M2 E2}) /\
+  (forall S1 S2 E1, {steps su S1 S2} -> {convsub S1 E1} ->
+    exists E2, {estep E1 E2} /\ {convsub S2 E2}).
+IH IH1 : induction on 1 1. split.
+- intros Hstep Hconv. case Hstep.
+  + HstepSub => HconvA _ : case Hconv. apply *IH to *HstepSub *HconvA. search.
+  + HstepSub => _ HconvB : case Hconv. apply *IH1 to *HstepSub *HconvB. search.
+  + HstepSub => HconvA _ : case Hconv. apply *IH to *HstepSub *HconvA. search.
+  + HstepSub => _ HconvB : case Hconv. apply *IH to *HstepSub *HconvB. search.
+  + HstepSub => HconvBody : case Hconv. apply *IH to *HstepSub *HconvBody. search.
+  + HconvC _ : case Hconv. case HconvC. search.
+  + HconvVar HconvDot : case Hconv. case HconvVar. case HconvDot. search.
+  + HconvVar HconvDot : case Hconv. case HconvVar. case HconvDot. search.
+  + Hadd => HconvVar HconvShift : case Hconv. case HconvVar. case HconvShift.
+    search.
+  + HconvClos _ : case Hconv. case HconvClos. search.
+  + HconvApp _ : case Hconv. case HconvApp. search.
+  + HconvLam _ : case Hconv. case HconvLam. search.
+- intros Hsteps Hconv. case Hsteps.
+  + HstepSub => HconvA _ : case Hconv. apply *IH to *HstepSub *HconvA. search.
+  + HstepSub => _ HconvB : case Hconv. apply *IH1 to *HstepSub *HconvB. search.
+  + HconvVar HconvShift : case Hconv. case HconvVar. case HconvShift. search.
+  + HstepSub => HconvA _ : case Hconv. apply *IH1 to *HstepSub *HconvA. search.
+  + HstepSub => _ HconvB : case Hconv. apply *IH1 to *HstepSub *HconvB. search.
+  + HconvShift _ : case Hconv. case HconvShift. search.
+  + HconvDot _ : case Hconv. case HconvDot. search.
+  + HconvShift HconvDot : case Hconv. case HconvShift. case HconvDot. search.
+  + Hadd => HconvShiftA HconvShiftB : case Hconv. case HconvShiftA.
+    case HconvShiftB. search.
+  + HconvComp _ : case Hconv. case HconvComp. search.
+
+Split conv_step as convtm_step, convsub_step.
+
+Define sn_su : tm -> prop by
+  sn_su M := forall N, {step su M N} -> sn_su N.
+
+Define sns_su : sub -> prop by
+  sns_su S := forall S', {steps su S S'} -> sns_su S'.
+
+Theorem tm_sn_su : forall M, {tm M} -> sn_su M.
+Hassert : assert forall M E, esn E -> {convtm M E} -> sn_su M.
+- IH : induction on 1. intros Hesn Hconv. unfold. intros Hstep.
+  HesnForall : case Hesn. HestepE HconvM2 : apply convtm_step to *Hstep *Hconv.
+  apply HesnForall to *HestepE. backchain *IH.
+- intros Htm. apply convtm_exists to *Htm. backchain *Hassert.
+  backchain exp_esn.
+
+Theorem sub_sns_su : forall S, {sub S} -> sns_su S.
+Hassert : assert forall S E, esn E -> {convsub S E} -> sns_su S.
+- IH : induction on 1. intros Hesn Hconv. unfold. intros Hstep.
+  HesnForall : case Hesn. HestepE HconvS2 : apply convsub_step to *Hstep *Hconv.
+  apply HesnForall to *HestepE. backchain *IH.
+- intros Hsub. apply convsub_exists to *Hsub. backchain *Hassert.
+  backchain exp_esn.
+

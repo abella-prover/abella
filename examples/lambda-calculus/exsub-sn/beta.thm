@@ -1,0 +1,131 @@
+Specification "multistep".
+
+% Theorem project_beta shows that arbitrary beta-steps in lambda-sigma terms
+% corresponds to beta-steps in the sigma normal forms.  This relies on
+% disallowing beta-steps inside substitutions, and thus we avoid Mellies
+% counterexample to strong normalization in lambda-sigma.
+
+Import "conf".
+
+% Beta-reduction of Sigma Normal Forms
+Define beta : tm -> tm -> prop by
+  beta M1 M3 := exists M2, {step be M1 M2} /\ {mstep_su0 M2 M3} /\ {wsnf M3}.
+
+Theorem beta2wsnf : forall M1 M2, beta M1 M2 -> {wsnf M2}.
+intros Hbeta. HstepB Hmstep Hwsnf : case Hbeta. search.
+
+Theorem beta_cong_appl : forall M1 M2 M1',
+  beta M1 M1' -> {wsnf M2} -> beta (app M1 M2) (app M1' M2).
+intros Hbeta HwsnfM2. HstepB Hmstep Hwsnf : case Hbeta.
+apply mstep_su0_cong_appl to *Hmstep with N = M2. search.
+
+Theorem beta_cong_appr : forall M1 M2 M2',
+  beta M2 M2' -> {wsnf M1} -> beta (app M1 M2) (app M1 M2').
+intros Hbeta HwsnfM1. HstepB Hmstep Hwsnf : case Hbeta.
+apply mstep_su0_cong_appr to *Hmstep with M = M1. search.
+
+Theorem beta_cong_lam : forall M M',
+  beta M M' -> beta (lam M) (lam M').
+intros Hbeta. HstepB Hmstep Hwsnf : case Hbeta.
+apply mstep_su0_cong_lam to *Hmstep. search.
+
+Theorem clos_id_ext :
+  (forall M, {tm M} -> {mstep_su0 (clos M (shift z)) M}) /\
+  (forall S, {sub S} -> {msteps_su0 (comp S (shift z)) S}).
+IH IH1 : induction on 1 1. split.
+- intros Htm. case Htm.
+  + search.
+  + HnatVar => apply add_base to *HnatVar. search.
+  + !_ !M1 HtmClos Hsub => Hmsteps : apply IH1 to *Hsub.
+    apply mstep_su0_cong_closr to *Hmsteps with M = M1. search.
+  + !M2 !M1 HtmA HtmB => HclosA : apply IH to *HtmA. HclosB : apply *IH to *HtmB.
+    HappA : apply mstep_su0_cong_appl to *HclosA with N = (clos M2 (shift z)).
+    HappB : apply mstep_su0_cong_appr to *HclosB with M = M1.
+    apply mstep_su0_trans to *HappA *HappB. search.
+  + HtmBody => HclosBody : apply *IH to *HtmBody.
+    apply mstep_su0_cong_lam to *HclosBody. search 10.
+- intros Hsub. case Hsub.
+  + HnatShift => apply add_base to *HnatShift. search.
+  + !S1 !M HtmM HsubS => HmstepM : apply IH to *HtmM.
+    HmstepsS : apply *IH1 to *HsubS.
+    HdotA : apply msteps_su0_cong_dotl to *HmstepM with S = comp S1 (shift z).
+    HdotB : apply msteps_su0_cong_dotr to *HmstepsS with M = M.
+    apply msteps_su0_trans to *HdotA *HdotB. search.
+  + !S1 HsubA HsubB => Hmsteps : apply *IH1 to *HsubB.
+    apply msteps_su0_cong_compr to *Hmsteps with S1 = S1. search.
+
+Split clos_id_ext as clos_id, comp_id.
+
+% If M1 --beta-> M2 then
+% snf(M1[S]) --beta-> snf(M2[S])
+
+Theorem project_beta_clos : forall M1 M1' M2 S,
+  {tm M1} -> {sub S} -> {step be M1 M2} -> {mstep_su0 (clos M1 S) M1'} -> {wsnf M1'} ->
+    exists M2', {mstep_su0 (clos M2 S) M2'} /\ beta M1' M2'.
+IH : induction on 3. intros Htm Hsub Hstep Hmstep Hwsnf. case Htm.
+- case Hstep.
+- HnatVar => case Hstep.
+- !S1 !M HtmClos HsubS1 => HstepBe : case Hstep.
+  HconfA HconfB : apply conf_tm to _ *Hmstep _ with M2 = (clos M (comp S1 S)).
+  apply wsnf_step_eq to Hwsnf *HconfA.
+  apply IH to *HtmClos _ *HstepBe *HconfB *Hwsnf. search.
+- !M3 !M4 HtmA HtmB => HconfA HconfB : apply conf_tm to _ *Hmstep _
+    with M2 = (app (clos M4 S) (clos M3 S)).
+  apply wsnf_step_eq to Hwsnf *HconfA.
+  !M1'1 !M2' HmstepAppA HmstepAppB : apply mstep_su0_inv_app to *HconfB.
+  HwsnfA HwsnfB : case Hwsnf. case Hstep.
+  + HstepBeA => !M2'1 HIH Hbeta : apply IH to _ _ *HstepBeA *HmstepAppA _.
+    HbetaApp : apply beta_cong_appl to *Hbeta *HwsnfB.
+    HappA : apply mstep_su0_cong_appl to *HIH with N = clos M3 S.
+    HappB : apply mstep_su0_cong_appr to *HmstepAppB with M = M2'1.
+    apply mstep_su0_trans to *HappA *HappB. search.
+  + HstepBeB => !M2'1 HIH Hbeta : apply IH to _ _ *HstepBeB *HmstepAppB _.
+    HbetaApp : apply beta_cong_appr to *Hbeta *HwsnfA.
+    HappA : apply mstep_su0_cong_appr to *HIH with M = clos M4 S.
+    HappB : apply mstep_su0_cong_appl to *HmstepAppA with N = M2'1.
+    apply mstep_su0_trans to *HappA *HappB. search.
+  + !M HstepLamApp => HconfA2 HconfB2 : apply conf_tm to _ *HmstepAppA _
+      with M2 = lam (clos M (dot (var z) (comp S (shift (s z))))).
+    * apply wsnf_step_eq to HwsnfA *HconfA2.
+      !M5 HmstepLam : apply mstep_su0_inv_lam to *HconfB2.
+      HclosLam : apply mstep_su0_cong_closl to HmstepLam
+        with S = dot (clos M3 S) (shift z).
+      HdotLam : apply msteps_su0_cong_dotl to *HmstepAppB with S = shift z.
+      HclosLam2 : apply mstep_su0_cong_closr to HdotLam with M = M5.
+      HmstepTrans : apply mstep_su0_trans to HclosLam HclosLam2.
+      HwsnfBody : case HwsnfA. HtmBodyLam : case HtmA (keep).
+      HtmClosDot : assert {tm (clos M (dot (clos M3 S) S))}.
+      !M'2 Hexit1 Hexit2 : apply wsnf_exists to *HtmClosDot
+        with M = clos M (dot (clos M3 S) S).
+      HcompId : apply comp_id to Hsub.
+      Hdot3 : apply msteps_su0_cong_dotr to HcompId with M = clos M3 S.
+      Hclos3 : apply mstep_su0_cong_closr to Hdot3 with M = M.
+      HmstepTrans2 : apply mstep_su0_trans to Hclos3 Hexit1.
+      HconfA3 HconfB3 : apply conf_tm to _ HmstepTrans _ with M2 = M'2.
+      ** search 10.
+      ** search 10.
+      ** apply wsnf_step_eq to Hexit2 *HconfB3. search 15.
+- !M HtmBody => HstepBe : case Hstep.
+  HconfA HconfB : apply conf_tm to _ *Hmstep _
+    with M2 = lam (clos M (dot (var z) (comp S (shift (s z))))).
+  apply wsnf_step_eq to Hwsnf *HconfA.
+  HmstepLam : apply mstep_su0_inv_lam to *HconfB.
+  HwsnfBody : case Hwsnf.
+  HIH HbetaLam : apply IH to _ _ *HstepBe *HmstepLam *HwsnfBody.
+  apply beta_cong_lam to *HbetaLam.
+  apply mstep_su0_cong_lam to *HIH. search.
+
+Theorem project_beta : forall M1 M1' M2,
+  {tm M1} -> {step be M1 M2} -> {mstep_su0 M1 M1'} -> {wsnf M1'} ->
+    exists M2', {mstep_su0 M2 M2'} /\ beta M1' M2'.
+intros Htm Hstep Hmstep Hwsnf.
+HtmStep : apply tm_step to Htm Hstep.
+HclosA : apply clos_id to Htm.
+HclosB : apply clos_id to HtmStep.
+HmstepClos : apply mstep_su0_trans to *HclosA *Hmstep.
+HmstepProj HbetaProj : apply project_beta_clos to *Htm _ *Hstep *HmstepClos
+  *Hwsnf.
+HmstepConfA HmstepConfB : apply conf_tm to _ *HclosB *HmstepProj.
+HwsnfProj : apply beta2wsnf to HbetaProj.
+apply wsnf_step_eq to *HwsnfProj *HmstepConfB. search.
+

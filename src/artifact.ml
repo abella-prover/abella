@@ -129,6 +129,12 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
   let source_compile ~process ~extract ~init ~modname =
     let key = Filepath.canonical_key (compiling_key ~modname) in
     let path = modname ^ suffix in
+    let src_mtime_before =
+      if Source.virtual_exists path then None
+      else
+        try Some (Unix.stat (Filename.long_path path)).Unix.st_mtime
+        with _ -> None
+    in
     if List.mem key !Driver_setup.compiling then
       failwithf "Cyclic import of %S: %s"
         path (String.concat " -> "
@@ -194,10 +200,37 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
              every import would recompile transitively from source.
              Write the bytes to disk as well so later imports in this
              session -- and later sessions -- hit the fresh artifact
-             just like batch mode's subprocess compilation does. *)
+             just like batch mode's subprocess compilation does.
+             Re-stat first: concurrent workers may have refreshed the
+             artifact while we compiled, or the source may have
+             changed under us.  In either case our bytes are not the
+             ones to land. *)
           if not (Source.virtual_exists path) then begin
-            try Source.write_thc_bytes ~thc_path:artifact_path bytes
-            with Failure _ | Sys_error _ -> ()
+            let should_write =
+              match src_mtime_before with
+              | None -> true
+              | Some m0 ->
+                  begin try
+                    let m1 =
+                      (Unix.stat (Filename.long_path path)).Unix.st_mtime
+                    in
+                    if m1 <> m0 then false
+                    else
+                      begin try
+                        let thc_m =
+                          (Unix.stat
+                             (Filename.long_path artifact_path)).Unix.st_mtime
+                        in
+                        thc_m < m1
+                      with _ -> true
+                      end
+                  with _ -> false
+                  end
+            in
+            if should_write then begin
+              try Source.write_thc_bytes ~thc_path:artifact_path bytes
+              with Failure _ | Sys_error _ -> ()
+            end
           end ;
           bytes
       | Error (`Exit (n, text)) ->

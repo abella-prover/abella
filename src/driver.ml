@@ -1170,6 +1170,8 @@ and exec_resolved_top frames input thm_id =
           Frame.Typing.type_umetaterm ~allow_objseq:(!Setup.file_kind <> `thmod) frames thm
         in
         check_theorem ~bound:(Frame.all_params frames) tys thm ;
+        (* Reject a repeated name now, not after its proof is checked. *)
+        Frame.check_lemma_name frames "Theorem" name ;
         let next = begin_proof ~frames ~thm_id ~thm:name ~tys thm in
         if !Setup.annotate then
           Output.message "theorem_state"

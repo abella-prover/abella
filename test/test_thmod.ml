@@ -1628,7 +1628,17 @@ Module M.
   Theorem t : true.
   search.
 End M.
-|} "shadows a declaration in an enclosing module"
+|} "shadows a declaration in an enclosing module" ;
+      (* A repeated name in the same module is rejected at the second
+         statement, before its (bogus) proof is checked. *)
+      expect_thm_error dir "InlineDupThm" {|
+Module M.
+  Theorem t : true.
+  search.
+  Theorem t : true.
+  apply nope.
+End M.
+|} "Theorem t already exists in this scope"
     end
   end
 

@@ -29,13 +29,8 @@ Changes in 2.1.1-dev from 2.1.0.2
   likewise failed to find the accumulated files.
 * Fixed the Emacs goal overlay to use the default foreground color instead
   of inheriting it from the buffer.
-* Fixed a crash in the Emacs helper (`abella_emacs`) when a proof that
-  could not be installed as a lemma — for example, a duplicated theorem
-  name in a `.thmod` module — was checked: the completed proof state was
-  rendered as an internal error and the helper exited instead of
-  reporting the error. Such failures are now reported like other failed
-  commands, with the session left at the proof state before the
-  failing command.
+* A repeated theorem name in a module is now rejected at its statement
+  rather than after its proof.
 
 
 Changes in 2.1.0.2 from 2.1.0

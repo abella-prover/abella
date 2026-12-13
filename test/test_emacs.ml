@@ -294,17 +294,12 @@ let test_import_then_silent_no_stale () =
     (not (List.exists (contains_sub ~sub:"Importing") (get_messages r2)))
 
 let test_duplicate_thmod_theorem_completion () =
-  (* Completing a second theorem with the same name in a module fails
-     when the lemma is installed. That must be reported as a normal
-     error response, not crash the session while rendering the reply. *)
-  let text =
-    "Module Foo.\n\
-     Theorem t : true.\n\
-     search.\n\
-     Theorem t : true.\n\
-     search.\n\
-     End Foo.\n"
-  in
+  (* A second theorem with the same name in a module is rejected at
+     its statement. That must be reported as a normal error response,
+     not crash the session while rendering the reply. *)
+  let prefix = "Module Foo.\nTheorem t : true.\nsearch.\n" in
+  let text = prefix ^ "Theorem t : true.\nsearch.\nEnd Foo.\n" in
+  let stmt_from = String.length prefix in
   let cursor = String.length text - String.length "End Foo.\n" in
   let st = Emacs_session.create () in
   ignore (Emacs_session.handle st (init_req ~root:"Foo.thmod" ())) ;
@@ -320,13 +315,15 @@ let test_duplicate_thmod_theorem_completion () =
   in
   check bool "duplicate name reported" true
     (contains_sub ~sub:"already exists" (get_string "message" err)) ;
-  (* The failed chunk is undone, leaving the proof before its last
-     command, and the session stays usable. *)
+  check int "error at duplicate statement" stmt_from (get_int "from" err) ;
+  check int "tip at duplicate statement" stmt_from (get_int "tip" r1) ;
+  (* The failed statement is undone, leaving no proof in progress,
+     and the session stays usable. *)
   let r2 =
     Emacs_session.handle st (`Assoc [ "op", `String "format_goal" ])
   in
   check string "session still usable" "ok" (get_string "status" r2) ;
-  check bool "proof state restored" true (get_field "goal" r2 <> Some `Null)
+  check bool "no proof in progress" true (get_field "goal" r2 = Some `Null)
 
 let () =
   Alcotest.run "Abella_emacs" [

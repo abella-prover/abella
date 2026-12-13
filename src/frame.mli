@@ -111,6 +111,7 @@ val add_type : ?log:bool -> stack -> id list -> string list -> ty -> stack
 val add_define : ?log:bool -> ?override:bool -> stack -> def -> stack
 val add_lemma :
   ?log:bool -> ?override:bool -> stack -> id -> string list -> metaterm -> fin -> stack
+val check_lemma_name : ?override:bool -> stack -> string -> id -> unit
 val add_guard : ?log:bool -> stack -> guard -> stack
 val add_close : ?log:bool -> stack -> (aty * aty list) list -> Subordination.sr -> stack
 val add_import : stack -> string -> (id * id) list -> stack

@@ -351,12 +351,13 @@ let add_define ?(log=true) ?(override=false) stack def =
     { fr with consts ; defs ; sr ; log }
   end stack
 
-let add_lemma ?(log=true) ?override stack id typarams stmt fin =
+let check_lemma_name ?override stack what id =
   let override = Option.value ~default:(not (in_module stack)) override in
-  if not override then
-    check_no_shadowing stack
-      (if fin = Axiomatic then "Axiom" else "Theorem")
-      get_lemma id ;
+  if not override then check_no_shadowing stack what get_lemma id
+
+let add_lemma ?(log=true) ?override stack id typarams stmt fin =
+  check_lemma_name ?override stack
+    (if fin = Axiomatic then "Axiom" else "Theorem") id ;
   let sr =
     let sr = ref (get_sr stack) in
     ignore (map_on_tys (fun ty -> sr := Subordination.update !sr ty ; ty) stmt) ;

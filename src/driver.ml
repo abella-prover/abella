@@ -959,9 +959,19 @@ and process_proof1_body ctx =
   suppress_proof_state_display := false ;
   if !Setup.mode = `interactive then
     Output.non_annot "%s < " ctx.thm ;
-  let input = Parser.command_start Lexer.token !Setup.lexbuf in
-  last_pos := input.pos ;
-  check_state_at_before input.pos ;
+  let any_input = Parser.any_command_start Lexer.token !Setup.lexbuf in
+  last_pos := any_input.pos ;
+  check_state_at_before any_input.pos ;
+  let input =
+    match any_input.el with
+    | Types.ACommand cmd -> { any_input with el = cmd }
+    | Types.ACommon cc -> { any_input with el = Types.Common cc }
+    | Types.ATopCommand tc ->
+        failwithf
+          "Unexpected top-level command in proof mode \
+           (unfinished proof of %s?): %s"
+          ctx.thm (top_command_to_string tc)
+  in
   let cmd_string = command_to_string input.el in
   if !Setup.mode <> `interactive && not !Setup.quiet then
     begin match input.el with
@@ -1127,11 +1137,21 @@ and process_top1 frames =
 and process_top1_body_normal frames =
   last_pos := Extensions.ghost_pos ;
   if !Setup.mode = `interactive then Output.non_annot "Abella < " ;
-  let input = Parser.top_command_start Lexer.token !Setup.lexbuf in
-  last_pos := input.pos ;
-  check_state_at_before input.pos ;
-  let cmd_string = top_command_to_string input.el in
-  run_top_command frames input.el input.pos cmd_string
+  let any_input = Parser.any_command_start Lexer.token !Setup.lexbuf in
+  last_pos := any_input.pos ;
+  check_state_at_before any_input.pos ;
+  let tc =
+    match any_input.el with
+    | Types.ATopCommand tc -> tc
+    | Types.ACommon cc -> Types.TopCommon cc
+    | Types.ACommand cmd ->
+        failwithf
+          "Unexpected proof command outside proof \
+           (no proof in progress?): %s"
+          (command_to_string cmd)
+  in
+  let cmd_string = top_command_to_string tc in
+  run_top_command frames tc any_input.pos cmd_string
 
 (* Called by [run_top_command] once setup is done. *)
 (* Executes the top-command match; pure over [frames]. *)

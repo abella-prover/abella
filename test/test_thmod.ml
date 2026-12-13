@@ -1203,6 +1203,18 @@ End ObjTy.
     end
   end
 
+let test_unexpected_top_level_in_proof () =
+  with_session begin fun () ->
+    with_temp_dir begin fun dir ->
+      expect_thmod_error dir "EndInProof" {|
+Module EndInProof.
+  Theorem t : true /\ true.
+  split.
+End EndInProof.
+|} "Unexpected top-level command in proof mode (unfinished proof of t?)"
+    end
+  end
+
 let test_show_module_summary () =
   with_session begin fun () ->
     with_temp_dir begin fun dir ->
@@ -1646,4 +1658,6 @@ let tests =
       test_case "tags split and import" test_tags_split_and_import ;
       test_case "tags alias" test_tags_alias ;
       test_case "tacticals in module" test_tacticals_in_module ;
+      test_case "unexpected top-level in proof"
+        test_unexpected_top_level_in_proof ;
     ]

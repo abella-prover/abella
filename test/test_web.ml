@@ -542,6 +542,23 @@ let test_bullets () =
   assert_ok status ;
   assert_contains "Proof completed" (system_messages msgs)
 
+let test_unexpected_cross_mode_commands () =
+  let (status, msgs) = process_command "search." in
+  assert_error status ;
+  assert_contains
+    "Unexpected proof command outside proof (no proof in progress?)"
+    (error_messages msgs) ;
+  assert_not_contains "Syntax error" (system_messages msgs) ;
+  assert_ok (fst (process_command "Theorem t : true /\\ true.")) ;
+  assert_ok (fst (process_command "split.")) ;
+  let (status, msgs) = process_command "End Foo." in
+  assert_error status ;
+  assert_contains
+    "Unexpected top-level command in proof mode (unfinished proof of t?)"
+    (error_messages msgs) ;
+  assert_not_contains "Syntax error" (system_messages msgs) ;
+  assert_ok (fst (process_command "abort."))
+
 let test_tacticals () =
   assert_ok (fst (process_command "Theorem t1 : true.")) ;
   assert_ok (fst (process_command "try search.")) ;
@@ -705,6 +722,8 @@ let tests = suite "web_core" [
   test_case "warn_names" (fun () -> with_session test_warn_names) ;
   test_case "strict_names" (fun () -> with_session test_strict_names) ;
   test_case "bullets" (fun () -> with_session test_bullets) ;
+  test_case "unexpected cross-mode commands"
+    (fun () -> with_session test_unexpected_cross_mode_commands) ;
   test_case "tacticals" (fun () -> with_session test_tacticals) ;
   test_case "session_split_commands"
     (fun () -> with_session test_session_split_commands) ;

@@ -2175,7 +2175,7 @@ let saturate env sq ?hint ?depth lemmas
         (fun () ->
           let depth0 =
             match depth with
-            | None -> List.length lemmas
+            | None -> 1
             | Some depth -> depth
           in
           let global_support =
@@ -2223,9 +2223,12 @@ let saturate env sq ?hint ?depth lemmas
                     Term.set_scoped_bind_state state ;
                     try_foci sq rest depth ts
                 | Released cases ->
-                    expand_cases sq cases depth
+                    (* Only the rightmost lemma spends depth. *)
+                    let child_depth =
+                      if rest = [] then depth - 1 else depth in
+                    expand_cases sq cases child_depth
                 end
-          and expand_cases sq cases depth =
+          and expand_cases sq cases child_depth =
             match cases with
             | [] -> Ok []
             | c :: rest ->
@@ -2249,10 +2252,10 @@ let saturate env sq ?hint ?depth lemmas
                       make_origin ~base:sq ~new_vars:c.vars ~new_hyps:c.hyps
                         ~raw_bind_state:c.binds ?tactic_alt:alt ()
                     in
-                    begin match loop { core with origin } (depth - 1) c.ts with
+                    begin match loop { core with origin } child_depth c.ts with
                     | Result.Error _ as e -> e
                     | Result.Ok done1 ->
-                        begin match expand_cases sq rest depth with
+                        begin match expand_cases sq rest child_depth with
                         | Result.Error _ as e -> e
                         | Result.Ok donerest ->
                             Result.ok (done1 @ donerest)

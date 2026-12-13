@@ -18,6 +18,13 @@ Changes in 2.1.1-dev from 2.1.0.2
   capture, and preserves inductive/coinductive restrictions. See
   `examples/rewrite/` for examples.
 
+### Changes
+
+* ***BREAKING CHANGE*** The depth argument to `fchain` now counts only
+  releases of the rightmost lemma in the lemma list, and defaults to 1
+  when omitted (previously it counted every release and defaulted to
+  the number of lemmas).
+
 ### Bugfixes
 
 * `accum_sig` and `accumulate` now resolve the named specification

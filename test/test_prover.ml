@@ -981,25 +981,25 @@ let tests =
            assert_pprint_equal "bar t1" (get_hyp "H2")
         ) ;
 
-      test_case "Saturate should default depth to the number of lemmas"
+      test_case "Saturate should default depth to 1"
         (fun () ->
            setup_prover ()
              ~goal:"false"
              ~lemmas:[
                ("p12", "forall X, foo X -> bar X") ;
-               ("p23", "forall X, bar X -> baz X")] ;
+               ("pstep", "forall X, foo X -> foo (r1 X)")] ;
 
            add_hyp (freshen "foo t1") ;
-           saturate ["p12"; "p23"] ;
+           saturate ["p12"; "pstep"] ;
 
            assert_n_subgoals 1 ;
            Alcotest.check (Alcotest.list Alcotest.string) "hypotheses"
              ["H1"; "H2"; "H3"] (List.map (fun h -> h.id) (focused ()).hyps) ;
            assert_pprint_equal "bar t1" (get_hyp "H2") ;
-           assert_pprint_equal "baz t1" (get_hyp "H3")
+           assert_pprint_equal "foo (r1 t1)" (get_hyp "H3")
         ) ;
 
-      test_case "Saturate should respect an explicit depth"
+      test_case "Saturate should count only the rightmost lemma toward depth"
         (fun () ->
            setup_prover ()
              ~goal:"false"
@@ -1012,8 +1012,27 @@ let tests =
 
            assert_n_subgoals 1 ;
            Alcotest.check (Alcotest.list Alcotest.string) "hypotheses"
-             ["H1"; "H2"] (List.map (fun h -> h.id) (focused ()).hyps) ;
-           assert_pprint_equal "bar t1" (get_hyp "H2")
+             ["H1"; "H2"; "H3"] (List.map (fun h -> h.id) (focused ()).hyps) ;
+           assert_pprint_equal "bar t1" (get_hyp "H2") ;
+           assert_pprint_equal "baz t1" (get_hyp "H3")
+        ) ;
+
+      test_case "Saturate should stop after the rightmost lemma spends depth"
+        (fun () ->
+           setup_prover ()
+             ~goal:"false"
+             ~lemmas:[
+               ("p12", "forall X, foo X -> bar X") ;
+               ("pstep", "forall X, foo X -> foo (r1 X)")] ;
+
+           add_hyp (freshen "foo t1") ;
+           saturate ~depth:1 ["p12"; "pstep"] ;
+
+           assert_n_subgoals 1 ;
+           Alcotest.check (Alcotest.list Alcotest.string) "hypotheses"
+             ["H1"; "H2"; "H3"] (List.map (fun h -> h.id) (focused ()).hyps) ;
+           assert_pprint_equal "bar t1" (get_hyp "H2") ;
+           assert_pprint_equal "foo (r1 t1)" (get_hyp "H3")
         ) ;
 
       test_case "Saturate should use hypotheses as lemmas"

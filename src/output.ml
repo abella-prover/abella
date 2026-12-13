@@ -66,14 +66,31 @@ let json_field name = function
     end
   | _ -> ""
 
-let collected_messages () =
-  drain () |>
+let system_message_texts msgs =
   List.filter_map begin fun msg ->
     if json_field "type" msg = "system_message" then
       Some (json_field "message" msg)
     else None
-  end |>
-  String.concat "\n"
+  end msgs
+
+let collected_messages () =
+  drain () |> system_message_texts |> String.concat "\n"
+
+(* Collected messages after the last completed proof.  When compiling an
+   imported file fails, every earlier proof in that file succeeded, so
+   its "Proof completed" notice is noise next to the failing theorem's
+   error; keep only what follows the last one. *)
+let collected_failure_messages () =
+  let rec after_last_completed acc = function
+    | [] -> List.rev acc
+    | text :: rest when String.starts_with ~prefix:"Proof completed" text ->
+        after_last_completed [] rest
+    | text :: rest -> after_last_completed (text :: acc) rest
+  in
+  drain ()
+  |> system_message_texts
+  |> after_last_completed []
+  |> String.concat "\n"
 
 type severity = Info | Error
 

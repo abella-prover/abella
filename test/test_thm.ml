@@ -447,6 +447,36 @@ let test_import_source_mode () =
       (Source.is_thc_trusted "mod.thc")
   end
 
+let test_import_failure_omits_completed_proofs () =
+  with_session begin fun () ->
+    Source.add_virtual "badlater.thm" {|
+Kind tm type.
+Type app tm -> tm -> tm.
+Define is_app : tm -> prop by
+  is_app (app A B).
+Theorem mod_ok : forall A B, is_app (app A B).
+intros. search.
+Theorem mod_bad : forall A, is_app (app A A).
+intros. apply nosuchlemma.
+|} ;
+    D.Setup.import_mode := `source ;
+    let (status, msgs) = process_command "Import \"badlater\"." in
+    Alcotest.check Alcotest.bool "bad import fails" true
+      (Result.is_error status) ;
+    assert_contains "nosuchlemma" (error_messages msgs) ;
+    Alcotest.check Alcotest.bool "no completed proof in import error"
+      false
+      (List.exists (fun text ->
+         let n = String.length "Proof completed" in
+         let h = String.length text in
+         let rec spin i =
+           i + n <= h &&
+           (String.sub text i n = "Proof completed" || spin (i + 1))
+         in
+         spin 0)
+        (error_messages msgs))
+  end
+
 let test_input_path_relative_imports () =
   with_session begin fun () ->
     Source.add_virtual "nested/main.thm" "" ;
@@ -1198,6 +1228,8 @@ let tests = suite "thm" [
       test_specification_keyword_warning ;
     test_case "source import cache" test_source_import_cache ;
     test_case "import source mode" test_import_source_mode ;
+    test_case "import failure omits completed proofs"
+      test_import_failure_omits_completed_proofs ;
     test_case "input path relative imports"
       test_input_path_relative_imports ;
     test_case "specification accum sibling"

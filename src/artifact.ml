@@ -180,9 +180,9 @@ module Make (Spec : SPEC) : CODEC with type t = Spec.t = struct
         end with
         | Driver_setup.AbellaExit 0 -> Ok ()
         | Driver_setup.AbellaExit n ->
-            Error (`Exit (n, Output.collected_messages ()))
+            Error (`Exit (n, Output.collected_failure_messages ()))
         | e ->
-            Error (`Exn (e, Output.collected_messages ()))
+            Error (`Exn (e, Output.collected_failure_messages ()))
       in
       match outcome with
       | Ok () ->

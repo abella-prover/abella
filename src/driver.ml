@@ -1025,41 +1025,48 @@ and process_proof1 state =
         Ok !processing_state
       with
       | Prover.End_proof reason -> begin
-          Term.set_bind_state ctx.bind ;
-          let (msg, frames) =
-            match reason with
-            | `completed fin ->
-                let frames =
-                  Frame.add_lemma
-                    ctx.frames ctx.thm ctx.tys ctx.stmt fin
-                in
-                if fin = Unfinished then
-                  Setup.unfinished := ctx.thm :: !Setup.unfinished ;
-                let msg =
-                  Printf.sprintf "completed%s"
-                    (match fin with
-                     | Finished | Axiomatic -> ""
-                     | Unfinished -> " *** USING skip ***")
-                in
-                (msg, frames)
-            | `aborted -> ("ABORTED", ctx.frames)
-          in
-          if not !Setup.quiet then Output.msg_printf "Proof %s" msg ;
-          let next = Process_top frames in
-          processing_state := next ;
-          begin match !Setup.state_at with
-          | Some target when not (is_interactive ()) ->
-              let (_, p2) = !last_pos in
-              if p2 <> Lexing.dummy_pos && p2.Lexing.pos_lnum >= target then
-                emit_state_at target
-          | _ -> ()
-          end ;
-          if !Setup.stop_after_target && !Setup.skip_reached then begin
-            write_compilation frames ;
-            Output.flush () ;
-            raise @@ Setup.AbellaExit 0
-          end ;
-          Ok next
+          (* Installing the completed lemma can fail, e.g. for a
+             duplicate theorem name in a module. Report that like any
+             other failed command: [handle_process_exception] undoes
+             this chunk, restoring the proof state from before it,
+             instead of escaping with the completed proof installed. *)
+          try
+            Term.set_bind_state ctx.bind ;
+            let (msg, frames) =
+              match reason with
+              | `completed fin ->
+                  let frames =
+                    Frame.add_lemma
+                      ctx.frames ctx.thm ctx.tys ctx.stmt fin
+                  in
+                  if fin = Unfinished then
+                    Setup.unfinished := ctx.thm :: !Setup.unfinished ;
+                  let msg =
+                    Printf.sprintf "completed%s"
+                      (match fin with
+                       | Finished | Axiomatic -> ""
+                       | Unfinished -> " *** USING skip ***")
+                  in
+                  (msg, frames)
+              | `aborted -> ("ABORTED", ctx.frames)
+            in
+            if not !Setup.quiet then Output.msg_printf "Proof %s" msg ;
+            let next = Process_top frames in
+            processing_state := next ;
+            begin match !Setup.state_at with
+            | Some target when not (is_interactive ()) ->
+                let (_, p2) = !last_pos in
+                if p2 <> Lexing.dummy_pos && p2.Lexing.pos_lnum >= target then
+                  emit_state_at target
+            | _ -> ()
+            end ;
+            if !Setup.stop_after_target && !Setup.skip_reached then begin
+              write_compilation frames ;
+              Output.flush () ;
+              raise @@ Setup.AbellaExit 0
+            end ;
+            Ok next
+          with e -> Error (handle_process_exception e)
         end
       | e -> Error (handle_process_exception e)
     end

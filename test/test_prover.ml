@@ -1759,6 +1759,34 @@ let tests =
              (is_completed !st)
         ) ;
 
+      test_case "Completed state JSON reports proof completed"
+        (fun () ->
+           setup_prover ~goal:"true" () ;
+           start_proof () ;
+           search () ;
+           Alcotest.check Alcotest.bool "proof completed" true
+             (is_completed !st) ;
+           Alcotest.check Alcotest.string "completed display"
+             "\nProof completed.\n\n" (get_display ()) ;
+           match state_json () with
+           | `Assoc fields ->
+               let string_field name =
+                 match List.assoc name fields with
+                 | `String s -> s
+                 | _ -> Alcotest.fail (name ^ " should be a string")
+               in
+               let int_field name =
+                 match List.assoc name fields with
+                 | `Int n -> n
+                 | _ -> Alcotest.fail (name ^ " should be an integer")
+               in
+               Alcotest.check Alcotest.string "unfocused differs"
+                 "Proof completed." (string_field "unfocused") ;
+               Alcotest.check Alcotest.int "more differs" 0
+                 (int_field "more")
+           | _ -> Alcotest.fail "State JSON should be an object"
+        ) ;
+
       test_case "Try compute recovers from failure"
         (fun () ->
            setup_prover ~goal:"{a}" () ;

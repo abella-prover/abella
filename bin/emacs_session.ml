@@ -299,14 +299,20 @@ let make_response
     | Some t -> t
     | None -> current_tip st
   in
+  (* Reporting a response must not itself fail: this is also the
+     fallback path for unexpected exceptions, so guard the queries
+     against the proof state and answer with no goal/display. *)
   let goal : J.t =
-    match Session.current_state () with
+    match (try Session.current_state () with _ -> None) with
     | Some g -> g
     | None -> `Null
   in
   let display : J.t =
     if Session.in_proof () then
-      `String (String.trim (Session.current_display ~margin:st.display_width ()))
+      `String
+        (String.trim
+           (try Session.current_display ~margin:st.display_width ()
+            with _ -> ""))
     else `Null
   in
   `Assoc [

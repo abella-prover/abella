@@ -2705,8 +2705,7 @@ let next_bullet st =
 
 let format_unfocused st =
   match st.bullets with
-  | [] ->
-      [%bug] "unfocused proof state with empty bullet stack"
+  | [] -> "Proof completed."
   | f :: _ ->
       let n = remaining st in
       Printf.sprintf
@@ -2728,11 +2727,8 @@ let get_display ?margin st =
   begin
     Format.pp_open_box fmt 0 ;
     begin match st.focused with
-    | None -> begin
-        match st.bullets with
-        | [] -> Format.fprintf fmt "@\nProof completed.@\n@\n"
-        | _ :: _ -> Format.fprintf fmt "@\n%s@\n@\n" (format_unfocused st)
-      end
+    | None ->
+        Format.fprintf fmt "@\n%s@\n@\n" (format_unfocused st)
     | Some sq ->
         if sq.name = "" then Format.fprintf fmt "@\n"
         else

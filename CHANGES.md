@@ -27,6 +27,8 @@ Changes in 2.1.1-dev from 2.1.0.2
   subdirectory that accumulated a sibling specification could only
   be read when Abella was run from that directory; `abella_dep`
   likewise failed to find the accumulated files.
+* Fixed the Emacs goal overlay to use the default foreground color instead
+  of inheriting it from the buffer.
 
 
 Changes in 2.1.0.2 from 2.1.0

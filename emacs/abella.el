@@ -110,10 +110,15 @@ to swap modes mid-proof."
   :group 'abella)
 
 (defface abella-goal-overlay-face
-  '((((class color) (background light)) :background "#f6f8fc" :extend t)
-    (((class color) (background dark)) :background "#1c2433" :extend t)
-    (t :inherit shadow))
-  "Face for the overlay goal display below the tip."
+  '((((class color) (background light))
+      :inherit default :background "#f6f8fc" :extend t)
+     (((class color) (background dark))
+      :inherit default :background "#1c2433" :extend t)
+     (t :inherit shadow))
+  "Face for the overlay goal display below the tip.
+Foreground comes from `default' so the virtual text does not
+inherit the underlying buffer's font-lock color at the anchor;
+only the background is overridden."
   :group 'abella)
 
 (defface abella-goal-overlay-top-face

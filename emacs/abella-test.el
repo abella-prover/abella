@@ -410,5 +410,18 @@ face, last newline the bottom face (underline)."
                                 :extend nil t)))))
   (when (get-buffer "*abella-goal*") (kill-buffer "*abella-goal*")))
 
+(ert-deftest abella-test-goal-overlay-face-pins-foreground ()
+  "Goal overlay must not inherit the anchor's font-lock color.
+`abella-goal-overlay-face' resolves its foreground via `default';
+without that, virtual text anchored at a pink line (e.g. the `-'
+bullet at rewrite.thm:147, painted `font-lock-function-name-face')
+inherits pink instead of showing the default color."
+  (let ((spec (get 'abella-goal-overlay-face 'face-defface-spec)))
+    (should spec)
+    (dolist (entry spec)
+      (when (and (listp (car entry))
+                 (assq 'class (car entry)))
+        (should (eq (plist-get (cdr entry) :inherit) 'default))))))
+
 (provide 'abella-test)
 ;;; abella-test.el ends here

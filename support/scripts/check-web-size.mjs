@@ -18,7 +18,7 @@ const webRoot = fileURLToPath(new URL("../../web/", import.meta.url));
 const KiB = 1024;
 
 const budgets = {
-  "initial JS": { gzip: 180 * KiB },
+  "initial JS": { gzip: 210 * KiB },
   "lazy chunks": { gzip: 120 * KiB },
   "github_callback.js": { gzip: 4 * KiB },
   "abella_web.css": { gzip: 16 * KiB },

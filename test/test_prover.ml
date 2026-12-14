@@ -1975,6 +1975,37 @@ let tests =
            end
         ) ;
 
+      test_case "Case hint colliding with raw var keeps user status"
+        (fun () ->
+           let clauses =
+             parse_clauses
+               "pr t1 t1. pr (r1 X) (r1 Y) :- pr X Y."
+           in
+           setup_prover ~clauses
+             ~goal:"forall U V, {pr U V} -> {pr U V}" () ;
+           start_proof () ;
+           intros (user_alt ["U" ; "V"] ["H"]) ;
+           let hint =
+             Hint.[
+               { vars = [] ; hyps = [] } ;
+               { vars = [User "X" ; User "Z"] ; hyps = [User "H2"] }
+             ]
+           in
+           case ~hint (remove "H") ;
+           bullet "-" ;
+           search () ;
+           bullet "-" ;
+           let sq = focused () in
+           Alcotest.check Alcotest.bool "X in vars" true
+             (List.mem_assoc "X" sq.vars) ;
+           Alcotest.check Alcotest.bool "Z in vars" true
+             (List.mem_assoc "Z" sq.vars) ;
+           Alcotest.check Alcotest.bool "X user-named" true
+             (Term.Iset.mem "X" sq.user_vars) ;
+           Alcotest.check Alcotest.bool "Z user-named" true
+             (Term.Iset.mem "Z" sq.user_vars)
+         ) ;
+
       test_case "SubgoalSpec position errors"
         (fun () ->
            setup_prover ~goal:"true -> true /\\ true" () ;

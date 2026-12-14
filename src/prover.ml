@@ -433,13 +433,22 @@ let rename_described sq ~hints ~base vars
                 | Some (_, _, new_name, new_var, _) -> (new_name, new_var)
                 | None -> (name, term))
               sq.vars ;
-          user_vars = List.fold_left
-              (fun user_vars
-                (_, old_name, new_name, _, in_sequent) ->
-                if in_sequent then
-                  Iset.add new_name (Iset.remove old_name user_vars)
-                else user_vars)
-              sq.user_vars renames },
+          user_vars =
+            let old_names =
+              List.fold_left
+                (fun acc (_, old_name, _, _, in_sequent) ->
+                  if in_sequent then Iset.add old_name acc
+                  else acc)
+                Iset.empty renames
+            in
+            let new_names =
+              List.fold_left
+                (fun acc (_, _, new_name, _, in_sequent) ->
+                  if in_sequent then Iset.add new_name acc
+                  else acc)
+                Iset.empty renames
+            in
+            Iset.union (Iset.diff sq.user_vars old_names) new_names },
          tag_groups)
 
 let rename_new_vars sq ?(alt : Hint.alt option) ~base ()

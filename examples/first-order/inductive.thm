@@ -10,7 +10,10 @@ Inductive Type nat : type by
 Theorem nat_cases : forall x, x = z \/ exists y, x = s y.
 IH : induction on x. intros !X Hx. case Hx (keep).
 - search.
-- H1 => right ; witness X1 ; search.
+- !Y H1 => right ; witness Y ; search.
+
+%% Constructors are sealed: `Type j nat.` would be rejected here,
+%% since nat already has fixed constructors (z, s).
 
 Define my_nat : nat -> prop by
 ; my_nat z
@@ -23,27 +26,27 @@ IH : induction on x. intros !X Hx. case Hx (keep).
 
 %% Parameterized types
 
-Inductive Type list : type -> type by
-; nil : list A
-; cons : A -> list A -> list A.
+Inductive Type lst : type -> type by
+; lnil : lst A
+; cons : A -> lst A -> lst A.
 
-Define my_list : list A -> prop by
-; my_list nil
+Define my_list : lst A -> prop by
+; my_list lnil
 ; my_list (cons X Y) := my_list Y.
 
-Theorem list_charac[A] : forall (x : list A), my_list x.
+Theorem list_charac[A] : forall (x : lst A), my_list x.
 IH : induction on x. intros !X Hx. case Hx (keep).
 - search.
 - H1 => apply IH to H1. search.
 
-Define my_nat_list : list nat -> prop by
-; my_nat_list nil
+Define my_nat_list : lst nat -> prop by
+; my_nat_list lnil
 ; my_nat_list (cons X Y) := my_nat X /\ my_nat_list Y.
 
-Theorem nat_list_charac[A] : forall (x : list nat), my_nat_list x.
+Theorem nat_list_charac : forall (x : lst nat), my_nat_list x.
 IH : induction on x. intros !X Hx. case Hx (keep).
 - search.
-- H1 => apply IH to H1. apply my_nat_charac with x = X1. search.
+- !_ !Y H1 => apply IH to H1. apply my_nat_charac with x = Y. search.
 
 %% Mutually inductive types
 
@@ -55,7 +58,7 @@ Inductive Type even : type, odd : type by
 Theorem even_cases : forall x, x = ez \/ exists y, x = so y.
 IH : induction on x. intros !X Hx. case Hx (keep).
 - search.
-- H1 => right ; witness X1 ; search.
+- !Y H1 => right ; witness Y ; search.
 
 Theorem odd_cases : forall x, exists y, x = se y.
 IH : induction on x. intros !X Hx. case Hx (keep).
@@ -67,6 +70,6 @@ Theorem even_odd :
 IH IH1 : induction on x x. split.
 - intros !X Hx. case Hx (keep).
   * search.
-  * H1 => right ; witness X1 ; search.
+  * !Y H1 => right ; witness Y ; search.
 - intros !X Hx. case Hx (keep).
-  * H1 => witness X1 ; search.
+  * !Y H1 => witness Y ; search.

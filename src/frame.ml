@@ -287,8 +287,38 @@ let add_kind ?(log=true) stack ids knd =
     { fr with kinds ; log }
   end stack
 
+let result_tycon_name ty =
+  match observe_ty ty with
+  | Ty (_, Tycons (name, _)) -> Some name
+  | _ -> None
+
+let ctor_pty stack ty =
+  { vars = List.minus (get_typaram ty) (all_params stack) ; ty }
+
+let matches_decl_ctor stack decl id pty =
+  List.exists begin fun (cid, cty) ->
+    id = cid && eq_pty pty (ctor_pty stack cty)
+  end decl.ctors
+
+let check_sealed stack typarams id ty =
+  match result_tycon_name ty with
+  | None -> ()
+  | Some tname -> begin
+      match get_inductive stack tname with
+      | None -> ()
+      | Some decl ->
+          let pty = { vars = typarams ; ty } in
+          if not (matches_decl_ctor stack decl id pty) then
+            failwithf
+              "Cannot declare constant %s : %s: %s is an inductive \
+               type with fixed constructors (%s)"
+              id (ty_to_string ty) tname
+              (String.concat ", " (List.map fst decl.ctors))
+    end
+
 let add_type ?(log=true) stack ids typarams ty =
   Typing.kind_check stack ty ;
+  List.iter (fun id -> check_sealed stack typarams id ty) ids ;
   let pty = { vars = typarams ; ty } in
   let what =
     match observe_ty ty with
@@ -366,11 +396,27 @@ let add_inductive_types ?log stack ctors =
     add_type ~log:false stack [id] typarams ty
   end stack ctors
 
+let check_no_preexisting stack decl =
+  let group = List.map (fun (id, _, _) -> id) decl.tycons in
+  List.iter begin fun fr ->
+    Itab.iter begin fun id centry ->
+      match result_tycon_name centry.pty.ty with
+      | Some tname when List.mem tname group ->
+          if not (matches_decl_ctor stack decl id centry.pty) then
+            failwithf
+              "Constant %s : %s already exists for inductive type %s"
+              id (ty_to_string centry.pty.ty) tname
+      | _ -> ()
+    end fr.consts
+  end stack
+
 let add_inductive ?(log=true) stack decl def =
   List.iter begin fun (id, _, _) ->
-    if get_inductive stack id <> None then
-      failwithf "Inductive type %s already exists" id
+    if get_inductive stack id <> None
+       || List.mem id [Reserved.o; "list"; Reserved.prop] then
+      failwithf "Type constructor %s already exists" id
   end decl.tycons ;
+  check_no_preexisting stack decl ;
   let stack = add_define ~log:false stack def in
   let ids = List.map (fun (id, _, _) -> id) decl.tycons in
   map_top begin fun fr ->

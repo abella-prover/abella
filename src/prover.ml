@@ -1422,7 +1422,7 @@ let check_first_order_arg group arg =
         "Inductive Type constructor arguments may not contain a \
          nested occurrence of a declared type"
 
-let validate_inductive_type env headers ctors =
+let validate_inductive_type ?(allow_existing=false) env headers ctors =
   let bound = Frame.all_params env in
   let check_distinct what ids =
     let rec loop seen = function
@@ -1440,11 +1440,18 @@ let validate_inductive_type env headers ctors =
   let (_, pervasive_consts) = Frame.pervasive_sign in
   List.iter begin fun (id, ty) ->
     let typarams = List.minus (get_typaram ty) bound in
+    let pty = { vars = typarams ; ty } in
     match Itab.find_opt id pervasive_consts with
-    | Some centry when eq_pty { vars = typarams ; ty } centry.pty -> ()
+    | Some centry when eq_pty pty centry.pty -> ()
     | _ ->
-        if Frame.get_const env id <> None then
-          failwithf "Constructor %s already exists" id
+        begin match Frame.get_const env id with
+        | Some centry when allow_existing && eq_pty pty centry.pty -> ()
+        | Some _ -> failwithf "Constructor %s already exists" id
+        | None when allow_existing ->
+            failwithf
+              "Constructor %s is not declared directly in this frame" id
+        | None -> ()
+        end
   end ctors ;
   let group = List.map fst headers in
   let tycons =

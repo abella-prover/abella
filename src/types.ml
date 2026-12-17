@@ -82,6 +82,7 @@ type top_command =
   | Kind          of id list * knd
   | Type          of id list * ty
   | InductiveType of (id * knd) list * (id * ty) list
+  | InductiveTypeRetro of id list
   | Close         of aty list
   | SSplit        of id * id list
   | Suspend       of uterm * id list option
@@ -399,6 +400,8 @@ let top_command_to_string tc =
              (List.map (fun (id, ki) -> id ^ " : " ^ knd_to_string ki) tys))
           (String.concat "; "
              (List.map (fun (id, ty) -> id ^ " : " ^ ty_to_string ty) ctors))
+    | InductiveTypeRetro ids ->
+        sprintf "Inductive Type %s" (String.concat ", " ids)
     | Close atys ->
         sprintf "Close %s" (aty_list_to_string atys)
     | SSplit(id, ids) ->

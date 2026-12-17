@@ -937,6 +937,10 @@ pure_top_command:
     cs=loption(separated_nonempty_list(SEMICOLON, c=loc_id; COLON; t=ty {(deloc_id c, t)}));
     DOT
     { Types.InductiveType(tys, cs) }
+  | INDUCTIVE; TTYPE;
+    ids=separated_nonempty_list(COMMA, loc_id);
+    DOT
+    { Types.InductiveTypeRetro (List.map deloc_id ids) }
   | CLOSE; tys=aty_list; DOT
     { Types.Close(tys) }
   | SSPLIT; thm=loc_item;

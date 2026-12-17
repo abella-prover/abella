@@ -1368,6 +1368,16 @@ and exec_resolved_top frames input thm_id =
         let frames = Frame.add_inductive_types frames ctors in
         let def = Prover.build_inductive_def frames decl in
         Process_top (Frame.add_inductive frames decl def)
+    | InductiveTypeRetro ids ->
+        let (headers, ctors) =
+          Frame.collect_retroactive_inductive frames ids
+        in
+        let decl =
+          Prover.validate_inductive_type ~allow_existing:true
+            frames headers ctors
+        in
+        let def = Prover.build_inductive_def frames decl in
+        Process_top (Frame.add_retroactive_inductive frames decl def)
     | Close atys ->
         let sr' = Prover.close_types frames atys in
         let sr_before = Frame.get_sr frames in

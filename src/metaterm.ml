@@ -129,6 +129,22 @@ let restriction_to_string r =
   | CoEqual i -> String.make i '#'
   | Irrelevant -> ""
 
+let hidden_name_for_tycon tycon = "\x01" ^ tycon ^ "\x01pred"
+
+let is_hidden_pred_name s =
+  String.length s > 6
+  && s.[0] = '\x01'
+  && String.ends_with ~suffix:"\x01pred" s
+
+let is_hidden_pred_app p =
+  match term_head p with
+  | Some (head, _) -> begin
+      match observe (hnorm head) with
+      | Var v -> is_hidden_pred_name v.name
+      | _ -> false
+    end
+  | None -> false
+
 let binder_to_string b =
   match b with
   | Forall -> "forall"
@@ -150,8 +166,28 @@ let pretty_context cx =
   in
   Atom (FUN format)
 
+let pretty_hidden_pred p =
+  match term_head p with
+  | Some (_, [arg]) ->
+      let open Pretty in
+      let inner =
+        Opapp (10, Infix (LEFT, pretty_term [] arg,
+                          FMT " : ",
+                          Atom (STR (ty_to_string (tc [] arg)))))
+      in
+      Bracket {
+        left = STR "(" ; right = STR ")" ; indent = 1 ;
+        trans = OPAQUE ; inner ;
+      }
+  | _ -> [%bug] "pretty_hidden_pred: hidden predicate application expected"
+
 let pretty_obj ~left ~right obj =
-  let concl = pretty_term [] obj.right in
+  let concl =
+    if is_hidden_pred_app obj.right then
+      pretty_hidden_pred obj.right
+    else
+      pretty_term [] obj.right
+  in
   let open Pretty in
   match obj.mode with
   | Async ->
@@ -250,6 +286,12 @@ let rec pretty_metaterm mt =
         end) in
       let bod = pretty_metaterm a in
       Pretty.(Opapp (1, Prefix (binds, bod)))
+  | Pred(p, r) when is_hidden_pred_app p ->
+      let suffix = match r with
+        | Irrelevant -> ""
+        | r -> " " ^ restriction_to_string r
+      in
+      Pretty.(Opapp (60, Postfix (pretty_hidden_pred p, STR suffix)))
   | Pred(p, Irrelevant) ->
       pretty_term [] p
   | Pred(p, r) ->

@@ -18,6 +18,7 @@
     "Define",        DEFINE ;
     "End",           REND ;
     "Import",        IMPORT ;
+    "Inductive",     INDUCTIVE ;
     "Kind",          KKIND ;
     "Module",        RMODULE ;
     "Query",         QUERY ;

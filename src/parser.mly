@@ -173,7 +173,7 @@
 %token ALL AS BY FROM KEEP ON TO WITH
 
 /* Top-level and interactive commands */
-%token AXIOM BACK CLOSE CODEFINE DEFINE IMPORT QUERY QUIT RESET SET SHOW
+%token AXIOM BACK CLOSE CODEFINE DEFINE IMPORT INDUCTIVE QUERY QUIT RESET SET SHOW
 %token SPECIFICATION SSPLIT SUSPEND THEOREM
 
 /* Signature and module structure */
@@ -571,7 +571,9 @@ maybe_depth:
 
 pure_command:
   | ht=hhint; IND; ON; ns=num_list; DOT
-    { Types.Induction(ns, ht) }
+    { Types.Induction(List.map (fun n -> Types.Pos n) ns, ht) }
+  | ht=hhint; IND; ON; x=loc_id; DOT
+    { Types.Induction([Types.Var (deloc_id x)], ht) }
   | ht=hhint; COIND; DOT
     { Types.CoInduction(ht) }
   | hs=hspec; IMP
@@ -916,6 +918,12 @@ pure_top_command:
     { Types.Kind(List.map deloc_id tys, ki) }
   | TTYPE; cs=id_list; ty=ty; DOT
     { Types.Type(List.map deloc_id cs, ty) }
+  | INDUCTIVE; TTYPE;
+    tys=separated_nonempty_list(COMMA, x=loc_id; COLON; ki=knd {(deloc_id x, ki)});
+    BY; option(SEMICOLON);
+    cs=loption(separated_nonempty_list(SEMICOLON, c=loc_id; COLON; t=ty {(deloc_id c, t)}));
+    DOT
+    { Types.InductiveType(tys, cs) }
   | CLOSE; tys=aty_list; DOT
     { Types.Close(tys) }
   | SSPLIT; thm=loc_item;

@@ -115,6 +115,8 @@ val add_type : ?log:bool -> stack -> id list -> string list -> ty -> stack
 val add_define : ?log:bool -> ?override:bool -> stack -> def -> stack
 val add_inductive_types : ?log:bool -> stack -> (id * ty) list -> stack
 val add_inductive : ?log:bool -> stack -> inductive_decl -> def -> stack
+val split_ctor_type : id -> ty -> ty list * ty * id * ty list
+val build_inductive_def : stack -> inductive_decl -> def
 val add_lemma :
   ?log:bool -> ?override:bool -> stack -> id -> string list -> metaterm -> fin -> stack
 val check_lemma_name : ?override:bool -> stack -> string -> id -> unit

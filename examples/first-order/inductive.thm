@@ -64,4 +64,9 @@ IH : induction on x. intros !X Hx. case Hx (keep).
 Theorem even_odd :
   (forall x, x = ez \/ exists y, x = so y) /\
   (forall x, exists y, x = se y).
-induction on x x.
+IH IH1 : induction on x x. split.
+- intros !X Hx. case Hx (keep).
+  * search.
+  * H1 => right ; witness X1 ; search.
+- intros !X Hx. case Hx (keep).
+  * H1 => witness X1 ; search.

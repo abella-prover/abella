@@ -1598,7 +1598,22 @@ let test_induction_on_ident_errors () =
     "Theorem t : forall (x:nat), forall (x:nat), x = x." "Ambiguous" ;
   rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
     "Theorem t : (forall (x:nat), true) /\\ (forall (x:nat), true)."
-    "single goal" ;
+    "Expecting 2 induction arguments but got 1" ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "Theorem t : forall (x:nat), x = x.")) ;
+    assert_error_contains (process_command "induction on x x.")
+      "Expecting 1 induction arguments but got 2"
+  end ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command
+      "Theorem t : (forall (x:nat), true) /\\ (forall (y:nat), true).")) ;
+    assert_error_contains (process_command "induction on x x.")
+      "No forall-bound variable named x"
+  end ;
   with_session begin fun () ->
     assert_ok (fst (process_command
       "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
@@ -1679,6 +1694,34 @@ Inductive Type nat : type by
               (all_message_strings msgs)))
   end
 
+let test_induction_on_idents_conjuncts () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type even : type, odd : type by ; ez : even ; so : odd -> even ; se : even -> odd.")) ;
+    assert_ok (fst (process_command
+      "Theorem even_odd : (forall x, x = ez \\/ exists y, x = so y) /\\ (forall x, exists y, x = se y).")) ;
+    let (status, msgs) = process_command "IH IH1 : induction on x x." in
+    assert_ok status ;
+    let texts = all_message_strings msgs in
+    assert_contains "(x : even) @" texts ;
+    assert_contains "(x : odd) @" texts ;
+    assert_ok (fst (process_command "split.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "intros !X Hx.")) ;
+    assert_ok (fst (process_command "case Hx (keep).")) ;
+    assert_ok (fst (process_command "*")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command "*")) ;
+    assert_ok (fst (process_command "H1 =>")) ;
+    assert_ok (fst (process_command "right ; witness X1 ; search.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "intros !X Hx.")) ;
+    assert_ok (fst (process_command "case Hx (keep).")) ;
+    assert_ok (fst (process_command "*")) ;
+    assert_ok (fst (process_command "H1 =>")) ;
+    assert_ok (fst (process_command "witness X1 ; search."))
+  end
+
 let tests = suite "thm" [
     test_case "read thm defaults" test_read_thm_defaults ;
     test_case "artifact layout" test_thm_artifact_layout ;
@@ -1757,4 +1800,6 @@ let tests = suite "thm" [
       test_inductive_type_module_param ;
     test_case "inductive type duplicate import"
       test_inductive_type_duplicate_import ;
+    test_case "induction on idents conjuncts"
+      test_induction_on_idents_conjuncts ;
   ]

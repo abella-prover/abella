@@ -604,8 +604,9 @@ let tests =
         (fun () ->
            assert_command_pprint "induction on x" "induction on x." ;
            assert_command_pprint "IH : induction on x" "IH : induction on x." ;
-           assert_command_rejected "induction on x y." ;
-           assert_command_rejected "induction on 1 x.") ;
+           assert_command_pprint "induction on x x" "induction on x x." ;
+           assert_command_pprint "induction on 1 x" "induction on 1 x." ;
+           assert_command_rejected "induction on .") ;
 
       test_case "Subgoal naming hints (hspec =>)"
         (fun () ->

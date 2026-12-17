@@ -239,6 +239,8 @@
 %type <Types.udef_clause list> one_defs
 %type <(string * Types.set_value) list> cmdline_flags
 %type <Types.qualid> qualid
+%type <Types.ind_arg list> induction_args
+%type <Types.ind_arg> induction_arg
 %type <string> item_name
 %type <Types.qualid Extensions.wpos> loc_qualid
 %type <string Extensions.wpos> loc_item
@@ -570,10 +572,8 @@ maybe_depth:
   | n=option(NUM) { n }
 
 pure_command:
-  | ht=hhint; IND; ON; ns=num_list; DOT
-    { Types.Induction(List.map (fun n -> Types.Pos n) ns, ht) }
-  | ht=hhint; IND; ON; x=loc_id; DOT
-    { Types.Induction([Types.Var (deloc_id x)], ht) }
+  | ht=hhint; IND; ON; args=induction_args; DOT
+    { Types.Induction(args, ht) }
   | ht=hhint; COIND; DOT
     { Types.CoInduction(ht) }
   | hs=hspec; IMP
@@ -757,6 +757,15 @@ hyp_list:
 %inline
 num_list:
   | ns=nonempty_list(NUM) { ns }
+
+%inline
+induction_args:
+  | args=nonempty_list(induction_arg) { args }
+
+%inline
+induction_arg:
+  | n=NUM { Types.Pos n }
+  | x=loc_id { Types.Var (deloc_id x) }
 
 %inline
 ewitnesses:

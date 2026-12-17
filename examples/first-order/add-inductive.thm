@@ -1,0 +1,56 @@
+%% Properties of addition, reasoning-level version of add.thm.
+%%
+%% The nat type is declared with Inductive Type, so no membership
+%% predicate has to be named or carried as a hypothesis, and add
+%% is an ordinary Define instead of specification-logic clauses.
+
+Inductive Type nat : type by
+; z : nat
+; s : nat -> nat.
+
+Define add : nat -> nat -> nat -> prop by
+; add z N N
+; add (s A) B (s C) := add A B C.
+
+% Add is commutative
+
+Theorem add_base : forall N, add N z N.
+IH : induction on N. intros !X Hx. case Hx (keep).
+- search.
+- H1 => apply IH to H1. search.
+
+Theorem add_step : forall A B C, add A B C -> add A (s B) (s C).
+IH : induction on 1. intros HaddABC. case HaddABC.
+- search.
+- HaddStep => apply IH to HaddStep. search.
+
+Theorem add_comm : forall A B C, add A B C -> add B A C.
+IH : induction on 1. intros HaddABC. case HaddABC.
+- apply add_base with N = C. search.
+- HaddStep => HaddBA : apply IH to HaddStep.
+  apply add_step to HaddBA. search.
+
+% Add is deterministic
+
+Theorem add_det : forall A B C D,
+  add A B C -> add A B D -> C = D.
+IH : induction on 1. intros HaddABC HaddABD. case HaddABC.
+- case HaddABD. search.
+- HaddCpred => HaddDpred : case HaddABD.
+  apply IH to HaddCpred HaddDpred. search.
+
+% Add is associative
+
+Theorem add_assoc : forall A B C AB ABC,
+  add A B AB -> add AB C ABC ->
+    exists BC, add B C BC /\ add A BC ABC.
+IH : induction on 1. intros HaddAB HaddABC. case HaddAB.
+- search.
+- HaddABpred => HaddABCpred : case HaddABC.
+  apply IH to HaddABpred HaddABCpred. search.
+
+% We can use Query to "run add in reverse"
+
+Query add A B (s (s (s (s z)))).
+
+Query add A A (s (s (s (s z)))).

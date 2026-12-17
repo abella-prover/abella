@@ -14,6 +14,7 @@ type decl_entry =
   | DKind    of id list
   | DType    of id list
   | DDefine  of id list
+  | DInductiveType of id list
   | DTheorem of id
   | DSuspend of id * int
   | DClose   of (aty * aty list) list
@@ -40,6 +41,7 @@ type template = {
   kinds  : knd Itab.t ;
   consts : centry Itab.t ;
   defs   : def Itab.t ;
+  inductives : inductive_decl Itab.t ;
   lemmas : lemma_entry Itab.t ;
   guards : guard list Itab.t ;
   log    : decl_entry list ;
@@ -52,6 +54,7 @@ type frame = {
   kinds     : knd Itab.t ;
   consts    : centry Itab.t ;
   defs      : def Itab.t ;
+  inductives : inductive_decl Itab.t ;
   lemmas    : lemma_entry Itab.t ;
   guards    : guard list Itab.t ;
   templates : template Itab.t ;
@@ -98,6 +101,9 @@ let get_const stack id =
 
 let get_def stack id =
   find_in_stack (fun fr -> Itab.find_opt id fr.defs) stack
+
+let get_inductive stack id =
+  find_in_stack (fun fr -> Itab.find_opt id fr.inductives) stack
 
 let get_lemma stack id =
   find_in_stack begin fun fr ->
@@ -213,6 +219,7 @@ let push_module stack name params =
     kinds = Itab.empty ;
     consts = Itab.empty ;
     defs = Itab.empty ;
+    inductives = Itab.empty ;
     lemmas = Itab.empty ;
     guards = Itab.empty ;
     templates = Itab.empty ;
@@ -236,6 +243,7 @@ let to_template fr =
     kinds = fr.kinds ;
     consts = fr.consts ;
     defs = fr.defs ;
+    inductives = fr.inductives ;
     lemmas = fr.lemmas ;
     guards = fr.guards ;
     log = List.rev fr.log ;
@@ -351,6 +359,28 @@ let add_define ?(log=true) ?(override=false) stack def =
     { fr with consts ; defs ; sr ; log }
   end stack
 
+let add_inductive_types ?log stack ctors =
+  let _unused = log in
+  List.fold_left begin fun stack (id, ty) ->
+    let typarams = List.minus (get_typaram ty) (all_params stack) in
+    add_type ~log:false stack [id] typarams ty
+  end stack ctors
+
+let add_inductive ?(log=true) stack decl def =
+  List.iter begin fun (id, _, _) ->
+    if get_inductive stack id <> None then
+      failwithf "Inductive type %s already exists" id
+  end decl.tycons ;
+  let stack = add_define ~log:false stack def in
+  let ids = List.map (fun (id, _, _) -> id) decl.tycons in
+  map_top begin fun fr ->
+    let inductives =
+      List.fold_left (fun m id -> Itab.add id decl m) fr.inductives ids
+    in
+    let log = if log then DInductiveType ids :: fr.log else fr.log in
+    { fr with inductives ; log }
+  end stack
+
 let check_lemma_name ?override stack what id =
   let override = Option.value ~default:(not (in_module stack)) override in
   if not override then check_no_shadowing stack what get_lemma id
@@ -438,7 +468,7 @@ let get_completed_thmod stack =
 let update_sr stack sr =
   map_top (fun fr -> { fr with sr }) stack
 
-let reconstruct_from_maps ~kinds ~consts ~defs ~lemmas ~guards log =
+let reconstruct_from_maps ~kinds ~consts ~defs ~inductives ~lemmas ~guards log =
   List.map begin function
     | DKind ids ->
         let knd = Itab.find (List.hd ids) kinds in
@@ -452,6 +482,9 @@ let reconstruct_from_maps ~kinds ~consts ~defs ~lemmas ~guards log =
           List.map (fun id -> (id, Itab.find id def.mutual)) ids
         in
         CDefine (def.flavor, def.typarams, idtys, def.clauses)
+    | DInductiveType ids ->
+        let decl = Itab.find (List.hd ids) inductives in
+        CInductiveType decl
     | DTheorem id ->
         let le = Itab.find id lemmas in
         CTheorem (id, le.typarams, le.stmt, le.fin)
@@ -465,11 +498,13 @@ let reconstruct_from_maps ~kinds ~consts ~defs ~lemmas ~guards log =
 let reconstruct_decls (tmpl : template) =
   reconstruct_from_maps
     ~kinds:tmpl.kinds ~consts:tmpl.consts ~defs:tmpl.defs
+    ~inductives:tmpl.inductives
     ~lemmas:tmpl.lemmas ~guards:tmpl.guards tmpl.log
 
 let reconstruct_frame_decls (fr : frame) =
   reconstruct_from_maps
     ~kinds:fr.kinds ~consts:fr.consts ~defs:fr.defs
+    ~inductives:fr.inductives
     ~lemmas:fr.lemmas ~guards:fr.guards (List.rev fr.log)
 
 (** Pervasive signature *)
@@ -518,6 +553,7 @@ let empty =
     kinds = ktable ;
     consts = ctable ;
     defs = Itab.empty ;
+    inductives = Itab.empty ;
     lemmas = Itab.empty ;
     guards = Itab.empty ;
     templates = Itab.empty ;

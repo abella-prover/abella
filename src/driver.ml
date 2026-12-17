@@ -1354,6 +1354,24 @@ and exec_resolved_top frames input thm_id =
           else List.minus (get_typaram ty) (Frame.all_params frames)
         in
         Process_top (Frame.add_type frames ids typarams ty)
+    | InductiveType (headers, ctors) ->
+        let (pervasive_kinds, _) = Frame.pervasive_sign in
+        List.iter begin fun (id, knd) ->
+          match Itab.find_opt id pervasive_kinds with
+          | Some pervasive_knd when pervasive_knd = knd -> ()
+          | _ ->
+              if Frame.get_kind frames id <> None then
+                failwithf "Type constructor %s already exists" id
+        end headers ;
+        let frames =
+          List.fold_left
+            (fun fr (id, knd) -> Frame.add_kind fr [id] knd)
+            frames headers
+        in
+        let decl = Prover.validate_inductive_type frames headers ctors in
+        let frames = Frame.add_inductive_types frames ctors in
+        let def = Prover.build_inductive_def frames decl in
+        Process_top (Frame.add_inductive frames decl def)
     | Close atys ->
         let sr' = Prover.close_types frames atys in
         let sr_before = Frame.get_sr frames in

@@ -22,7 +22,7 @@
   "Abella top-level built-in commands.")
 
 (defconst abella-top-command-keywords
-  '("Axiom" "CoDefine" "Define" "End" "Kind" "Module" "Split"
+  '("Axiom" "CoDefine" "Define" "End" "Inductive" "Kind" "Module" "Split"
     "Suspend" "Theorem" "Type" "as" "by")
   "Abella top-level commands.")
 

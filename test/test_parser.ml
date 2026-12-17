@@ -77,6 +77,15 @@ let assert_import_module str alias source tyargs withs =
            mi.withs)
   | _ -> Alcotest.failf "%S is not an import module" str
 
+let assert_inductive_type str tycon_names ctor_names =
+  match (parse_top_command str).el with
+  | Types.InductiveType (tys, ctors) ->
+      Alcotest.check (Alcotest.list Alcotest.string) "tycons"
+        tycon_names (List.map fst tys) ;
+      Alcotest.check (Alcotest.list Alcotest.string) "ctors"
+        ctor_names (List.map fst ctors)
+  | _ -> Alcotest.failf "%S is not an inductive type declaration" str
+
 let tests =
   suite "Parser" [
       test_case "Empty bodied clause"
@@ -575,6 +584,28 @@ let tests =
            assert_command_rejected "search || intros || coinduction." ;
            assert_command_rejected "repeat induction on 1." ;
            assert_command_rejected "(coinduction).") ;
+
+      test_case "Inductive type declarations"
+        (fun () ->
+           assert_inductive_type
+             "Inductive Type nat : type by ; z : nat ; s : nat -> nat."
+             ["nat"] ["z"; "s"] ;
+           assert_inductive_type
+             "Inductive Type list : type -> type by ; nil : list A ; cons : A -> list A -> list A."
+             ["list"] ["nil"; "cons"] ;
+           assert_inductive_type
+             "Inductive Type even : type, odd : type by ; z : even ; so : odd -> even ; se : even -> odd."
+             ["even"; "odd"] ["z"; "so"; "se"] ;
+           assert_inductive_type
+             "Inductive Type void : type by."
+             ["void"] []) ;
+
+      test_case "Induction on ident"
+        (fun () ->
+           assert_command_pprint "induction on x" "induction on x." ;
+           assert_command_pprint "IH : induction on x" "IH : induction on x." ;
+           assert_command_rejected "induction on x y." ;
+           assert_command_rejected "induction on 1 x.") ;
 
       test_case "Subgoal naming hints (hspec =>)"
         (fun () ->

@@ -310,9 +310,9 @@ let check_sealed stack typarams id ty =
           let pty = { vars = typarams ; ty } in
           if not (matches_decl_ctor stack decl id pty) then
             failwithf
-              "Cannot declare constant %s : %s: %s is an inductive \
-               type with fixed constructors (%s)"
-              id (ty_to_string ty) tname
+              "Target type %s for %s is inductive with fixed \
+               constructors (%s)"
+              tname id
               (String.concat ", " (List.map fst decl.ctors))
     end
 

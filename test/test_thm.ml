@@ -1774,6 +1774,55 @@ let test_induction_on_idents_conjuncts () =
     assert_ok (fst (process_command "witness X1 ; search."))
   end
 
+let test_case_on_inductive_var () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type even : type, odd : type by ; ez : even ; so : odd -> even ; se : even -> odd.")) ;
+    assert_ok (fst (process_command
+      "Theorem odd_cases : forall x, exists y, x = se y.")) ;
+    assert_ok (fst (process_command "intros !X.")) ;
+    assert_ok (fst (process_command "case X.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "!Y =>")) ;
+    assert_ok (fst (process_command "witness Y ; search.")) ;
+    assert_ok (fst (process_command
+      "Theorem odd_keep : forall x, exists y, x = se y.")) ;
+    assert_ok (fst (process_command "intros !X.")) ;
+    let (status, msgs) = process_command "case X (keep)." in
+    assert_ok status ;
+    let texts = all_message_strings msgs in
+    assert_contains "(se" texts ;
+    assert_contains ": even)" texts ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "!Y =>")) ;
+    assert_ok (fst (process_command "witness Y ; search."))
+  end
+
+let test_case_on_var_errors () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Kind w type.")) ;
+    assert_ok (fst (process_command "Type c w.")) ;
+    assert_ok (fst (process_command "Theorem t : forall (x:w), x = x.")) ;
+    assert_ok (fst (process_command "intros !X.")) ;
+    assert_error_contains (process_command "case X.")
+      "not an inductive type"
+  end ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "Theorem t : nabla (y:nat), true.")) ;
+    assert_ok (fst (process_command "intros !n1.")) ;
+    assert_error_contains (process_command "case n1.") "nominal"
+  end ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "Theorem t : forall (x:nat), x = x.")) ;
+    assert_ok (fst (process_command "intros !X.")) ;
+    assert_error_contains (process_command "case Z.")
+      "Could not find hypothesis or lemma Z"
+  end
+
 let tests = suite "thm" [
     test_case "read thm defaults" test_read_thm_defaults ;
     test_case "artifact layout" test_thm_artifact_layout ;
@@ -1856,4 +1905,8 @@ let tests = suite "thm" [
       test_induction_on_idents_conjuncts ;
     test_case "inductive type junk import"
       test_inductive_type_junk_import ;
+    test_case "case on inductive var"
+      test_case_on_inductive_var ;
+    test_case "case on var errors"
+      test_case_on_var_errors ;
   ]

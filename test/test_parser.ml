@@ -591,8 +591,8 @@ let tests =
              "Inductive Type nat : type by ; z : nat ; s : nat -> nat."
              ["nat"] ["z"; "s"] ;
            assert_inductive_type
-             "Inductive Type list : type -> type by ; nil : list A ; cons : A -> list A -> list A."
-             ["list"] ["nil"; "cons"] ;
+             "Inductive Type lst : type -> type by ; lnil : lst A ; cons : A -> lst A -> lst A."
+             ["lst"] ["lnil"; "cons"] ;
            assert_inductive_type
              "Inductive Type even : type, odd : type by ; z : even ; so : odd -> even ; se : even -> odd."
              ["even"; "odd"] ["z"; "so"; "se"] ;

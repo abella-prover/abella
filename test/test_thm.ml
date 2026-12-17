@@ -1243,8 +1243,18 @@ let test_inductive_type_declaration () =
     assert_ok status ;
     let (status, _) =
       process_command
-        "Inductive Type list : type -> type by ; nil : list A ; cons : A -> list A -> list A."
+        "Inductive Type lst : type -> type by ; lnil : lst A ; cons : A -> lst A -> lst A."
     in
+    assert_ok status ;
+    let (status, _) = process_command "Kind w type." in
+    assert_ok status ;
+    let (status, _) = process_command "Type g nat -> w." in
+    assert_ok status ;
+    let (status, _) = process_command "Theorem tg : g z = g z." in
+    assert_ok status ;
+    let (status, _) = process_command "intros." in
+    assert_ok status ;
+    let (status, _) = process_command "search." in
     assert_ok status ;
     let (status, _) = process_command "Theorem tz : z = z." in
     assert_ok status ;
@@ -1299,7 +1309,49 @@ let test_inductive_type_rejections () =
     "Duplicate" ;
   rejects ["Kind w type."; "Type z w."]
     "Inductive Type nat : type by ; z : nat."
-    "already exists"
+    "already exists" ;
+  rejects []
+    "Inductive Type list : type -> type by ; nil : list A ; cons : A -> list A -> list A."
+    "already exists" ;
+  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+    "Type j nat."
+    "fixed constructors" ;
+  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+    "Type f nat -> nat."
+    "fixed constructors" ;
+  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+    "Inductive Type w : type by ; mk : nat."
+    "does not return" ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Module M.")) ;
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_error_contains (process_command "Type j nat.")
+      "fixed constructors"
+  end
+
+let test_inductive_type_junk_import () =
+  with_session begin fun () ->
+    Source.add_virtual "main.thm" "" ;
+    Source.add_virtual "a.thm" {|
+Kind w type.
+Type c w.
+|} ;
+    Source.add_virtual "b.thm" {|
+Inductive Type w : type by
+; z : w
+; s : w -> w.
+|} ;
+    assert_ok (fst (process_command "Import \"a\".")) ;
+    let (status, msgs) = process_command "Import \"b\"." in
+    Alcotest.check Alcotest.bool "junk-then-inductive import fails" true
+      (Result.is_error status) ;
+    assert_contains "already exists" (all_message_strings msgs) ;
+    Alcotest.check Alcotest.bool "no mangled name leaks" true
+      (not (List.exists
+              (fun text -> String.exists (fun c -> c = '\x01') text)
+              (all_message_strings msgs)))
+  end
 
 let nats_source = {|
 Inductive Type nat : type by
@@ -1626,4 +1678,6 @@ let tests = suite "thm" [
       test_inductive_type_duplicate_import ;
     test_case "induction on idents conjuncts"
       test_induction_on_idents_conjuncts ;
+    test_case "inductive type junk import"
+      test_inductive_type_junk_import ;
   ]

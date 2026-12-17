@@ -173,7 +173,7 @@
 %token ALL AS BY FROM KEEP ON TO WITH
 
 /* Top-level and interactive commands */
-%token AXIOM BACK CLOSE CODEFINE DEFINE IMPORT QUERY QUIT RESET SET SHOW
+%token AXIOM BACK CLOSE CODEFINE DEFINE IMPORT INDUCTIVE QUERY QUIT RESET SET SHOW
 %token SPECIFICATION SSPLIT SUSPEND THEOREM
 
 /* Signature and module structure */
@@ -239,6 +239,8 @@
 %type <Types.udef_clause list> one_defs
 %type <(string * Types.set_value) list> cmdline_flags
 %type <Types.qualid> qualid
+%type <Types.ind_arg list> induction_args
+%type <Types.ind_arg> induction_arg
 %type <string> item_name
 %type <Types.qualid Extensions.wpos> loc_qualid
 %type <string Extensions.wpos> loc_item
@@ -570,8 +572,8 @@ maybe_depth:
   | n=option(NUM) { n }
 
 pure_command:
-  | ht=hhint; IND; ON; ns=num_list; DOT
-    { Types.Induction(ns, ht) }
+  | ht=hhint; IND; ON; args=induction_args; DOT
+    { Types.Induction(args, ht) }
   | ht=hhint; COIND; DOT
     { Types.CoInduction(ht) }
   | hs=hspec; IMP
@@ -757,6 +759,15 @@ num_list:
   | ns=nonempty_list(NUM) { ns }
 
 %inline
+induction_args:
+  | args=nonempty_list(induction_arg) { args }
+
+%inline
+induction_arg:
+  | n=NUM { Types.Pos n }
+  | x=loc_id { Types.Var (deloc_id x) }
+
+%inline
 ewitnesses:
   | ews=separated_nonempty_list(COMMA, ewitness) { ews }
 
@@ -916,6 +927,16 @@ pure_top_command:
     { Types.Kind(List.map deloc_id tys, ki) }
   | TTYPE; cs=id_list; ty=ty; DOT
     { Types.Type(List.map deloc_id cs, ty) }
+  | INDUCTIVE; TTYPE;
+    tys=separated_nonempty_list(COMMA, x=loc_id; COLON; ki=knd {(deloc_id x, ki)});
+    BY; option(SEMICOLON);
+    cs=loption(separated_nonempty_list(SEMICOLON, c=loc_id; COLON; t=ty {(deloc_id c, t)}));
+    DOT
+    { Types.InductiveType(tys, cs) }
+  | INDUCTIVE; TTYPE;
+    ids=separated_nonempty_list(COMMA, loc_id);
+    DOT
+    { Types.InductiveTypeRetro (List.map deloc_id ids) }
   | CLOSE; tys=aty_list; DOT
     { Types.Close(tys) }
   | SSPLIT; thm=loc_item;

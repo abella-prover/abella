@@ -1217,7 +1217,7 @@ the prover session."
 
 (defconst abella--top-command-regexp
   (concat "^\\s-*\\("
-          (regexp-opt '("Theorem" "Axiom" "Define" "CoDefine"
+          (regexp-opt '("Theorem" "Axiom" "Define" "CoDefine" "Inductive"
                         "Kind" "Type" "Import" "Specification"
                         "Split" "Close" "Query" "Set" "Show"
                         "Suspend" "Module" "End"))
@@ -1421,7 +1421,7 @@ Matches outside comments and strings only."
          ((and (not is-blank) (> cur-indent top-col)) cur-indent)
          (t (+ top-col 2))))
        ;; Inside Define / CoDefine declaration (before terminating '.').
-       ((and (member kind '("Define" "CoDefine")) (null header-end))
+       ((and (member kind '("Define" "CoDefine" "Inductive")) (null header-end))
         (cond
          (is-comment (if (not is-blank) cur-indent (+ top-col 2)))
          ((looking-at-p "^[ \t]*\\(;\\|by\\_>\\)") top-col)

@@ -146,6 +146,21 @@ let assert_contains needle haystack =
   Alcotest.check Alcotest.bool
     ("expected message containing " ^ needle) true found
 
+let all_message_strings msgs =
+  let rec aux acc = function
+    | `String s -> s :: acc
+    | `Assoc fields ->
+        List.fold_left (fun acc (_, v) -> aux acc v) acc fields
+    | `List vs -> List.fold_left aux acc vs
+    | _ -> acc
+  in
+  aux [] (`List msgs)
+
+let assert_error_contains (status, msgs) needle =
+  Alcotest.check Alcotest.bool "command failed" true
+    (Result.is_error status) ;
+  assert_contains needle (all_message_strings msgs)
+
 let read_thc_file path =
   let ch = open_in_bin path in
   Fun.protect ~finally:(fun () -> close_in ch) begin fun () ->
@@ -1219,6 +1234,743 @@ let test_issue182_tactical_preserves_bind_states () =
     assert_ok (fst (process_command "abort."))
   end
 
+let test_inductive_type_declaration () =
+  with_session begin fun () ->
+    let (status, _) =
+      process_command
+        "Inductive Type nat : type by ; z : nat ; s : nat -> nat."
+    in
+    assert_ok status ;
+    let (status, _) =
+      process_command
+        "Inductive Type lst : type -> type by ; lnil : lst A ; cons : A -> lst A -> lst A."
+    in
+    assert_ok status ;
+    let (status, _) = process_command "Kind w type." in
+    assert_ok status ;
+    let (status, _) = process_command "Type g nat -> w." in
+    assert_ok status ;
+    let (status, _) = process_command "Theorem tg : g z = g z." in
+    assert_ok status ;
+    let (status, _) = process_command "intros." in
+    assert_ok status ;
+    let (status, _) = process_command "search." in
+    assert_ok status ;
+    let (status, _) = process_command "Theorem tz : z = z." in
+    assert_ok status ;
+    let (status, _) = process_command "intros." in
+    assert_ok status ;
+    let (status, _) = process_command "search." in
+    assert_ok status
+  end
+
+let test_inductive_type_rejections () =
+  let rejects prelude source needle =
+    with_session begin fun () ->
+      List.iter begin fun command ->
+        let (status, _) = process_command command in
+        assert_ok status
+      end prelude ;
+      assert_error_contains (process_command source) needle
+    end
+  in
+  rejects ["Kind nat type."]
+    "Inductive Type box : type -> type by ; mk : box nat."
+    "indexed" ;
+  rejects []
+    "Inductive Type tm : type by ; lam : (tm -> tm) -> tm."
+    "first-order" ;
+  rejects ["Kind nat type."]
+    "Inductive Type holder : type by ; mk : list (nat -> nat) -> holder."
+    "first-order" ;
+  rejects []
+    "Inductive Type t : type -> type by ; mk : t (t A) -> t A."
+    "nested" ;
+  rejects ["Kind w2 type."]
+    "Inductive Type w : type by ; mk : w2."
+    "does not return" ;
+  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+    "Inductive Type nat : type by ; z : nat ; s : nat -> nat."
+    "already exists" ;
+  rejects []
+    "Inductive Type w : type by ; mk : B -> w."
+    "not a parameter" ;
+  rejects []
+    "Inductive Type both : type -> type -> type by ; mk : A -> both A A."
+    "distinct" ;
+  rejects ["Kind nat type."]
+    "Inductive Type nat : type by ; z : nat ; s : nat -> nat."
+    "already exists" ;
+  rejects []
+    "Inductive Type nat : type by ; z : nat ; z : nat."
+    "Duplicate" ;
+  rejects []
+    "Inductive Type nat : type, nat : type by ; z : nat."
+    "Duplicate" ;
+  rejects ["Kind w type."; "Type z w."]
+    "Inductive Type nat : type by ; z : nat."
+    "already exists" ;
+  rejects []
+    "Inductive Type list : type -> type by ; nil : list A ; cons : A -> list A -> list A."
+    "already exists" ;
+  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+    "Type j nat."
+    "fixed constructors" ;
+  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+    "Type f nat -> nat."
+    "fixed constructors" ;
+  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+    "Inductive Type w : type by ; mk : nat."
+    "does not return" ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Module M.")) ;
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_error_contains (process_command "Type j nat.")
+      "fixed constructors"
+  end
+
+let test_inductive_type_junk_import () =
+  with_session begin fun () ->
+    Source.add_virtual "main.thm" "" ;
+    Source.add_virtual "a.thm" {|
+Kind w type.
+Type c w.
+|} ;
+    Source.add_virtual "b.thm" {|
+Inductive Type w : type by
+; z : w
+; s : w -> w.
+|} ;
+    assert_ok (fst (process_command "Import \"a\".")) ;
+    let (status, msgs) = process_command "Import \"b\"." in
+    Alcotest.check Alcotest.bool "junk-then-inductive import fails" true
+      (Result.is_error status) ;
+    assert_contains "already exists" (all_message_strings msgs) ;
+    Alcotest.check Alcotest.bool "no mangled name leaks" true
+      (not (List.exists
+              (fun text -> String.exists (fun c -> c = '\x01') text)
+              (all_message_strings msgs)))
+  end
+
+let nats_source = {|
+Inductive Type nat : type by
+; z : nat
+; s : nat -> nat.
+Theorem szz : s z = s z.
+intros. search.
+|}
+
+let test_inductive_type_thc_import () =
+  with_session begin fun () ->
+    with_temp_dir begin fun dir ->
+      let native = native_compile_thm dir "nats" nats_source in
+      let (_, _, _, content) =
+        read_thc_file (Filename.concat dir "nats.thc") in
+      Alcotest.check Alcotest.bool "inductive declaration stored" true
+        (List.exists (function
+             | CInductiveType decl ->
+                 List.map (fun (id, _, _) -> id) decl.tycons = ["nat"]
+             | _ -> false) content) ;
+      start_thm_session () ;
+      Source.add_virtual "main.thm" "" ;
+      Source.add_virtual "nats.thm" nats_source ;
+      Source.add_virtual "nats.thc" native ;
+      Source.set_thc_trusted "nats.thc" true ;
+      assert_ok (fst (process_command "Import \"nats\".")) ;
+      assert_ok (fst (process_command "Theorem t : s z = s z.")) ;
+      assert_ok (fst (process_command "intros.")) ;
+      assert_ok (fst (process_command "search."))
+    end
+  end
+
+let test_inductive_type_show_module () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Module M.")) ;
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "End M.")) ;
+    let (_, msgs) = process_command "Show Module M." in
+    let texts = system_messages msgs in
+    assert_contains "Inductive Type nat" texts ;
+    Alcotest.check Alcotest.bool "no mangled name leaks" true
+      (not (List.exists
+              (fun text -> String.exists (fun c -> c = '\x01') text)
+              texts))
+  end
+
+let test_inductive_type_module_collision () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Module A.")) ;
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "End A.")) ;
+    assert_ok (fst (process_command "Module B.")) ;
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "End B.")) ;
+    assert_ok (fst (process_command "Import Module A.")) ;
+    let (status, _) = process_command "Import Module B." in
+    Alcotest.check Alcotest.bool "second nat inductive collides" true
+      (Result.is_error status)
+  end
+
+let find_sub haystack needle =
+  let n = String.length needle and h = String.length haystack in
+  let rec spin i =
+    if i + n > h then -1
+    else if String.sub haystack i n = needle then i
+    else spin (i + 1)
+  in
+  spin 0
+
+let count_sub haystack needle =
+  let n = String.length needle in
+  let rec spin i acc =
+    if i + n > String.length haystack then acc
+    else if String.sub haystack i n = needle then spin (i + n) (acc + 1)
+    else spin (i + 1) acc
+  in
+  spin 0 0
+
+let test_retro_inductive_declaration () =
+  with_session begin fun () ->
+    let ok cmds =
+      List.iter (fun c -> assert_ok (fst (process_command c))) cmds
+    in
+    ok [
+      "Kind nat type."; "Type z nat."; "Type s nat -> nat.";
+      "Inductive Type nat.";
+      "Kind lst type -> type."; "Type lnil lst A.";
+      "Type cons A -> lst A -> lst A."; "Inductive Type lst.";
+      "Kind even type."; "Kind odd type.";
+      "Type ez even."; "Type so odd -> even."; "Type se even -> odd.";
+      "Inductive Type even, odd.";
+      "Kind empty type."; "Inductive Type empty.";
+    ] ;
+    ok ["Theorem tz : z = z."; "intros."; "search."]
+  end
+
+let test_retro_inductive_rejections () =
+  let rejects prelude source needle =
+    with_session begin fun () ->
+      List.iter begin fun command ->
+        assert_ok (fst (process_command command))
+      end prelude ;
+      assert_error_contains (process_command source) needle
+    end
+  in
+  rejects [] "Inductive Type nat." "not declared directly" ;
+  with_session begin fun () ->
+    Source.add_virtual "main.thm" "" ;
+    Source.add_virtual "a.thm" "Kind n type.\nType z n.\n" ;
+    assert_ok (fst (process_command "Import \"a\".")) ;
+    assert_error_contains (process_command "Inductive Type n.")
+      "not declared directly"
+  end ;
+  with_session begin fun () ->
+    List.iter begin fun command ->
+      assert_ok (fst (process_command command))
+    end ["Module Outer."; "Kind nat type."; "Module Inner."] ;
+    assert_error_contains (process_command "Inductive Type nat.")
+      "not declared directly"
+  end ;
+  rejects ["Kind nat type."] "Inductive Type nat, nat." "Duplicate" ;
+  rejects ["Kind list type -> type."] "Inductive Type list." "already exists" ;
+  rejects
+    ["Kind nat type."; "Kind vec type -> type."; "Type vnil vec nat."]
+    "Inductive Type vec." "indexed" ;
+  rejects ["Kind tm type."; "Type lam (tm -> tm) -> tm."]
+    "Inductive Type tm." "first-order" ;
+  rejects
+    ["Kind nat type."; "Kind holder type.";
+     "Type mk list (nat -> nat) -> holder."]
+    "Inductive Type holder." "first-order" ;
+  rejects ["Kind t type -> type."; "Type mk t (t A) -> t A."]
+    "Inductive Type t." "nested" ;
+  rejects ["Kind w type."; "Type mk B -> w."]
+    "Inductive Type w." "not a parameter" ;
+  rejects ["Kind both type -> type -> type."; "Type mk both A A."]
+    "Inductive Type both." "distinct" ;
+  with_session begin fun () ->
+    List.iter begin fun command ->
+      assert_ok (fst (process_command command))
+    end ["Kind nat type."; "Type z nat."; "Inductive Type nat."] ;
+    assert_error_contains (process_command "Inductive Type nat.")
+      "not declared directly"
+  end ;
+  with_session begin fun () ->
+    List.iter begin fun command ->
+      assert_ok (fst (process_command command))
+    end ["Kind nat type."; "Type z nat."; "Inductive Type nat."] ;
+    assert_error_contains (process_command "Type c nat.")
+      "fixed constructors"
+  end
+
+let test_retro_inductive_log_placement () =
+  with_session begin fun () ->
+    let ok cmds =
+      List.iter (fun c -> assert_ok (fst (process_command c))) cmds
+    in
+    ok [
+      "Module M."; "Kind nat type."; "Type z nat.";
+      "Kind box type."; "Type mk box -> nat.";
+      "Define p : nat -> prop by p z."; "Inductive Type nat."; "End M.";
+    ] ;
+    let (_, msgs) = process_command "Show Module M." in
+    let full = String.concat "\n" (system_messages msgs) in
+    let box = find_sub full "Kind box" in
+    let ind = find_sub full "Inductive Type nat : type by" in
+    let def = find_sub full "Define p" in
+    let z = find_sub full "; z : nat" in
+    let mk = find_sub full "; mk : box -> nat" in
+    Alcotest.check Alcotest.bool "box before inductive" true
+      (box >= 0 && box < ind) ;
+    Alcotest.check Alcotest.bool "inductive before define" true
+      (ind >= 0 && ind < def) ;
+    Alcotest.check Alcotest.bool "ctor declaration order" true (z >= 0 && z < mk) ;
+    Alcotest.check Alcotest.int "duplicate root Type deduped" 1
+      (count_sub full "; z : nat") ;
+    Alcotest.check Alcotest.int "old Kind nat removed" (-1)
+      (find_sub full "Kind nat") ;
+    Alcotest.check Alcotest.int "old Type z removed" (-1)
+      (find_sub full "Type z") ;
+    ok [
+      "Module N."; "Kind nat, box type."; "Type z nat.";
+      "Inductive Type nat."; "End N.";
+    ] ;
+    let (_, msgs) = process_command "Show Module N." in
+    let full = String.concat "\n" (system_messages msgs) in
+    assert_contains "Kind box type." [full] ;
+    Alcotest.check Alcotest.int "group id stripped from Kind" (-1)
+      (find_sub full "Kind nat")
+  end
+
+let test_retro_inductive_imported_module_rejected () =
+  with_session begin fun () ->
+    List.iter begin fun command ->
+      assert_ok (fst (process_command command))
+    end [
+      "Module N."; "Kind n type."; "Type z n."; "End N.";
+      "Import Module N.";
+    ] ;
+    assert_error_contains (process_command "Inductive Type n.")
+      "not declared directly"
+  end
+
+let test_retro_inductive_explicit_dep_placement () =
+  with_session begin fun () ->
+    List.iter begin fun command ->
+      assert_ok (fst (process_command command))
+    end [
+      "Module M."; "Kind a type.";
+      "Inductive Type b : type by ; zb : b.";
+      "Type ca b -> a."; "Inductive Type a."; "End M.";
+    ] ;
+    let (_, msgs) = process_command "Show Module M." in
+    let full = String.concat "\n" (system_messages msgs) in
+    let b = find_sub full "Inductive Type b : type by" in
+    let a = find_sub full "Inductive Type a : type by" in
+    Alcotest.check Alcotest.bool "dependency before retro" true
+      (b >= 0 && b < a)
+  end
+
+let test_retro_inductive_order_conflict () =
+  with_session begin fun () ->
+    List.iter begin fun command ->
+      assert_ok (fst (process_command command))
+    end [
+      "Kind a type."; "Type ca a."; "Define pa : a -> prop by pa ca.";
+      "Kind b type."; "Type fab b -> a." ;
+    ] ;
+    assert_error_contains (process_command "Inductive Type a.") "used before"
+  end
+
+let check_no_mangled msgs =
+  let texts = all_message_strings msgs in
+  Alcotest.check Alcotest.bool "no mangled name leaks" true
+    (not (List.exists
+            (fun text -> String.exists (fun c -> c = '\x01') text)
+            texts))
+
+let test_retro_inductive_induction_and_undo () =
+  with_session begin fun () ->
+    let ok cmds =
+      List.iter (fun c -> assert_ok (fst (process_command c))) cmds
+    in
+    ok [
+      "Kind nat type."; "Type z nat."; "Type s nat -> nat.";
+      "Inductive Type nat."; "#back."; "Inductive Type nat.";
+    ] ;
+    ok ["Theorem nat_cases : forall x, x = z \\/ exists y, x = s y."] ;
+    ok ["IH : induction on x."; "intros !X Hx."; "case Hx (keep)."] ;
+    ok ["-"; "search."; "-"; "H1 =>";
+        "right ; witness X1 ; search."]
+  end
+
+let test_retro_inductive_module_import () =
+  with_session begin fun () ->
+    let ok cmds =
+      List.iter (fun c -> assert_ok (fst (process_command c))) cmds
+    in
+    ok [
+      "Module Nats."; "Kind nat type."; "Type z nat.";
+      "Type s nat -> nat."; "Inductive Type nat."; "End Nats.";
+    ] ;
+    let (_, msgs) = process_command "Show Module Nats." in
+    check_no_mangled msgs ;
+    assert_contains "Inductive Type nat : type by"
+      (system_messages msgs) ;
+    ok ["Import Module M = Nats."] ;
+    ok ["Theorem t : forall x, x = M.z \\/ exists y, x = M.s y."] ;
+    let (status, msgs) = process_command "IH : induction on x." in
+    assert_ok status ;
+    check_no_mangled msgs ;
+    ok ["intros !X Hx."; "case Hx (keep)."] ;
+    ok ["-"; "search."; "-"; "H1 =>";
+        "right ; witness X1 ; search."]
+  end
+
+let retro_nats_source = {|
+Kind nat type.
+Type z nat.
+Type z nat.
+Type s nat -> nat.
+Inductive Type nat.
+Theorem tz : z = z.
+intros. search.
+|}
+
+let test_retro_inductive_thc_roundtrip () =
+  with_session begin fun () ->
+    with_temp_dir begin fun dir ->
+      let native = native_compile_thm dir "nats" retro_nats_source in
+      let (_, _, _, content) =
+        read_thc_file (Filename.concat dir "nats.thc")
+      in
+      let has_inductive =
+        List.exists (function
+          | CInductiveType decl ->
+              List.map (fun (id, _, _) -> id) decl.tycons = ["nat"]
+              && List.map fst decl.ctors = ["z"; "s"]
+          | _ -> false) content
+      in
+      Alcotest.check Alcotest.bool "inductive declaration stored" true
+        has_inductive ;
+      let has_old =
+        List.exists (function
+          | CKind (ids, _) -> List.mem "nat" ids
+          | CType (ids, _, _) ->
+              List.exists (fun id -> List.mem id ["z"; "s"]) ids
+          | _ -> false) content
+      in
+      Alcotest.check Alcotest.bool "old declarations removed" false has_old ;
+      start_thm_session () ;
+      Source.add_virtual "main.thm" "" ;
+      Source.add_virtual "nats.thm" retro_nats_source ;
+      Source.add_virtual "nats.thc" native ;
+      Source.set_thc_trusted "nats.thc" true ;
+      assert_ok (fst (process_command "Import \"nats\".")) ;
+      assert_ok (fst (process_command
+        "Theorem t : forall x, x = z \\/ exists y, x = s y.")) ;
+      assert_ok (fst (process_command "IH : induction on x.")) ;
+      assert_ok (fst (process_command "intros !X Hx.")) ;
+      assert_ok (fst (process_command "case Hx (keep).")) ;
+      assert_ok (fst (process_command "-")) ;
+      assert_ok (fst (process_command "search.")) ;
+      assert_ok (fst (process_command "-")) ;
+      assert_ok (fst (process_command "H1 =>")) ;
+      assert_ok (fst (process_command "right ; witness X1 ; search."))
+    end
+  end
+
+let test_induction_on_ident () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command
+      "Define my_nat : nat -> prop by ; my_nat z ; my_nat (s X) := my_nat X.")) ;
+    assert_ok (fst (process_command
+      "Theorem nat_cases : forall x, x = z \\/ exists y, x = s y.")) ;
+    let (status, msgs) = process_command "IH : induction on x." in
+    assert_ok status ;
+    let texts = all_message_strings msgs in
+    assert_contains "(x : nat) * ->" texts ;
+    assert_contains "(x : nat) @ ->" texts ;
+    assert_ok (fst (process_command "intros !X Hx.")) ;
+    assert_ok (fst (process_command "case Hx (keep).")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "H1 =>")) ;
+    assert_ok (fst (process_command "right ; witness X1 ; search.")) ;
+    assert_ok (fst (process_command
+      "Theorem my_nat_charac : forall x, my_nat x.")) ;
+    assert_ok (fst (process_command "IH : induction on x.")) ;
+    assert_ok (fst (process_command "intros !X Hx.")) ;
+    assert_ok (fst (process_command "case Hx (keep).")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "H1 =>")) ;
+    assert_ok (fst (process_command "apply IH to H1.")) ;
+    assert_ok (fst (process_command "search."))
+  end
+
+let test_induction_on_ident_empty_and_undo () =
+  with_session begin fun () ->
+    let decl =
+      "Inductive Type void : type by."
+    in
+    assert_ok (fst (process_command decl)) ;
+    assert_ok (fst (process_command "#back.")) ;
+    assert_ok (fst (process_command decl)) ;
+    assert_ok (fst (process_command "Theorem v : forall (x:void), x = x.")) ;
+    assert_ok (fst (process_command "induction on x.")) ;
+    assert_ok (fst (process_command "intros !X Hx.")) ;
+    assert_ok (fst (process_command "case Hx."))
+  end
+
+let test_induction_on_ident_errors () =
+  let rejects prelude theorem needle =
+    with_session begin fun () ->
+      List.iter begin fun command ->
+        assert_ok (fst (process_command command))
+      end prelude ;
+      assert_ok (fst (process_command theorem)) ;
+      assert_error_contains (process_command "induction on x.") needle
+    end
+  in
+  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+    "Theorem t : forall y, y = z." "No forall-bound variable" ;
+  rejects ["Kind w type."; "Type c w."]
+    "Theorem t : forall x, x = c." "not an inductive type" ;
+  rejects ["Kind nat type."]
+    "Theorem t : nabla (x:nat), true." "nabla" ;
+  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+    "Theorem t : forall (x:nat), forall (x:nat), x = x." "Ambiguous" ;
+  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+    "Theorem t : (forall (x:nat), true) /\\ (forall (x:nat), true)."
+    "Expecting 2 induction arguments but got 1" ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "Theorem t : forall (x:nat), x = x.")) ;
+    assert_error_contains (process_command "induction on x x.")
+      "Expecting 1 induction arguments but got 2"
+  end ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command
+      "Theorem t : (forall (x:nat), true) /\\ (forall (y:nat), true).")) ;
+    assert_error_contains (process_command "induction on x x.")
+      "No forall-bound variable named x"
+  end ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    Alcotest.check Alcotest.bool "printed form rejected" true
+      (Result.is_error
+         (fst (process_command
+                 "Theorem t : forall x, (x : nat) * -> x = x.")))
+  end
+
+let test_induction_on_ident_crossing_nabla () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command
+      "Theorem tn : nabla (y:nat), forall x, x = z \\/ exists u, x = s u.")) ;
+    assert_ok (fst (process_command "IH : induction on x.")) ;
+    assert_ok (fst (process_command "intros !n1 !X Hx.")) ;
+    assert_ok (fst (process_command "case Hx (keep).")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "H1 =>")) ;
+    assert_ok (fst (process_command "right ; witness X1 ; search."))
+  end
+
+let test_inductive_type_module_import () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Module Nats.")) ;
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "End Nats.")) ;
+    assert_ok (fst (process_command "Import Module M = Nats.")) ;
+    assert_ok (fst (process_command
+      "Theorem t : forall x, x = M.z \\/ exists y, x = M.s y.")) ;
+    assert_ok (fst (process_command "IH : induction on x.")) ;
+    assert_ok (fst (process_command "intros !X Hx.")) ;
+    assert_ok (fst (process_command "case Hx (keep).")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "H1 =>")) ;
+    assert_ok (fst (process_command "right ; witness X1 ; search."))
+  end
+
+let test_inductive_type_module_param () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "Module Wrap[P].")) ;
+    assert_ok (fst (process_command
+      "Inductive Type wrap : type by ; mk : P -> wrap.")) ;
+    assert_ok (fst (process_command "End Wrap.")) ;
+    assert_ok (fst (process_command "Import Module W = Wrap[nat].")) ;
+    assert_ok (fst (process_command "Theorem t : exists w, w = W.mk z.")) ;
+    assert_ok (fst (process_command "intros.")) ;
+    assert_ok (fst (process_command "witness W.mk z.")) ;
+    assert_ok (fst (process_command "search."))
+  end
+
+let test_inductive_type_duplicate_import () =
+  with_session begin fun () ->
+    let decl = {|
+Inductive Type nat : type by
+; z : nat
+; s : nat -> nat.
+|} in
+    Source.add_virtual "main.thm" "" ;
+    Source.add_virtual "a.thm" decl ;
+    Source.add_virtual "b.thm" decl ;
+    assert_ok (fst (process_command "Import \"a\".")) ;
+    let (status, msgs) = process_command "Import \"b\"." in
+    Alcotest.check Alcotest.bool "duplicate inductive import fails" true
+      (Result.is_error status) ;
+    assert_contains "already exists" (all_message_strings msgs) ;
+    Alcotest.check Alcotest.bool "no mangled name leaks" true
+      (not (List.exists
+              (fun text -> String.exists (fun c -> c = '\x01') text)
+              (all_message_strings msgs)))
+  end
+
+let test_induction_on_idents_conjuncts () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type even : type, odd : type by ; ez : even ; so : odd -> even ; se : even -> odd.")) ;
+    assert_ok (fst (process_command
+      "Theorem even_odd : (forall x, x = ez \\/ exists y, x = so y) /\\ (forall x, exists y, x = se y).")) ;
+    let (status, msgs) = process_command "IH IH1 : induction on x x." in
+    assert_ok status ;
+    let texts = all_message_strings msgs in
+    assert_contains "(x : even) @" texts ;
+    assert_contains "(x : odd) @" texts ;
+    assert_ok (fst (process_command "split.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "intros !X Hx.")) ;
+    assert_ok (fst (process_command "case Hx (keep).")) ;
+    assert_ok (fst (process_command "*")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command "*")) ;
+    assert_ok (fst (process_command "H1 =>")) ;
+    assert_ok (fst (process_command "right ; witness X1 ; search.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "intros !X Hx.")) ;
+    assert_ok (fst (process_command "case Hx (keep).")) ;
+    assert_ok (fst (process_command "*")) ;
+    assert_ok (fst (process_command "H1 =>")) ;
+    assert_ok (fst (process_command "witness X1 ; search."))
+  end
+
+let test_case_on_inductive_var () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type even : type, odd : type by ; ez : even ; so : odd -> even ; se : even -> odd.")) ;
+    assert_ok (fst (process_command
+      "Theorem odd_cases : forall x, exists y, x = se y.")) ;
+    assert_ok (fst (process_command "intros !X.")) ;
+    assert_ok (fst (process_command "case X.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "!Y =>")) ;
+    assert_ok (fst (process_command "witness Y ; search.")) ;
+    assert_ok (fst (process_command
+      "Theorem odd_keep : forall x, exists y, x = se y.")) ;
+    assert_ok (fst (process_command "intros !X.")) ;
+    let (status, msgs) = process_command "case X (keep)." in
+    assert_ok status ;
+    let texts = all_message_strings msgs in
+    assert_contains "(se" texts ;
+    assert_contains ": even)" texts ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "!Y =>")) ;
+    assert_ok (fst (process_command "witness Y ; search."))
+  end
+
+let test_case_on_var_errors () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Kind w type.")) ;
+    assert_ok (fst (process_command "Type c w.")) ;
+    assert_ok (fst (process_command "Theorem t : forall (x:w), x = x.")) ;
+    assert_ok (fst (process_command "intros !X.")) ;
+    assert_error_contains (process_command "case X.")
+      "not an inductive type"
+  end ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "Theorem t : nabla (y:nat), true.")) ;
+    assert_ok (fst (process_command "intros !n1.")) ;
+    assert_error_contains (process_command "case n1.") "nominal"
+  end ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "Theorem t : forall (x:nat), x = x.")) ;
+    assert_ok (fst (process_command "intros !X.")) ;
+    assert_error_contains (process_command "case Z.")
+      "Could not find hypothesis or lemma Z"
+  end
+
+let test_builtin_list_inductive () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Define my_list : list A -> prop by ; my_list nil ; my_list (X :: Y) := my_list Y.")) ;
+    assert_ok (fst (process_command
+      "Theorem list_charac[A] : forall (x : list A), my_list x.")) ;
+    assert_ok (fst (process_command "IH : induction on x.")) ;
+    assert_ok (fst (process_command "intros !X Hx.")) ;
+    assert_ok (fst (process_command "case Hx (keep).")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "H1 =>")) ;
+    assert_ok (fst (process_command "apply IH to H1.")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command
+      "Theorem tl[A] : forall (x : list A), x = nil \\/ exists y z, x = y :: z.")) ;
+    assert_ok (fst (process_command "intros !X.")) ;
+    assert_ok (fst (process_command "case X.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "!Y !Z =>")) ;
+    assert_ok (fst (process_command "right ; witness Z, Y ; search."))
+  end
+
+let test_builtin_list_sealed () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Type nil list A.")) ;
+    assert_error_contains (process_command "Type j list A.")
+      "fixed constructors" ;
+    assert_error_contains (process_command "Type f A -> list A.")
+      "fixed constructors"
+  end ;
+  with_session begin fun () ->
+    Source.add_virtual "junk.sig" {|
+sig junk.
+kind nat type.
+type c list nat.
+|} ;
+    Source.add_virtual "junk.mod" {|
+module junk.
+|} ;
+    assert_error_contains (process_command "Specification \"junk\".")
+      "fixed constructors"
+  end
+
 let tests = suite "thm" [
     test_case "read thm defaults" test_read_thm_defaults ;
     test_case "artifact layout" test_thm_artifact_layout ;
@@ -1265,4 +2017,58 @@ let tests = suite "thm" [
       test_issue181_then_normalizes_subgoals ;
     test_case "issue182 tactical preserves bind states"
       test_issue182_tactical_preserves_bind_states ;
+    test_case "inductive type declaration"
+      test_inductive_type_declaration ;
+    test_case "inductive type rejections"
+      test_inductive_type_rejections ;
+    test_case "inductive type thc import"
+      test_inductive_type_thc_import ;
+    test_case "inductive type show module"
+      test_inductive_type_show_module ;
+    test_case "inductive type module collision"
+      test_inductive_type_module_collision ;
+    test_case "retro inductive declaration"
+      test_retro_inductive_declaration ;
+    test_case "retro inductive rejections"
+      test_retro_inductive_rejections ;
+    test_case "retro inductive log placement"
+      test_retro_inductive_log_placement ;
+    test_case "retro inductive imported module rejected"
+      test_retro_inductive_imported_module_rejected ;
+    test_case "retro inductive explicit dep placement"
+      test_retro_inductive_explicit_dep_placement ;
+    test_case "retro inductive order conflict"
+      test_retro_inductive_order_conflict ;
+    test_case "retro inductive induction and undo"
+      test_retro_inductive_induction_and_undo ;
+    test_case "retro inductive module import"
+      test_retro_inductive_module_import ;
+    test_case "retro inductive thc roundtrip"
+      test_retro_inductive_thc_roundtrip ;
+    test_case "induction on ident"
+      test_induction_on_ident ;
+    test_case "induction on ident empty and undo"
+      test_induction_on_ident_empty_and_undo ;
+    test_case "induction on ident errors"
+      test_induction_on_ident_errors ;
+    test_case "induction on ident crossing nabla"
+      test_induction_on_ident_crossing_nabla ;
+    test_case "inductive type module import"
+      test_inductive_type_module_import ;
+    test_case "inductive type module param"
+      test_inductive_type_module_param ;
+    test_case "inductive type duplicate import"
+      test_inductive_type_duplicate_import ;
+    test_case "induction on idents conjuncts"
+      test_induction_on_idents_conjuncts ;
+    test_case "inductive type junk import"
+      test_inductive_type_junk_import ;
+    test_case "case on inductive var"
+      test_case_on_inductive_var ;
+    test_case "case on var errors"
+      test_case_on_var_errors ;
+    test_case "builtin list inductive"
+      test_builtin_list_inductive ;
+    test_case "builtin list sealed"
+      test_builtin_list_sealed ;
   ]

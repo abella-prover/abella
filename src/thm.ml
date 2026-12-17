@@ -144,6 +144,15 @@ module Replacement = struct
           ~what:"declared constant"
           ~mem:(fun id -> Itab.mem id repl.map) ;
         comp
+    | CInductiveType decl ->
+        check_no_existing
+          (List.map (fun (id, _, _) -> id) decl.tycons)
+          ~what:"declared type"
+          ~mem:(fun id -> Itab.mem id repl.map) ;
+        check_no_existing (List.map fst decl.ctors)
+          ~what:"declared constant"
+          ~mem:(fun id -> Itab.mem id repl.map) ;
+        comp
     | CSuspend _
     | CClose _ -> comp
 end
@@ -281,6 +290,15 @@ let install_decl stack decl =
       let def = { flavor ; typarams ; mutual ; clauses } in
       Frame.Checks.check_def stack ~def () ;
       Frame.add_define ~log:false stack def
+  | CInductiveType decl ->
+      let stack =
+        List.fold_left
+          (fun fr (id, knd, _) -> Frame.add_kind ~log:false fr [id] knd)
+          stack decl.tycons
+      in
+      let stack = Frame.add_inductive_types stack decl.ctors in
+      let def = Prover.build_inductive_def stack decl in
+      Frame.add_inductive ~log:false stack decl def
   | CKind (ids, knd) ->
       Frame.add_kind ~log:false stack ids knd
   | CType (ids, typarams, ty) ->

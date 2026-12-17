@@ -547,7 +547,7 @@ let tests =
 
              assert_proof
                (fun () ->
-                  induction [2] ;
+                  induction [Pos 2] ;
                   intros no_hints ;
                   case (remove "H2") ;
                   assert_n_subgoals 2 ;
@@ -592,7 +592,7 @@ let tests =
              ~clauses:eval_clauses
              ~goal:"forall P V T, {eval P V} -> {typeof P T} -> {typeof V T}" ;
 
-           induction [1] ;
+           induction [Pos 1] ;
            intros no_hints ;
            assert_n_subgoals 1 ;
 
@@ -631,7 +631,7 @@ let tests =
 
              assert_proof
                (fun () ->
-                  induction [1] ;
+                  induction [Pos 1] ;
                   intros no_hints ;
 
                   case (remove "H1") ;
@@ -680,7 +680,7 @@ let tests =
 
              assert_proof
                (fun () ->
-                  induction [1] ;
+                  induction [Pos 1] ;
                   intros no_hints ;
 
                   case (remove "H1") ;
@@ -722,7 +722,7 @@ let tests =
            setup_prover ()
              ~goal:"forall X, {p1 X} -> {p2 X}" ;
 
-           induction [1] ;
+           induction [Pos 1] ;
            assert_search_fails ()
         );
 
@@ -761,7 +761,7 @@ let tests =
            add_defs_for ["foo"] Types.Inductive
              (parse_defs "foo X := foo X.") ;
 
-           induction [1] ;
+           induction [Pos 1] ;
            Alcotest.match_raises "expected exception" (fun _ -> true)
              (fun () -> ignore (apply (keep "lem") (List.map keep ["IH"]) [])) ;
         );
@@ -832,7 +832,7 @@ let tests =
            Alcotest.check_raises
              "Induction within coinduction is not allowed"
              (Failure "Induction within coinduction is not allowed")
-             (fun () -> ignore (induction [1])) ;
+             (fun () -> ignore (induction [Pos 1])) ;
         ) ;
 
 
@@ -846,7 +846,7 @@ let tests =
            add_defs_for ["bar"] Types.CoInductive
              (parse_defs "bar X := bar X.") ;
 
-           induction [1] ;
+           induction [Pos 1] ;
            Alcotest.check_raises
              "Coinduction within induction is not allowed"
              (Failure "Coinduction within induction is not allowed")
@@ -2225,7 +2225,7 @@ let tests =
                     foo (T U) -> T U = T V -> foo (T V)" ;
            add_defs_for ["foo"] Types.Inductive
              (parse_defs "foo t1 ; foo (r1 X) := foo X.") ;
-           induction [1] ;
+           induction [Pos 1] ;
            intros no_hints ;
            assert_pprint_equal "foo (T U) @" (get_hyp "H1") ;
            rewrite ~target:(Rewrite_hyps ["H1"]) (keep "H2") ;

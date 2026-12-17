@@ -211,6 +211,16 @@ let map_compiled r comp =
         (List.map r.const ids, List.map r.tyvar typarams, map_ty r ty)
   | CKind (ids, knd) ->
       CKind (List.map r.tycons ids, knd)
+  | CInductiveType decl ->
+      CInductiveType {
+        tycons =
+          List.map (fun (id, knd, ps) ->
+            (r.Ren.tycons id, knd, List.map r.tyvar ps))
+            decl.tycons ;
+        ctors =
+          List.map (fun (id, ty) -> (r.Ren.const id, map_ty r ty))
+            decl.ctors ;
+      }
   | CImport _ | CClose _ | CSuspend _ -> comp
 
 let map_compiled_types f comp =
@@ -228,6 +238,10 @@ let map_compiled_types f comp =
          List.map map_clause clauses)
   | CType (ids, typarams, ty) ->
       CType (ids, typarams, f ty)
+  | CInductiveType decl ->
+      CInductiveType
+        { decl with
+          ctors = List.map (fun (id, ty) -> (id, f ty)) decl.ctors }
   | CKind _ | CImport _ | CClose _ | CSuspend _ -> comp
 
 let rec map_term_constants f t =
@@ -278,18 +292,24 @@ let ids_of_compiled = function
   | CTheorem (id, _, _, _) -> [id]
   | CDefine (_, _, idtys, _) -> List.map fst idtys
   | CType (ids, _, _) | CKind (ids, _) -> ids
+  | CInductiveType decl ->
+      List.map (fun (id, _, _) -> id) decl.tycons
+      @ List.map fst decl.ctors
   | CImport _ | CClose _ | CSuspend _ -> []
 
 let const_ids decls =
   List.unique (List.flatten_map (function
       | CType (ids, _, _) -> ids
       | CDefine (_, _, idtys, _) -> List.map fst idtys
+      | CInductiveType decl -> List.map fst decl.ctors
       | CTheorem _ | CKind _ | CImport _ | CClose _ | CSuspend _ -> [])
     decls)
 
 let kind_ids decls =
   List.unique (List.flatten_map (function
       | CKind (ids, _) -> ids
+      | CInductiveType decl ->
+          List.map (fun (id, _, _) -> id) decl.tycons
       | _ -> []) decls)
 
 let lemma_ids decls =
@@ -301,6 +321,8 @@ let typarams_of_compiled = function
   | CTheorem (_, tys, _, _) -> tys
   | CDefine (_, typarams, _, _) -> typarams
   | CType (_, typarams, _) -> typarams
+  | CInductiveType decl ->
+      List.flatten_map (fun (_, _, ps) -> ps) decl.tycons
   | CKind _ | CImport _ | CClose _ | CSuspend _ -> []
 
 let tyvars_of_compiled comp =
@@ -483,6 +505,23 @@ let summary_to_string (tmpl : Frame.template) =
     | CTheorem (id, tys, stmt, _) ->
         line "  Theorem %s%s : %s." id (gen_to_string tys)
           (metaterm_to_string stmt)
+    | CInductiveType decl ->
+        let tys =
+          String.concat ", " (List.map (fun (id, knd, _) ->
+            id ^ " : "
+            ^ String.lowercase_ascii (knd_to_string knd)) decl.tycons)
+        in
+        begin match decl.ctors with
+        | [] -> line "  Inductive Type %s by." tys
+        | ctors ->
+            line "  Inductive Type %s by" tys ;
+            let last = List.length ctors - 1 in
+            List.iteri (fun i (id, ty) ->
+              if i = last then
+                line "  ; %s : %s." id (ty_to_string ty)
+              else
+                line "  ; %s : %s" id (ty_to_string ty)) ctors
+        end
     | CImport _ | CClose _ | CSuspend _ ->
         failwith "Unexpected declaration in module summary"
   end content ;
@@ -744,13 +783,18 @@ let check_import_collisions stack decls =
     | CTheorem (id, _, _, fin) ->
         let kind = if fin = Axiomatic then "Axiom" else "Theorem" in
         check_dup kind Frame.get_lemma id
+    | CInductiveType decl ->
+        List.iter (check_dup "Type constructor" Frame.get_kind)
+          (List.map (fun (id, _, _) -> id) decl.tycons) ;
+        List.iter (check_dup "Constant" Frame.get_const)
+          (List.map fst decl.ctors)
     | CImport _ | CClose _ | CSuspend _ -> ()
   in
   List.iter check_decl decls
 
 let install_imported_decls stack decls =
   let bound_tyvars = Frame.all_params stack in
-  List.fold_left begin fun stack decl ->
+  let stack = List.fold_left begin fun stack decl ->
     match decl with
     | CKind (ids, knd) ->
         Frame.add_kind stack ids knd
@@ -768,9 +812,20 @@ let install_imported_decls stack decls =
     | CTheorem (id, tys, stmt, fin) ->
         if fin = Axiomatic then Setup.axioms := id :: !Setup.axioms ;
         Frame.add_lemma stack id tys stmt fin
+    | CInductiveType decl ->
+        let stack =
+          List.fold_left
+            (fun fr (id, knd, _) -> Frame.add_kind fr [id] knd)
+            stack decl.tycons
+        in
+        let stack = Frame.add_inductive_types stack decl.ctors in
+        let def = Prover.build_inductive_def stack decl in
+        Frame.add_inductive ~log:false stack decl def
     | CImport _ | CClose _ | CSuspend _ ->
         failwith "Unexpected declaration in a reasoning module"
-  end stack decls
+  end stack decls in
+  let ids = List.flatten_map ids_of_compiled decls in
+  Frame.mark_imported_decls stack ids
 
 let import_module ~(load : modname:string -> artifact) stack mi =
   let tmpl, default_name = resolve_import_target ~load stack mi in
@@ -926,7 +981,7 @@ let import_module ~(load : modname:string -> artifact) stack mi =
               clauses
           in
           Some (CDefine (flavor, typarams, idtys, clauses))
-      | CType _ | CKind _ -> Some decl
+      | CType _ | CKind _ | CInductiveType _ -> Some decl
       | CImport _ | CClose _ | CSuspend _ ->
           failwith "Unexpected declaration in a reasoning module"
     end materialized

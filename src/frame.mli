@@ -15,6 +15,7 @@ type decl_entry =
   | DKind    of id list
   | DType    of id list
   | DDefine  of id list
+  | DInductiveType of id list
   | DTheorem of id
   | DSuspend of id * int
   | DClose   of (aty * aty list) list
@@ -41,6 +42,7 @@ type template = {
   kinds  : knd Itab.t ;
   consts : centry Itab.t ;
   defs   : def Itab.t ;
+  inductives : inductive_decl Itab.t ;
   lemmas : lemma_entry Itab.t ;
   guards : guard list Itab.t ;
   log    : decl_entry list ;
@@ -53,11 +55,13 @@ type frame = {
   kinds     : knd Itab.t ;
   consts    : centry Itab.t ;
   defs      : def Itab.t ;
+  inductives : inductive_decl Itab.t ;
   lemmas    : lemma_entry Itab.t ;
   guards    : guard list Itab.t ;
   templates : template Itab.t ;
   nested    : string list ;
   aliases   : string list ;
+  imported_decls : Iset.t ;
   sr        : Subordination.sr ;
   spec      : spec_state option ;
   completed_thmod : template option ;
@@ -79,6 +83,7 @@ val sign_to_tys : Typing.sign -> ty list
 val get_kind : stack -> id -> knd option
 val get_const : stack -> id -> centry option
 val get_def : stack -> id -> def option
+val get_inductive : stack -> id -> inductive_decl option
 val get_lemma : stack -> id -> (string list * metaterm * fin) option
 val get_guards : stack -> id -> guard list
 val get_template : stack -> id -> template option
@@ -91,6 +96,7 @@ val all_params : stack -> string list
 val all_template_names : stack -> string list
 val has_alias : stack -> string -> bool
 val add_alias : stack -> string -> stack
+val mark_imported_decls : stack -> id list -> stack
 val in_module : stack -> bool
 val current_name : stack -> string option
 val current_params : stack -> string list
@@ -109,6 +115,14 @@ val pop_module : stack -> string -> template * stack
 val add_kind : ?log:bool -> stack -> id list -> knd -> stack
 val add_type : ?log:bool -> stack -> id list -> string list -> ty -> stack
 val add_define : ?log:bool -> ?override:bool -> stack -> def -> stack
+val add_inductive_types : ?log:bool -> stack -> (id * ty) list -> stack
+val add_inductive : ?log:bool -> stack -> inductive_decl -> def -> stack
+val collect_retroactive_inductive :
+  stack -> id list -> (id * knd) list * (id * ty) list
+val add_retroactive_inductive :
+  stack -> inductive_decl -> def -> stack
+val split_ctor_type : id -> ty -> ty list * ty * id * ty list
+val build_inductive_def : stack -> inductive_decl -> def
 val add_lemma :
   ?log:bool -> ?override:bool -> stack -> id -> string list -> metaterm -> fin -> stack
 val check_lemma_name : ?override:bool -> stack -> string -> id -> unit

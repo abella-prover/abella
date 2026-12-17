@@ -1190,6 +1190,129 @@ let register_definition
       (def, CDefine (flav, typarams, idtys, clauses))
   | _ -> [%bug] "Not a definition!"
 
+let tycon_heads ty =
+  let rec aux ty =
+    match observe_ty ty with
+    | Ty (prefixes, aty) ->
+        let sub = List.flatten_map aux prefixes in
+        begin match aty with
+        | Tycons (name, targs) ->
+            sub @ name :: List.flatten_map aux targs
+        | Tygenvar _ | Typtr {contents = TV _} -> sub
+        | Typtr {contents = TT _} ->
+            [%bug] "tycon_heads: bound type pointer"
+        end
+  in
+  aux ty
+
+let check_first_order_arg group arg =
+  let rec walk ty =
+    match observe_ty ty with
+    | Ty (prefixes, aty) ->
+        if prefixes <> [] || aty = propaty || aty = oaty then
+          failwithf
+            "Inductive Type constructor arguments must be first-order \
+             (no arrow, prop, or o types); found in %s"
+            (ty_to_string ty) ;
+        begin match aty with
+        | Tycons (_, targs) -> List.iter walk targs
+        | Tygenvar _ | Typtr {contents = TV _} -> ()
+        | Typtr {contents = TT _} ->
+            [%bug] "check_first_order_arg: bound type pointer"
+        end
+  in
+  walk arg ;
+  let heads = tycon_heads arg in
+  let group_heads = List.filter (fun h -> List.mem h group) heads in
+  match heads, group_heads with
+  | head :: _, [g] when head = g -> ()
+  | _, [] -> ()
+  | _ ->
+      failwith
+        "Inductive Type constructor arguments may not contain a \
+         nested occurrence of a declared type"
+
+let validate_inductive_type ?(allow_existing=false) env headers ctors =
+  let bound = Frame.all_params env in
+  let check_distinct what ids =
+    let rec loop seen = function
+      | [] -> ()
+      | id :: rest ->
+          if List.mem id seen then
+            failwithf "Duplicate %s %s in Inductive Type declaration"
+              what id ;
+          loop (id :: seen) rest
+    in
+    loop [] ids
+  in
+  check_distinct "type" (List.map fst headers) ;
+  check_distinct "constructor" (List.map fst ctors) ;
+  let (_, pervasive_consts) = Frame.pervasive_sign in
+  List.iter begin fun (id, ty) ->
+    let typarams = List.minus (get_typaram ty) bound in
+    let pty = { vars = typarams ; ty } in
+    match Itab.find_opt id pervasive_consts with
+    | Some centry when eq_pty pty centry.pty -> ()
+    | _ ->
+        begin match Frame.get_const env id with
+        | Some centry when allow_existing && eq_pty pty centry.pty -> ()
+        | Some _ -> failwithf "Constructor %s already exists" id
+        | None when allow_existing ->
+            failwithf
+              "Constructor %s is not declared directly in this frame" id
+        | None -> ()
+        end
+  end ctors ;
+  let group = List.map fst headers in
+  let tycons =
+    List.map begin fun (name, knd) ->
+      let params =
+        List.init (karity knd) (fun i -> name ^ "#" ^ string_of_int i)
+      in
+      (name, knd, params)
+    end headers
+  in
+  List.iter begin fun (ctor_id, ty) ->
+    let (args, _, rname, rargs) = Frame.split_ctor_type ctor_id ty in
+    if not (List.mem rname group) then
+      failwithf
+        "Constructor %s does not return a type declared in this \
+         Inductive Type (%s)"
+        ctor_id rname ;
+    let result_vars =
+      List.map begin fun rarg ->
+        match observe_ty rarg with
+        | Ty ([], Tygenvar v) -> v
+        | Ty ([], Typtr {contents = TV (v, _, _)}) -> v
+        | _ ->
+            failwithf
+              "Constructor %s has an indexed result type; indexed \
+               inductive types are not supported"
+              ctor_id
+      end rargs
+    in
+    let free_result_vars =
+      List.filter (fun v -> not (List.mem v bound)) result_vars
+    in
+    if List.length (List.unique free_result_vars)
+       <> List.length free_result_vars then
+      failwithf
+        "Constructor %s result type arguments must be distinct"
+        ctor_id ;
+    Frame.Typing.kind_check env ty ;
+    List.iter begin fun v ->
+      if not (List.mem v bound || List.mem v result_vars) then
+        failwithf
+          "Type variable %s in constructor %s is not a parameter \
+           of its result type %s"
+          v ctor_id rname
+    end (get_typaram ty) ;
+    List.iter (check_first_order_arg group) args
+  end ctors ;
+  { tycons ; ctors }
+
+let build_inductive_def env decl = Frame.build_inductive_def env decl
+
 let instantiate_pred_types tysub (tbl: ty Itab.t) : ty Itab.t =
   Itab.fold
     (fun id ty res -> Itab.add id (apply_sub_ty tysub ty) res)
@@ -1334,7 +1457,7 @@ let ensure_is_inductive env term =
       end
   | _ -> Result.error "Can only induct on predicates and judgments"
 
-let induction env sq ?hint ind_args
+let induction_pos env sq ?hint ind_args
     : (sequent, string) result =
   if has_coinductive_restriction sq.goal then
     Result.error "Induction within coinduction is not allowed"
@@ -1374,6 +1497,124 @@ let induction env sq ?hint ind_args
               in
               Result.ok (keep_active sq { sq with goal = new_goal }))
       end
+
+let spine_binders stmt =
+  let rec aux stmt =
+    match stmt with
+    | Binding (binder, tids, body) -> (binder, tids) :: aux body
+    | Arrow (_, right) -> aux right
+    | _ -> []
+  in
+  aux stmt
+
+let starts_with_hidden stmt x =
+  let rec aux stmt =
+    match stmt with
+    | Binding (_, _, body) -> aux body
+    | Arrow (Pred (p, _), _) ->
+        is_hidden_pred_app p
+        && begin match term_head p with
+           | Some (_, [arg]) -> begin
+               match observe (hnorm arg) with
+               | Var v -> v.name = x
+               | _ -> false
+             end
+           | _ -> false
+           end
+    | _ -> false
+  in
+  aux stmt
+
+let enlarge_for_induction env stmt x =
+  let binders = spine_binders stmt in
+  let named binder =
+    List.filter
+      (fun (b, tids) -> b = binder && List.mem_assoc x tids)
+      binders
+  in
+  let forall_named = named Forall in
+  let nabla_named = named Nabla in
+  if nabla_named <> [] then
+    Result.error
+      (Printf.sprintf "Cannot induct on nabla-bound variable %s" x)
+  else if forall_named = [] then
+    Result.error
+      (Printf.sprintf "No forall-bound variable named %s in goal" x)
+  else if List.length forall_named <> 1 then
+    Result.error
+      (Printf.sprintf "Ambiguous induction variable %s" x)
+  else
+    let (_, tids) = List.hd forall_named in
+    let binder_ty = List.assoc x tids in
+    match observe_ty binder_ty with
+    | Ty (_, Tycons (tname, _)) when Frame.get_inductive env tname <> None ->
+        let pred_atom =
+          let pred_const =
+            const (hidden_name_for_tycon tname)
+              (tyarrow [binder_ty] propty)
+          in
+          Pred (app pred_const [const x binder_ty], Irrelevant)
+        in
+        let rec insert arrows_passed stmt =
+          match stmt with
+          | Binding (Forall, tids, body) when List.mem_assoc x tids ->
+              if starts_with_hidden body x then
+                (Binding (Forall, tids, body), arrows_passed + 1)
+              else
+                ( Binding (Forall, tids, Arrow (pred_atom, body)),
+                  arrows_passed + 1 )
+          | Binding (binder, tids, body) ->
+              let (body, pos) = insert arrows_passed body in
+              (Binding (binder, tids, body), pos)
+          | Arrow (left, right) ->
+              let (right, pos) = insert (arrows_passed + 1) right in
+              (Arrow (left, right), pos)
+          | stmt -> (stmt, arrows_passed + 1)
+        in
+        Result.ok (insert 0 stmt)
+    | _ ->
+        Result.error
+          (Printf.sprintf
+             "%s is not an inductive type declared with Inductive Type"
+             (ty_to_string binder_ty))
+
+let induction env sq ?hint ind_args =
+  let poss = List.filter_map begin function
+    | Pos n -> Some n
+    | Var _ -> None
+  end ind_args in
+  if List.length poss = List.length ind_args then
+    induction_pos env sq ?hint poss
+  else if has_coinductive_restriction sq.goal then
+    Result.error "Induction within coinduction is not allowed"
+  else
+    let stmts = and_to_list sq.goal in
+    if List.length ind_args <> List.length stmts then
+      Result.error
+        (Printf.sprintf "Expecting %d induction arguments but got %d"
+           (List.length stmts) (List.length ind_args))
+    else
+      let resolved =
+        List.fold_left begin fun acc (arg, stmt) ->
+          match acc with
+          | Result.Error _ as err -> err
+          | Result.Ok pairs -> begin
+              match arg with
+              | Pos n -> Result.ok (pairs @ [(stmt, n)])
+              | Var x -> begin
+                  match enlarge_for_induction env stmt x with
+                  | Result.Error msg -> Result.error msg
+                  | Result.Ok (stmt, pos) ->
+                      Result.ok (pairs @ [(stmt, pos)])
+                end
+            end
+        end (Result.ok []) (List.combine ind_args stmts)
+      in
+      match resolved with
+      | Result.Error msg -> Result.error msg
+      | Result.Ok pairs ->
+          let goal = list_to_and (List.map fst pairs) in
+          induction_pos env ?hint { sq with goal } (List.map snd pairs)
 
 let ensure_is_coinductive env p =
   let pname = term_head_name p in
@@ -1910,7 +2151,56 @@ let backchain env sq ?depth ?(term_witness = ignore) h ws
               end)
     end
 
-let case_raw env sq h
+let case_hyp_for_var env sq h =
+  let (name, tys, keep) =
+    match h with
+    | Keep (n, tys) -> (n, tys, true)
+    | Remove (n, tys) -> (n, tys, false)
+  in
+  if tys <> [] || is_hyp sq name then `None
+  else
+    match List.assoc_opt name sq.vars with
+    | None -> `None
+    | Some var_term -> begin
+        match (term_to_var var_term).tag with
+        | Nominal ->
+            `Error
+              (Printf.sprintf
+                 "Cannot perform case analysis on nominal variable %s"
+                 name)
+        | Eigen -> begin
+            let binder_ty = tc [] var_term in
+            match observe_ty binder_ty with
+            | Ty (_, Tycons (tname, _))
+              when Frame.get_inductive env tname <> None ->
+                let pred_const =
+                  const (hidden_name_for_tycon tname)
+                    (tyarrow [binder_ty] propty)
+                in
+                let stmt =
+                  Pred (app pred_const [var_term], Irrelevant)
+                in
+                let (sq, hyp_name) = fresh_hyp_name sq "" in
+                let sq =
+                  unsafe_add_hyp (update_hyp_count sq hyp_name)
+                    hyp_name stmt
+                in
+                let h =
+                  if keep then Keep (hyp_name, [])
+                  else Remove (hyp_name, [])
+                in
+                `Ok (sq, h)
+            | _ ->
+                `Error
+                  (Printf.sprintf
+                     "Cannot case on variable %s: %s is not an \
+                      inductive type declared with Inductive Type"
+                     name (ty_to_string binder_ty))
+          end
+        | Constant | Logic -> `None
+      end
+
+let rec case_raw env sq h
     : ((sequent * Tactics.case list), string) result =
   let global_support =
     List.flatten_map metaterm_support
@@ -1918,7 +2208,12 @@ let case_raw env sq h
     @ metaterm_support sq.goal
   in
   match get_stmt_clearly env sq h with
-  | Result.Error e -> Result.error e
+  | Result.Error e -> begin
+      match case_hyp_for_var env sq h with
+      | `None -> Result.error e
+      | `Error msg -> Result.error msg
+      | `Ok (sq, h) -> case_raw env sq h
+    end
   | Result.Ok (sq, term) ->
       let defs =
         try Result.ok (def_unfold env term)

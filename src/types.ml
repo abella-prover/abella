@@ -81,6 +81,8 @@ type top_command =
   | Query         of umetaterm
   | Kind          of id list * knd
   | Type          of id list * ty
+  | InductiveType of (id * knd) list * (id * ty) list
+  | InductiveTypeRetro of id list
   | Close         of aty list
   | SSplit        of id * id list
   | Suspend       of uterm * id list option
@@ -94,6 +96,11 @@ type guard = {
   condition : term list ;
 }
 
+type inductive_decl = {
+  tycons : (id * knd * string list) list ;
+  ctors : (id * ty) list ;
+}
+
 type compiled =
   | CTheorem      of id * string list * metaterm * fin
   | CDefine       of flavor * string list * tyctx * def_clause list
@@ -102,6 +109,7 @@ type compiled =
   | CType         of id list * string list * ty
   | CClose        of (aty * aty list) list
   | CSuspend      of guard
+  | CInductiveType of inductive_decl
 
 type witness =
   | WTrue
@@ -177,8 +185,12 @@ type rewrite_target =
   | Rewrite_hyps of id list
   | Rewrite_all
 
+type ind_arg =
+  | Pos of int
+  | Var of id
+
 type command =
-  | Induction    of int list * Hint.t
+  | Induction    of ind_arg list * Hint.t
   | CoInduction  of Hint.t
   | Apply        of depth_bound option * clearable
                     * clearable list * (id * uterm) list * Hint.t
@@ -379,6 +391,14 @@ let top_command_to_string tc =
         sprintf "Kind %s %s" (id_list_to_string ids) (knd_to_string knd)
     | Type(ids, ty) ->
         sprintf "Type %s %s" (id_list_to_string ids) (ty_to_string ty)
+    | InductiveType(tys, ctors) ->
+        sprintf "Inductive Type %s by %s"
+          (String.concat ", "
+             (List.map (fun (id, ki) -> id ^ " : " ^ knd_to_string ki) tys))
+          (String.concat "; "
+             (List.map (fun (id, ty) -> id ^ " : " ^ ty_to_string ty) ctors))
+    | InductiveTypeRetro ids ->
+        sprintf "Inductive Type %s" (String.concat ", " ids)
     | Close atys ->
         sprintf "Close %s" (aty_list_to_string atys)
     | SSplit(id, ids) ->
@@ -431,8 +451,12 @@ let ewitness_to_string = function
 let rec command_to_string c =
   match c with
     | Induction(is, hn) ->
+        let arg_to_string = function
+          | Pos n -> string_of_int n
+          | Var x -> x
+        in
         sprintf "%sinduction on %s" (hint_to_string hn)
-          (String.concat " " (List.map string_of_int is))
+          (String.concat " " (List.map arg_to_string is))
     | CoInduction hn ->
         sprintf "%scoinduction" (hint_to_string hn)
     | Apply(dbound, h, hs, ws, hn) -> begin

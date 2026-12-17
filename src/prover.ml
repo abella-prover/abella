@@ -2212,7 +2212,56 @@ let backchain env sq ?depth ?(term_witness = ignore) h ws
               end)
     end
 
-let case_raw env sq h
+let case_hyp_for_var env sq h =
+  let (name, tys, keep) =
+    match h with
+    | Keep (n, tys) -> (n, tys, true)
+    | Remove (n, tys) -> (n, tys, false)
+  in
+  if tys <> [] || is_hyp sq name then `None
+  else
+    match List.assoc_opt name sq.vars with
+    | None -> `None
+    | Some var_term -> begin
+        match (term_to_var var_term).tag with
+        | Nominal ->
+            `Error
+              (Printf.sprintf
+                 "Cannot perform case analysis on nominal variable %s"
+                 name)
+        | Eigen -> begin
+            let binder_ty = tc [] var_term in
+            match observe_ty binder_ty with
+            | Ty (_, Tycons (tname, _))
+              when Frame.get_inductive env tname <> None ->
+                let pred_const =
+                  const (hidden_name_for_tycon tname)
+                    (tyarrow [binder_ty] propty)
+                in
+                let stmt =
+                  Pred (app pred_const [var_term], Irrelevant)
+                in
+                let (sq, hyp_name) = fresh_hyp_name sq "" in
+                let sq =
+                  unsafe_add_hyp (update_hyp_count sq hyp_name)
+                    hyp_name stmt
+                in
+                let h =
+                  if keep then Keep (hyp_name, [])
+                  else Remove (hyp_name, [])
+                in
+                `Ok (sq, h)
+            | _ ->
+                `Error
+                  (Printf.sprintf
+                     "Cannot case on variable %s: %s is not an \
+                      inductive type declared with Inductive Type"
+                     name (ty_to_string binder_ty))
+          end
+        | Constant | Logic -> `None
+      end
+
+let rec case_raw env sq h
     : ((sequent * Tactics.case list), string) result =
   let global_support =
     List.flatten_map metaterm_support
@@ -2220,7 +2269,12 @@ let case_raw env sq h
     @ metaterm_support sq.goal
   in
   match get_stmt_clearly env sq h with
-  | Result.Error e -> Result.error e
+  | Result.Error e -> begin
+      match case_hyp_for_var env sq h with
+      | `None -> Result.error e
+      | `Error msg -> Result.error msg
+      | `Ok (sq, h) -> case_raw env sq h
+    end
   | Result.Ok (sq, term) ->
       let defs =
         try Result.ok (def_unfold env term)

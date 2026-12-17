@@ -56,17 +56,18 @@ Inductive Type even : type, odd : type by
 ; se : even -> odd.
 
 Theorem even_cases : forall x, x = ez \/ exists y, x = so y.
-IH : induction on x. intros !X Hx. case Hx (keep).
+intros !X. case X.
 - search.
-- !Y H1 => right ; witness Y ; search.
+- !Y => right ; witness Y ; search.
 
 Theorem odd_cases : forall x, exists y, x = se y.
-IH : induction on x. intros !X Hx. case Hx (keep).
-- !Y H1 => witness Y ; search.
+intros !X. case X.
+- !Y => witness Y ; search.
 
 Theorem even_odd :
   (forall x, x = ez \/ exists y, x = so y) /\
   (forall x, exists y, x = se y).
+% induction used here just to illustrate `on x x` pattern
 IH IH1 : induction on x x. split.
 - intros !X Hx. case Hx (keep).
   * search.

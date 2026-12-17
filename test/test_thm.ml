@@ -1823,6 +1823,53 @@ let test_case_on_var_errors () =
       "Could not find hypothesis or lemma Z"
   end
 
+let test_builtin_list_inductive () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Define my_list : list A -> prop by ; my_list nil ; my_list (X :: Y) := my_list Y.")) ;
+    assert_ok (fst (process_command
+      "Theorem list_charac[A] : forall (x : list A), my_list x.")) ;
+    assert_ok (fst (process_command "IH : induction on x.")) ;
+    assert_ok (fst (process_command "intros !X Hx.")) ;
+    assert_ok (fst (process_command "case Hx (keep).")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "H1 =>")) ;
+    assert_ok (fst (process_command "apply IH to H1.")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command
+      "Theorem tl[A] : forall (x : list A), x = nil \\/ exists y z, x = y :: z.")) ;
+    assert_ok (fst (process_command "intros !X.")) ;
+    assert_ok (fst (process_command "case X.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_ok (fst (process_command "-")) ;
+    assert_ok (fst (process_command "!Y !Z =>")) ;
+    assert_ok (fst (process_command "right ; witness Z, Y ; search."))
+  end
+
+let test_builtin_list_sealed () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Type nil list A.")) ;
+    assert_error_contains (process_command "Type j list A.")
+      "fixed constructors" ;
+    assert_error_contains (process_command "Type f A -> list A.")
+      "fixed constructors"
+  end ;
+  with_session begin fun () ->
+    Source.add_virtual "junk.sig" {|
+sig junk.
+kind nat type.
+type c list nat.
+|} ;
+    Source.add_virtual "junk.mod" {|
+module junk.
+|} ;
+    assert_error_contains (process_command "Specification \"junk\".")
+      "fixed constructors"
+  end
+
 let tests = suite "thm" [
     test_case "read thm defaults" test_read_thm_defaults ;
     test_case "artifact layout" test_thm_artifact_layout ;
@@ -1909,4 +1956,8 @@ let tests = suite "thm" [
       test_case_on_inductive_var ;
     test_case "case on var errors"
       test_case_on_var_errors ;
+    test_case "builtin list inductive"
+      test_builtin_list_inductive ;
+    test_case "builtin list sealed"
+      test_builtin_list_sealed ;
   ]

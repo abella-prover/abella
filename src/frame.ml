@@ -300,14 +300,13 @@ let matches_decl_ctor stack decl id pty =
     id = cid && eq_pty pty (ctor_pty stack cty)
   end decl.ctors
 
-let check_sealed stack typarams id ty =
-  match result_tycon_name ty with
+let check_sealed_pty stack id pty =
+  match result_tycon_name pty.ty with
   | None -> ()
   | Some tname -> begin
       match get_inductive stack tname with
       | None -> ()
       | Some decl ->
-          let pty = { vars = typarams ; ty } in
           if not (matches_decl_ctor stack decl id pty) then
             failwithf
               "Target type %s for %s is inductive with fixed \
@@ -315,6 +314,9 @@ let check_sealed stack typarams id ty =
               tname id
               (String.concat ", " (List.map fst decl.ctors))
     end
+
+let check_sealed stack typarams id ty =
+  check_sealed_pty stack id { vars = typarams ; ty }
 
 let add_type ?(log=true) stack ids typarams ty =
   Typing.kind_check stack ty ;
@@ -427,6 +429,76 @@ let add_inductive ?(log=true) stack decl def =
     { fr with inductives ; log }
   end stack
 
+let split_ctor_type ctor_id ty =
+  match observe_ty ty with
+  | Ty (args, Tycons (rname, rargs)) ->
+      (args, tybase (Tycons (rname, rargs)), rname, rargs)
+  | _ ->
+      failwithf "Constructor %s must return a type application" ctor_id
+
+let build_inductive_def env decl =
+  let bound = all_params env in
+  let group = List.map (fun (id, _, _) -> id) decl.tycons in
+  let params_of name =
+    match List.assoc_opt name
+            (List.map (fun (id, _, ps) -> (id, ps)) decl.tycons) with
+    | Some ps -> ps
+    | None -> [%bug] "build_inductive_def: unknown result type"
+  in
+  let tyapp_of name params =
+    tybase
+      (List.fold_left atyapp (atybase name)
+         (List.map (fun p -> tybase (Tygenvar p)) params))
+  in
+  let clause_of (ctor_id, ty) =
+    let (args, result_ty, rname, rargs) = split_ctor_type ctor_id ty in
+    let canonicals = params_of rname in
+    let tysub =
+      List.filter_map begin fun (rarg, canonical) ->
+        match observe_ty rarg with
+        | Ty ([], Tygenvar v) when not (List.mem v bound) ->
+            Some (v, tybase (Tygenvar canonical))
+        | _ -> None
+      end (List.combine rargs canonicals)
+    in
+    let args = List.map (apply_sub_ty tysub) args in
+    let result_ty = apply_sub_ty tysub result_ty in
+    let vars =
+      List.mapi
+        (fun i arg_ty -> const ("X" ^ string_of_int (i + 1)) arg_ty)
+        args
+    in
+    let premises =
+      List.filter_map begin fun (arg_ty, var) ->
+        match observe_ty arg_ty with
+        | Ty (_, Tycons (head, _)) when List.mem head group ->
+            let pty = tyarrow [arg_ty] propty in
+            Some (Pred (app (const (hidden_name_for_tycon head) pty)
+                          [var], Irrelevant))
+        | _ -> None
+      end (List.combine args vars)
+    in
+    let ctor_app = app (const ctor_id (apply_sub_ty tysub ty)) vars in
+    let pred =
+      const (hidden_name_for_tycon rname) (tyarrow [result_ty] propty)
+    in
+    { head = Pred (app pred [ctor_app], Irrelevant) ;
+      body = conjoin premises }
+  in
+  let clauses = List.map clause_of decl.ctors in
+  let mutual =
+    List.fold_left begin fun m (name, _, params) ->
+      let pty = tyarrow [tyapp_of name params] propty in
+      Itab.add (hidden_name_for_tycon name) pty m
+    end Itab.empty decl.tycons
+  in
+  let typarams =
+    List.unique (List.flatten_map (fun (_, _, ps) -> ps) decl.tycons)
+  in
+  let def = { flavor = Inductive ; typarams ; mutual ; clauses } in
+  Checks.check_def env ~def () ;
+  def
+
 let check_lemma_name ?override stack what id =
   let override = Option.value ~default:(not (in_module stack)) override in
   if not override then check_no_shadowing stack what get_lemma id
@@ -467,6 +539,7 @@ let add_import stack modname withs =
 
 let set_spec stack sr spec =
   let (ktable, ctable) = spec.spec_sign in
+  Itab.iter (fun id centry -> check_sealed_pty stack id centry.pty) ctable ;
   map_top begin fun fr ->
     { fr with
       kinds = ktable ;
@@ -644,5 +717,20 @@ let initial =
     pattern = app guard_mem_c [guard_a ; guard_l] ;
     condition = [guard_l] ;
   } in
-  let st = add_define ~log:false empty member_def in
+  let list_decl = {
+    tycons = [("list", Knd 1, ["list#0"])] ;
+    ctors = [
+      (Reserved.nil, ty_list_a) ;
+      (Reserved.cons, tyarrow [ty_a ; ty_list_a] ty_list_a) ;
+    ] ;
+  } in
+  let list_def = build_inductive_def empty list_decl in
+  let st = add_define ~log:false empty list_def in
+  let st =
+    map_top
+      (fun fr ->
+         { fr with inductives = Itab.add "list" list_decl fr.inductives })
+      st
+  in
+  let st = add_define ~log:false st member_def in
   add_guard ~log:false st member_guard

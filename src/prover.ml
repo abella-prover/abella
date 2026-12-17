@@ -1380,13 +1380,6 @@ let register_definition
       (def, CDefine (flav, typarams, idtys, clauses))
   | _ -> [%bug] "Not a definition!"
 
-let split_ctor_type ctor_id ty =
-  match observe_ty ty with
-  | Ty (args, Tycons (rname, rargs)) ->
-      (args, tybase (Tycons (rname, rargs)), rname, rargs)
-  | _ ->
-      failwithf "Constructor %s must return a type application" ctor_id
-
 let tycon_heads ty =
   let rec aux ty =
     match observe_ty ty with
@@ -1463,7 +1456,7 @@ let validate_inductive_type env headers ctors =
     end headers
   in
   List.iter begin fun (ctor_id, ty) ->
-    let (args, _, rname, rargs) = split_ctor_type ctor_id ty in
+    let (args, _, rname, rargs) = Frame.split_ctor_type ctor_id ty in
     if not (List.mem rname group) then
       failwithf
         "Constructor %s does not return a type declared in this \
@@ -1501,68 +1494,7 @@ let validate_inductive_type env headers ctors =
   end ctors ;
   { tycons ; ctors }
 
-let build_inductive_def env decl =
-  let bound = Frame.all_params env in
-  let group = List.map (fun (id, _, _) -> id) decl.tycons in
-  let params_of name =
-    match List.assoc_opt name
-            (List.map (fun (id, _, ps) -> (id, ps)) decl.tycons) with
-    | Some ps -> ps
-    | None -> [%bug] "build_inductive_def: unknown result type"
-  in
-  let tyapp_of name params =
-    tybase
-      (List.fold_left atyapp (atybase name)
-         (List.map (fun p -> tybase (Tygenvar p)) params))
-  in
-  let clause_of (ctor_id, ty) =
-    let (args, result_ty, rname, rargs) = split_ctor_type ctor_id ty in
-    let canonicals = params_of rname in
-    let tysub =
-      List.filter_map begin fun (rarg, canonical) ->
-        match observe_ty rarg with
-        | Ty ([], Tygenvar v) when not (List.mem v bound) ->
-            Some (v, tybase (Tygenvar canonical))
-        | _ -> None
-      end (List.combine rargs canonicals)
-    in
-    let args = List.map (apply_sub_ty tysub) args in
-    let result_ty = apply_sub_ty tysub result_ty in
-    let vars =
-      List.mapi
-        (fun i arg_ty -> const ("X" ^ string_of_int (i + 1)) arg_ty)
-        args
-    in
-    let premises =
-      List.filter_map begin fun (arg_ty, var) ->
-        match observe_ty arg_ty with
-        | Ty (_, Tycons (head, _)) when List.mem head group ->
-            let pty = tyarrow [arg_ty] propty in
-            Some (Pred (app (const (hidden_name_for_tycon head) pty)
-                          [var], Irrelevant))
-        | _ -> None
-      end (List.combine args vars)
-    in
-    let ctor_app = app (const ctor_id (apply_sub_ty tysub ty)) vars in
-    let pred =
-      const (hidden_name_for_tycon rname) (tyarrow [result_ty] propty)
-    in
-    { head = Pred (app pred [ctor_app], Irrelevant) ;
-      body = conjoin premises }
-  in
-  let clauses = List.map clause_of decl.ctors in
-  let mutual =
-    List.fold_left begin fun m (name, _, params) ->
-      let pty = tyarrow [tyapp_of name params] propty in
-      Itab.add (hidden_name_for_tycon name) pty m
-    end Itab.empty decl.tycons
-  in
-  let typarams =
-    List.unique (List.flatten_map (fun (_, _, ps) -> ps) decl.tycons)
-  in
-  let def = { flavor = Inductive ; typarams ; mutual ; clauses } in
-  Frame.Checks.check_def env ~def () ;
-  def
+let build_inductive_def env decl = Frame.build_inductive_def env decl
 
 let instantiate_pred_types tysub (tbl: ty Itab.t) : ty Itab.t =
   Itab.fold

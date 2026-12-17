@@ -1640,29 +1640,42 @@ let enlarge_for_induction env stmt x =
              (ty_to_string binder_ty))
 
 let induction env sq ?hint ind_args =
-  match ind_args with
-  | [Var x] ->
-      if has_coinductive_restriction sq.goal then
-        Result.error "Induction within coinduction is not allowed"
-      else if List.length (and_to_list sq.goal) <> 1 then
-        Result.error
-          "induction on <ident> requires a single goal; \
-           use positional induction for conjunctions"
-      else begin
-        match enlarge_for_induction env sq.goal x with
-        | Result.Error msg -> Result.error msg
-        | Result.Ok (goal, pos) ->
-            induction_pos env ?hint { sq with goal } [pos]
-      end
-  | args ->
-      let poss = List.filter_map begin function
-        | Pos n -> Some n
-        | Var _ -> None
-      end args in
-      if List.length poss = List.length args then
-        induction_pos env sq ?hint poss
-      else
-        Result.error "induction on <ident> requires a single identifier"
+  let poss = List.filter_map begin function
+    | Pos n -> Some n
+    | Var _ -> None
+  end ind_args in
+  if List.length poss = List.length ind_args then
+    induction_pos env sq ?hint poss
+  else if has_coinductive_restriction sq.goal then
+    Result.error "Induction within coinduction is not allowed"
+  else
+    let stmts = and_to_list sq.goal in
+    if List.length ind_args <> List.length stmts then
+      Result.error
+        (Printf.sprintf "Expecting %d induction arguments but got %d"
+           (List.length stmts) (List.length ind_args))
+    else
+      let resolved =
+        List.fold_left begin fun acc (arg, stmt) ->
+          match acc with
+          | Result.Error _ as err -> err
+          | Result.Ok pairs -> begin
+              match arg with
+              | Pos n -> Result.ok (pairs @ [(stmt, n)])
+              | Var x -> begin
+                  match enlarge_for_induction env stmt x with
+                  | Result.Error msg -> Result.error msg
+                  | Result.Ok (stmt, pos) ->
+                      Result.ok (pairs @ [(stmt, pos)])
+                end
+            end
+        end (Result.ok []) (List.combine ind_args stmts)
+      in
+      match resolved with
+      | Result.Error msg -> Result.error msg
+      | Result.Ok pairs ->
+          let goal = list_to_and (List.map fst pairs) in
+          induction_pos env ?hint { sq with goal } (List.map snd pairs)
 
 let ensure_is_coinductive env p =
   let pname = term_head_name p in

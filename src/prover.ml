@@ -151,6 +151,7 @@ type subgoal_origin = {
   new_vars : (id * term) list ;
   new_hyps : metaterm list ;
   raw_bind_state : Term.bind_state ;
+  raw_var_names : (string * string) list ;
   tactic_alt : Hint.alt option ;
   spec_applied : bool ;
 }
@@ -180,21 +181,68 @@ let empty_sequent goal =
     count = 0 ; name = "" ; next_subgoal_id = 1 ;
     active = true ; activate = noop ; origin = None }
 
+let combine_outer_alt earlier later =
+  match earlier, later with
+  | None, alt | alt, None -> alt
+  | Some earlier, Some later ->
+      Some Hint.{
+        vars = (if later.vars <> [] then later.vars else earlier.vars) ;
+        hyps = (if later.hyps <> [] then later.hyps else earlier.hyps) ;
+      }
+
+let raw_var_names_of new_vars renames =
+  let from_renames =
+    List.flatten_map
+      (fun (_, alist) ->
+        List.map
+          (fun (old_name, new_var) ->
+            (Term.term_to_name new_var, old_name))
+          alist)
+      renames
+  in
+  let from_new_vars =
+    List.map (fun (name, _) -> (name, name)) new_vars
+  in
+  from_renames @ from_new_vars
+
 let make_origin ~base ?(base_goal = base.goal)
     ?(new_vars = []) ?(new_hyps = [])
-    ~raw_bind_state ?tactic_alt () =
-  Some {
-    base_vars = base.vars ;
-    base_user_vars = base.user_vars ;
-    base_hyps = base.hyps ;
-    base_goal ;
-    base_count = base.count ;
-    new_vars ;
-    new_hyps ;
-    raw_bind_state ;
-    tactic_alt ;
-    spec_applied = false ;
-  }
+    ~raw_bind_state ?(renames = []) ?tactic_alt () =
+  let raw_var_names = raw_var_names_of new_vars renames in
+  let previous =
+    match base.origin with
+    | Some orig when not orig.spec_applied -> Some orig
+    | _ -> None
+  in
+  match previous with
+  | None ->
+      Some {
+        base_vars = base.vars ;
+        base_user_vars = base.user_vars ;
+        base_hyps = base.hyps ;
+        base_goal ;
+        base_count = base.count ;
+        new_vars ;
+        new_hyps ;
+        raw_bind_state ;
+        raw_var_names ;
+        tactic_alt ;
+        spec_applied = false ;
+      }
+  | Some prev ->
+      Some {
+        base_vars = prev.base_vars ;
+        base_user_vars = prev.base_user_vars ;
+        base_hyps = prev.base_hyps ;
+        base_goal = prev.base_goal ;
+        base_count = prev.base_count ;
+        new_vars = prev.new_vars @ new_vars ;
+        new_hyps = prev.new_hyps @ new_hyps ;
+        raw_bind_state ;
+        raw_var_names = raw_var_names @ prev.raw_var_names ;
+        tactic_alt = combine_outer_alt prev.tactic_alt tactic_alt ;
+        spec_applied = false ;
+      }
 
 (* [keep_active sq sq'] preserves activation for tactics with
    a single outcome: the result stays focused, so the global
@@ -449,6 +497,148 @@ let rename_described sq ~hints ~base vars
                 Iset.empty renames
             in
             Iset.union (Iset.diff sq.user_vars old_names) new_names },
+         tag_groups)
+
+let rename_described_spec sq ~hints ~base ~raw_names vars
+    : (sequent * (tag * (string * term) list) list, string) result =
+  let used =
+    ref (List.map (fun (name, _) -> (name, ())) base.vars
+         @ List.map (fun h -> (h.id, ())) sq.hyps
+         @ List.map (fun (v : var) -> (v.name, ()))
+             (nominal_vars_of_sequent sq))
+  in
+  let rec collect i acc = function
+    | [] -> Result.ok (List.rev acc)
+    | ((old_var : var), in_sequent) :: rest -> begin
+        let raw_name =
+          match List.assoc_opt old_var.name raw_names with
+          | Some raw_name -> raw_name
+          | None -> old_var.name
+        in
+        let hint = var_hint_at hints i in
+        let choice =
+          match hint with
+          | Some base_name ->
+              let new_name =
+                if old_var.tag = Nominal then
+                  if not (is_nominal_name base_name) then
+                    Result.error
+                      (Printf.sprintf
+                         "Hint %S is not a valid nominal constant name; \
+                          use n<number>"
+                         base_name)
+                  else
+                    let used_for_hint =
+                      List.remove_assoc old_var.name !used
+                    in
+                    if List.mem_assoc base_name used_for_hint then
+                      Result.error
+                        (Printf.sprintf
+                           "Nominal hint %S is already free in the subgoal"
+                           base_name)
+                    else Result.ok base_name
+                else if is_nominal_name base_name then
+                  Result.error
+                    (Printf.sprintf
+                       "Hint %S is reserved for nominal constants"
+                       base_name)
+                else Result.ok (fresh_name base_name !used)
+              in
+              Result.map (fun new_name -> (new_name, true)) new_name
+          | None ->
+              if old_var.tag = Nominal then
+                let new_name =
+                  if raw_name = old_var.name then old_var.name
+                  else if not (is_nominal_name raw_name) then old_var.name
+                  else
+                    let used_for_hint =
+                      List.remove_assoc old_var.name !used
+                    in
+                    if List.mem_assoc raw_name used_for_hint then
+                      fresh_name raw_name !used
+                    else raw_name
+                in
+                Result.ok (new_name, false)
+              else
+                let new_name =
+                  if raw_name = old_var.name then raw_name
+                  else fresh_name raw_name !used
+                in
+                Result.ok (new_name, false)
+        in
+        match choice with
+        | Result.Error _ as e -> e
+        | Result.Ok (new_name, user) ->
+            used := (new_name, ()) :: !used ;
+            let new_var_term =
+              if new_name = old_var.name then None
+              else Some (var old_var.tag new_name old_var.ts old_var.ty)
+            in
+            collect (i + 1)
+              ((old_var.tag, old_var.name, new_name, new_var_term,
+                in_sequent, user) :: acc)
+              rest
+      end
+  in
+  match collect 0 [] vars with
+  | Result.Error _ as e -> e
+  | Result.Ok entries ->
+      let effective =
+        List.filter_map
+          (fun (tag, old_name, new_name, new_var_term, in_sequent, _user) ->
+            match new_var_term with
+            | Some new_var ->
+                Some (tag, old_name, new_name, new_var, in_sequent)
+            | None -> None)
+          entries
+      in
+      let tag_groups =
+        List.fold_left
+          (fun groups (tag, old_name, _, new_var, _) ->
+            let old =
+              try List.assoc tag groups with Not_found -> []
+            in
+            (tag, (old_name, new_var) :: old)
+            :: List.remove_assoc tag groups)
+          [] effective
+      in
+      let rename_in_metaterm mt =
+        List.fold_left
+          (fun mt (tag, alist) -> replace_metaterm_vars ~tag alist mt)
+          mt tag_groups
+      in
+      let old_user_names =
+        List.fold_left
+          (fun acc (_, old_name, _, _, in_sequent, _) ->
+            if in_sequent then Iset.add old_name acc else acc)
+          Iset.empty entries
+      in
+      let new_user_names =
+        List.fold_left
+          (fun acc (_, _, new_name, _, in_sequent, user) ->
+            if in_sequent && user then Iset.add new_name acc else acc)
+          Iset.empty entries
+      in
+      Result.ok
+        ({ sq with
+          goal = rename_in_metaterm sq.goal ;
+          hyps = List.map
+              (fun h -> { h with term = rename_in_metaterm h.term })
+              sq.hyps ;
+          vars = List.map
+              (fun (name, term) ->
+                match List.find_opt
+                    (fun (_, old_name, _, _, in_sequent) ->
+                      in_sequent && old_name = name)
+                    effective with
+                | Some (_, _, new_name, new_var, _) ->
+                    (new_name, new_var)
+                | None -> (name, term))
+              sq.vars ;
+          user_vars =
+            Iset.union
+              (Iset.diff sq.user_vars old_user_names)
+              new_user_names },
          tag_groups)
 
 let rename_new_vars sq ?(alt : Hint.alt option) ~base ()
@@ -1822,6 +2012,7 @@ let apply env sq ?depth ?hint ?(term_witness = ignore) h args ws
                                       ~new_vars:c.stateless_new_vars
                                       ~new_hyps:c.stateless_new_hyps
                                       ~raw_bind_state:raw_bs
+                                      ~renames
                                       ?tactic_alt ()
                                   in
                                   Result.ok [{ core with origin }]
@@ -1979,6 +2170,7 @@ let case env sq ?hint h : (sequent list, string) result =
                   make_origin ~base:sq
                     ~new_vars:c.new_vars ~new_hyps:c.new_hyps
                     ~raw_bind_state:c.bind_state
+                    ~renames
                     ?tactic_alt:(alt_for_subgoal ?hint i) ()
                 in
                 build (i + 1) (({ core with origin }, binds) :: acc)
@@ -2048,7 +2240,7 @@ let delay_mainline env sq ?hint ?depth new_hyp detour_goal
           { mainline_core with
             next_subgoal_id = idx + 1 ;
             origin = make_origin ~base:sq ~new_hyps:[new_hyp]
-                ~raw_bind_state:raw_bs ?tactic_alt () }
+                ~raw_bind_state:raw_bs ~renames ?tactic_alt () }
         in
         let bs = rename_bind_state renames raw_bs in
         Result.ok
@@ -2259,7 +2451,7 @@ let saturate env sq ?hint ?depth lemmas
                     let core = update_self_bound_vars core in
                     let origin =
                       make_origin ~base:sq ~new_vars:c.vars ~new_hyps:c.hyps
-                        ~raw_bind_state:c.binds ?tactic_alt:alt ()
+                        ~raw_bind_state:c.binds ~renames ?tactic_alt:alt ()
                     in
                     begin match loop { core with origin } child_depth c.ts with
                     | Result.Error _ as e -> e
@@ -2412,7 +2604,7 @@ let saturate env sq ?hint ?depth lemmas
                     release sq ~ts ~nvs ~nhs forms
               end
           in
-          begin match loop { sq with origin = None } depth0 0 with
+          begin match loop sq depth0 0 with
           | Result.Error _ as e -> e
           | Result.Ok triples ->
               Result.ok (build_subgoals_full sq triples)
@@ -2464,7 +2656,6 @@ let subgoal_spec sq (subgoal_alt : Hint.alt)
   | Some orig ->
       let alt = merge_alt ~tactic_alt:orig.tactic_alt subgoal_alt in
       let saved_bs = Term.get_bind_state () in
-      Term.set_bind_state orig.raw_bind_state ;
       let base_sq =
         { sq with
           vars = orig.base_vars ;
@@ -2474,19 +2665,69 @@ let subgoal_spec sq (subgoal_alt : Hint.alt)
           count = orig.base_count ;
           origin = None }
       in
-      let core =
-        List.fold_left
-          (fun sq v -> add_if_new_var sq v)
-          base_sq orig.new_vars
+      let base_hyp_ids = List.map (fun h -> h.id) orig.base_hyps in
+      let kept_hyps, added_hyps =
+        List.partition (fun h -> List.mem h.id base_hyp_ids) sq.hyps
       in
-      let core = add_hyps_with_hint core (Some alt) orig.new_hyps in
-      begin match rename_new_vars core ~alt ~base:base_sq () with
+      let named_sq =
+        add_hyps_with_hint
+          { sq with hyps = kept_hyps ; count = orig.base_count }
+          (Some alt) (List.map (fun h -> h.term) added_hyps)
+      in
+      let rec drop n xs =
+        if n <= 0 then xs
+        else match xs with [] -> [] | _ :: xs -> drop (n - 1) xs
+      in
+      let named_added = drop (List.length kept_hyps) named_sq.hyps in
+      let rec restore_hyps hyps names =
+        match hyps with
+        | [] -> []
+        | h :: rest ->
+            if List.mem h.id base_hyp_ids then
+              h :: restore_hyps rest names
+            else
+              match names with
+              | named :: names -> named :: restore_hyps rest names
+              | [] -> h :: restore_hyps rest []
+      in
+      let sq =
+        { named_sq with hyps = restore_hyps sq.hyps named_added }
+      in
+      let rename_result =
+        if alt.vars = [] then Result.ok (sq, [])
+        else
+          let new_eigen =
+            List.filter
+              (fun (name, term) ->
+                (not (List.mem_assoc name orig.base_vars))
+                && is_free term)
+              sq.vars
+          in
+          let new_eigen_names = List.map fst new_eigen in
+          let base_nominals =
+            List.map (fun (v : var) -> v.name)
+              (nominal_vars_of_sequent base_sq)
+          in
+          let new_nominals =
+            nominal_vars_of_sequent sq
+            |> List.filter (fun (v : var) ->
+                (not (List.mem v.name base_nominals))
+                && not (List.mem v.name new_eigen_names))
+          in
+          let described =
+            List.map (fun (_, term) -> (term_to_var term, true)) new_eigen
+            @ List.map (fun (v : var) -> (v, false)) new_nominals
+          in
+          rename_described_spec sq ~hints:alt.vars ~base:base_sq
+            ~raw_names:orig.raw_var_names described
+      in
+      begin match rename_result with
       | Result.Error e ->
           Term.set_bind_state saved_bs ;
           Result.error e
       | Result.Ok (core, renames) ->
           Term.set_bind_state
-            (rename_bind_state renames orig.raw_bind_state) ;
+            (rename_bind_state renames (Term.get_bind_state ())) ;
           let core = update_self_bound_vars core |> normalize_sequent in
           Result.ok
             { core with

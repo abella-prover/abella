@@ -41,6 +41,9 @@ Changes in 2.1.1-dev from 2.1.0.2
 * Fixed `--strict-names` wrongly rejecting explicitly named variables
   when a naming hint collides with a sibling variable's system-generated
   name. All hint-named variables are now retained as user-named.
+* Dotless subgoal naming hints (`hspec =>`) now name variables and
+  hypotheses produced by earlier steps of a `;` tactical, not just the
+  final tactic.
 
 
 Changes in 2.1.0.2 from 2.1.0

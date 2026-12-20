@@ -632,6 +632,17 @@ let run_atomic frames sq cmd
 
 let rec eval_tac frames sq cmd
     : (outcome, string) result =
+  let result = eval_tac_inner frames sq cmd in
+  match result with
+  | Result.Ok ({ next = Updated sq' ; _ } as outcome)
+    when sq'.Prover.origin = None && sq.Prover.origin <> None ->
+      Result.ok
+        { outcome with
+          next = Updated { sq' with Prover.origin = sq.Prover.origin } }
+  | _ -> result
+
+and eval_tac_inner frames sq cmd
+    : (outcome, string) result =
   match cmd with
   | Then (t1, t2) -> begin
       match eval_tac frames sq t1 with
@@ -800,6 +811,7 @@ let run_tactic ctx cmd : Prover.proof_state =
     end
   | Some sq ->
       let sq = Prover.activate_sequent sq in
+      let sq = { sq with Prover.origin = None } in
       let outcome =
         try or_fail (eval_tac ctx.frames sq cmd)
         with Prover.Strict_name msg -> failwith msg

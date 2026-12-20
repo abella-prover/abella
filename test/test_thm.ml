@@ -1081,6 +1081,53 @@ let test_semicolon_tactical () =
     assert_proof_done ()
   end
 
+let test_subgoal_spec_semicolon () =
+  with_session begin fun () ->
+    List.iter (fun cmd -> assert_ok (fst (process_command cmd))) [
+      "Kind i type." ;
+      "Type a, b i." ;
+      "Type f i -> i." ;
+      "Define p : i -> prop by p a ; p (f X) := p X /\\ p X." ;
+      "Define q : i -> prop by q (f X)." ;
+      "Theorem t : forall X, p X -> q X -> true." ;
+      "intros Hx Hy." ;
+      "case Hx ; case Hy." ;
+    ] ;
+    assert_ok (fst (process_command "Hp Hdbl =>")) ;
+    let sq = focused_sequent () in
+    Alcotest.check Alcotest.bool "Hp present" true
+      (Prover.is_hyp sq "Hp") ;
+    Alcotest.check Alcotest.bool "Hdbl present" true
+      (Prover.is_hyp sq "Hdbl") ;
+    Alcotest.check Alcotest.bool "old H1 gone" false
+      (Prover.is_hyp sq "H1") ;
+    let is_user_named name =
+      List.exists
+        (fun (h : Prover.hyp) -> h.id = name && h.user_named)
+        sq.hyps
+    in
+    Alcotest.check Alcotest.bool "Hp user-named" true
+      (is_user_named "Hp") ;
+    Alcotest.check Alcotest.bool "Hdbl user-named" true
+      (is_user_named "Hdbl") ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_proof_done () ;
+
+    List.iter (fun cmd -> assert_ok (fst (process_command cmd))) [
+      "Theorem t2 : forall X, p X -> q X -> true." ;
+      "intros Hx Hy." ;
+      "case Hx ; case Hy." ;
+    ] ;
+    assert_ok (fst (process_command "!Y Hp Hdbl =>")) ;
+    let sq = focused_sequent () in
+    Alcotest.check Alcotest.bool "Y renamed from first branch" true
+      (List.mem_assoc "Y" sq.vars) ;
+    Alcotest.check Alcotest.bool "old X1 gone" false
+      (List.mem_assoc "X1" sq.vars) ;
+    assert_ok (fst (process_command "search.")) ;
+    assert_proof_done ()
+  end
+
 let test_repeat_tactical () =
   with_session begin fun () ->
     assert_ok
@@ -1260,6 +1307,8 @@ let tests = suite "thm" [
     test_case "issue142 generic case" test_issue142_generic_case ;
     test_case "try tactical" test_try_tactical ;
     test_case "semicolon tactical" test_semicolon_tactical ;
+    test_case "subgoal spec across semicolon tactical"
+      test_subgoal_spec_semicolon ;
     test_case "repeat tactical" test_repeat_tactical ;
     test_case "issue181 then normalizes subgoals"
       test_issue181_then_normalizes_subgoals ;

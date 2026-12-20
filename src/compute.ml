@@ -283,6 +283,7 @@ let compute env sq ?hint ?(gas = 1_000) ?(warn = true) hs =
                 ~new_vars:branch_new_vars
                 ~new_hyps:stmts
                 ~raw_bind_state:raw_bs
+                ~renames
                 ?tactic_alt:alt ()
             in
             let bs = P.rename_bind_state renames raw_bs in

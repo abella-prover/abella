@@ -190,6 +190,7 @@ const emptyEditor = byId<HTMLDivElement>("empty-editor");
 const helpButton = byId<HTMLButtonElement>("help");
 const helpDialog = byId<HTMLDialogElement>("help-dialog");
 const preferencesButton = byId<HTMLButtonElement>("preferences");
+const topbarMenuToggle = byId<HTMLInputElement>("topbar-menu-toggle");
 const preferencesDialog = byId<HTMLDialogElement>("preferences-dialog");
 const strictToggle = byId<HTMLInputElement>("strict-mode");
 const nameModeSelect = byId<HTMLSelectElement>("name-mode");
@@ -1076,6 +1077,10 @@ function closeMenus(): void {
   }
 }
 
+function closeTopbarMenu(): void {
+  topbarMenuToggle.checked = false;
+}
+
 function installMenus(): void {
   const menus = [
     ...document.querySelectorAll<HTMLDetailsElement>(".menu"),
@@ -1088,18 +1093,29 @@ function installMenus(): void {
       }
     });
     menu.addEventListener("click", (event) => {
-      if ((event.target as HTMLElement).closest("button")) menu.open = false;
+      if ((event.target as HTMLElement).closest("button")) {
+        menu.open = false;
+        closeTopbarMenu();
+      }
     });
   }
   document.addEventListener("pointerdown", (event) => {
-    if (!(event.target as HTMLElement).closest(".menu")) closeMenus();
+    const target = event.target as HTMLElement;
+    if (!target.closest(".menu")) closeMenus();
+    if (!target.closest(".topbar")) closeTopbarMenu();
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     const open = document.querySelector<HTMLDetailsElement>(".menu[open]");
-    if (!open) return;
-    closeMenus();
-    open.querySelector("summary")?.focus();
+    if (open) {
+      closeMenus();
+      open.querySelector("summary")?.focus();
+      return;
+    }
+    if (topbarMenuToggle.checked) {
+      closeTopbarMenu();
+      topbarMenuToggle.focus();
+    }
   });
 }
 
@@ -3372,13 +3388,17 @@ async function main(): Promise<void> {
   }
   byId<HTMLButtonElement>("sidebar-mobile-toggle").addEventListener(
     "click",
-    toggleSidebar
+    () => {
+      closeTopbarMenu();
+      toggleSidebar();
+    }
   );
   helpButton.addEventListener("click", openHelp);
   helpDialog.addEventListener("click", (event) => {
     if (event.target === helpDialog) helpDialog.close();
   });
   preferencesButton.addEventListener("click", () => {
+    closeTopbarMenu();
     strictToggle.checked = strictMode;
     nameModeSelect.value = nameMode;
     keybindingSelect.value = keyBinding;
@@ -3628,6 +3648,7 @@ async function main(): Promise<void> {
   });
 
   exampleSelect.addEventListener("change", () => {
+    closeTopbarMenu();
     const id = exampleSelect.value;
     if (runBusy) {
       exampleSelect.value = "";

@@ -20,69 +20,90 @@
         </h1>
         <span id="abella-version" class="brand-version"></span>
       </div>
-      <div class="topbar-controls">
-        <label class="example-picker">
-          <span class="visually-hidden">Example</span>
-          <select id="example-select" disabled>
-            <option>Loading examples…</option>
-          </select>
-        </label>
-        <button
-          id="sidebar-mobile-toggle"
-          class="mobile-only"
-          type="button"
-          aria-controls="sidebar"
-        >Project</button>
-      </div>
-      <div class="topbar-actions">
-        <div class="workspace-control" aria-label="Workspace">
-          <span id="workspace-name" class="workspace-name">Virtual project</span>
-          <button id="reconnect-folder" type="button" hidden>Reconnect</button>
+      <input
+        id="topbar-menu-toggle"
+        class="topbar-menu-toggle"
+        type="checkbox"
+        aria-label="Menu"
+        aria-controls="topbar-collapsible"
+      >
+      <label
+        for="topbar-menu-toggle"
+        class="icon-button topbar-menu-button"
+        title="Menu"
+      ><svg
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          aria-hidden="true"
+        ><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></label>
+      <div class="topbar-collapsible" id="topbar-collapsible">
+        <div class="topbar-controls">
+          <label class="example-picker">
+            <span class="visually-hidden">Example</span>
+            <select id="example-select" disabled>
+              <option>Loading examples…</option>
+            </select>
+          </label>
+          <button
+            id="sidebar-mobile-toggle"
+            class="mobile-only"
+            type="button"
+            aria-controls="sidebar"
+          >Project files</button>
         </div>
-        <nav class="menus" aria-label="Project actions">
-          <details id="project-menu" class="menu">
-            <summary>Project</summary>
-            <div class="menu-list">
-              <button id="scratch" type="button">Start from scratch</button>
-              <button
-                id="open-folder"
-                type="button"
-                title="Open a local folder"
-              >Open folder</button>
-              <button
-                id="github"
-                type="button"
-                title="Load a GitHub repository"
-              >GitHub…</button>
-              <button id="save-file" type="button" hidden disabled>Save</button>
-              <button id="save-all" type="button" hidden disabled>
-                Save all
-              </button>
-              <button id="commit" type="button" hidden disabled>
-                Commit…
-              </button>
-              <button id="download-zip" type="button">Download zip</button>
-              <button id="import-zip" type="button">Import zip</button>
-            </div>
-          </details>
-        </nav>
-        <button
-          id="preferences"
-          class="icon-button"
-          type="button"
-          aria-label="Preferences"
-          title="Preferences"
-          aria-haspopup="dialog"
-          aria-controls="preferences-dialog"
-        ><span aria-hidden="true">⚙</span></button>
-        <input id="zip-input" type="file" accept=".zip" hidden>
-        <input
-          id="folder-input"
-          type="file"
-          webkitdirectory
-          multiple
-          hidden
-        >
+        <div class="topbar-actions">
+          <div class="workspace-control" aria-label="Workspace">
+            <span id="workspace-name" class="workspace-name">Virtual project</span>
+            <button id="reconnect-folder" type="button" hidden>Reconnect</button>
+          </div>
+          <nav class="menus" aria-label="Project actions">
+            <details id="project-menu" class="menu">
+              <summary>Project</summary>
+              <div class="menu-list">
+                <button id="scratch" type="button">Start from scratch</button>
+                <button
+                  id="open-folder"
+                  type="button"
+                  title="Open a local folder"
+                >Open folder</button>
+                <button
+                  id="github"
+                  type="button"
+                  title="Load a GitHub repository"
+                >GitHub…</button>
+                <button id="save-file" type="button" hidden disabled>Save</button>
+                <button id="save-all" type="button" hidden disabled>
+                  Save all
+                </button>
+                <button id="commit" type="button" hidden disabled>
+                  Commit…
+                </button>
+                <button id="download-zip" type="button">Download zip</button>
+                <button id="import-zip" type="button">Import zip</button>
+              </div>
+            </details>
+          </nav>
+          <button
+            id="preferences"
+            class="icon-button"
+            type="button"
+            aria-label="Preferences"
+            title="Preferences"
+            aria-haspopup="dialog"
+            aria-controls="preferences-dialog"
+          ><span aria-hidden="true">⚙</span></button>
+          <input id="zip-input" type="file" accept=".zip" hidden>
+          <input
+            id="folder-input"
+            type="file"
+            webkitdirectory
+            multiple
+            hidden
+          >
+        </div>
       </div>
     </header>
 

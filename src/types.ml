@@ -70,7 +70,6 @@ type common_command =
   | Quit
 
 type top_command =
-  | Theorem       of id * string list * umetaterm
   | TheoremBlock  of (id * string list * umetaterm) list
   | Axiom         of id * string list * umetaterm
   | Define        of flavor * tyctx * udef_clause list
@@ -350,9 +349,6 @@ let module_to_string name params =
 
 let top_command_to_string tc =
   match tc with
-    | Theorem(name, tys, body) ->
-        sprintf "Theorem %s%s : \n%s" name (gen_to_string tys)
-          (umetaterm_to_formatted_string body)
     | TheoremBlock decls ->
         let decl (name, tys, body) =
           sprintf "%s%s : \n%s" name (gen_to_string tys)

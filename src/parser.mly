@@ -885,9 +885,7 @@ theorem_decl:
 
 pure_top_command:
   | THEOREM; decls=separated_nonempty_list(COMMA, theorem_decl); DOT
-    { match decls with
-      | [x, thm, bod] -> Types.Theorem(x, thm, bod)
-      | _ -> Types.TheoremBlock(decls) }
+    { Types.TheoremBlock(decls) }
   | AXIOM; x=loc_id; thm=theorem_typarams; COLON; bod=metaterm; DOT
     { Types.Axiom(deloc_id x, thm, bod) }
   | DEFINE; xs=id_tys; BY; option(SEMICOLON); ds=defs; DOT

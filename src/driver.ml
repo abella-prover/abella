@@ -872,7 +872,6 @@ let placeholder_goal () =
 
 let theorem_names tc =
   match tc with
-  | Theorem (name, _, _) -> [name]
   | TheoremBlock decls -> List.map (fun (name, _, _) -> name) decls
   | _ -> []
 
@@ -1221,19 +1220,6 @@ and process_top1_body_normal frames =
 and exec_resolved_top frames input thm_id =
   let next_state =
     begin match input.el with
-    | Theorem (name, tys, thm) -> begin
-        let results = prepare_theorems frames [(name, tys, thm)] in
-        let goal = (List.hd results).result_stmt in
-        let next = begin_proof ~frames ~thm_id ~thm:name ~results goal in
-        if !Setup.annotate then
-          Output.message "theorem_state"
-            ~fields:
-              [ "thm_id", `Int thm_id ;
-                "theorem", `String name ;
-                "state", state_json () ]
-          |> Output.commit_message ;
-        next
-      end
     | TheoremBlock decls -> begin
         let results = prepare_theorems frames decls in
         let label =
@@ -1429,7 +1415,6 @@ and admit_theorem frames tc pos cmd_string =
   let frames =
     let decls =
       match input.el with
-      | Theorem (name, tys, thm) -> [(name, tys, thm)]
       | TheoremBlock decls -> decls
       | _ -> [%bug] "admit_theorem called on non-theorem"
     in
@@ -1476,7 +1461,7 @@ and process_top1_body_skip frames =
       if is_target tc then Setup.skip_reached := true ;
       if is_before && not (is_target tc) then
         begin match tc with
-        | Theorem _ | TheoremBlock _ ->
+        | TheoremBlock _ ->
             admit_theorem frames tc any_input.pos cmd_string
         | _ -> run_top_command frames tc any_input.pos cmd_string
         end
@@ -1524,7 +1509,7 @@ and process1_skip state =
         last_pos := any_input.pos ;
         let next =
           match any_input.el with
-          | Types.ATopCommand ((Theorem _ | TheoremBlock _) as tc) ->
+          | Types.ATopCommand ((TheoremBlock _) as tc) ->
               admit_theorem frames tc any_input.pos (top_command_to_string tc)
           | Types.ATopCommand tc ->
               run_top_command frames tc any_input.pos (top_command_to_string tc)

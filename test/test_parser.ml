@@ -626,11 +626,11 @@ let tests =
              "apply H with rewrite = in." ;
            assert_command_pprint "rewrite in (at)" "rewrite in (at).") ;
 
-      test_case "Single theorem stays Theorem"
+      test_case "Single theorem is a singleton TheoremBlock"
         (fun () ->
            match (parse_top_command "Theorem t : true.").el with
-           | Types.Theorem ("t", [], _) -> ()
-           | _ -> Alcotest.fail "Expected a single Theorem") ;
+           | Types.TheoremBlock [("t", [], _)] -> ()
+           | _ -> Alcotest.fail "Expected a singleton TheoremBlock") ;
 
       test_case "Theorem block parses multiple declarations"
         (fun () ->

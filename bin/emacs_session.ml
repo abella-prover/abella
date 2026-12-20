@@ -204,7 +204,6 @@ let classify_chunk (chunk : Session.command_chunk) =
           Lexer.comment_level := 0 ;
           try
             match (Parser.top_command_start Lexer.token lb).el with
-            | Types.Theorem (name, _, _) -> Some [name]
             | Types.TheoremBlock decls ->
                 Some (List.map (fun (name, _, _) -> name) decls)
             | _ -> None

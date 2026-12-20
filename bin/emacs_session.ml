@@ -179,7 +179,7 @@ let error_text_of_messages (msgs : Json.t list) =
   | None -> "Abella reported an error."
 
 type chunk_kind =
-  | Theorem_start of string
+  | Theorem_start of string list
   | Axiom_start of string
   | Module_start of string
   | Module_end
@@ -199,9 +199,23 @@ let classify_chunk (chunk : Session.command_chunk) =
     | Parser.UNDO -> Forbidden "undo"
     | Parser.QUIT -> Forbidden "Quit"
     | Parser.THEOREM -> begin
-        match next_tok () with
-        | Parser.STRINGID name -> Theorem_start name
-        | _ -> Other
+        let parsed_names =
+          let lb = Lexing.from_string chunk.text in
+          Lexer.comment_level := 0 ;
+          try
+            match (Parser.top_command_start Lexer.token lb).el with
+            | Types.Theorem (name, _, _) -> Some [name]
+            | Types.TheoremBlock decls ->
+                Some (List.map (fun (name, _, _) -> name) decls)
+            | _ -> None
+            with _ -> None
+        in
+        match parsed_names with
+        | Some names -> Theorem_start names
+        | None ->
+            match next_tok () with
+            | Parser.STRINGID name -> Theorem_start [name]
+            | _ -> Other
       end
     | Parser.AXIOM -> begin
         match next_tok () with
@@ -232,15 +246,26 @@ let find_target_theorem ~cursor ?target (chunks : Session.command_chunk list) =
           | _ :: rest -> mod_stack := rest
           | [] -> ()
         end
-      | Theorem_start name ->
-          let qname = String.concat "." (List.rev (name :: !mod_stack)) in
+      | Theorem_start names ->
+          let qnames =
+            List.map
+              (fun name ->
+                 (name, String.concat "." (List.rev (name :: !mod_stack))))
+              names
+          in
+          let label =
+            String.concat ", " (List.map snd qnames)
+          in
           begin match target with
           | Some t ->
-              if !exact = None && (qname = t || name = t) then
-                exact := Some (qname, chunk.start.offset)
+              if !exact = None &&
+                 List.exists (fun (name, qname) ->
+                     qname = t || name = t) qnames
+              then
+                exact := Some (label, chunk.start.offset)
           | None ->
               if chunk.start.offset < cursor then
-                best := Some (qname, chunk.start.offset)
+                best := Some (label, chunk.start.offset)
           end
       | Axiom_start _ | Forbidden _ | Other -> ())
     chunks ;
@@ -472,7 +497,8 @@ let run_single_chunk st ~skip (chunk : Session.command_chunk) =
       else
         let starts_theorem, thm_opt =
           match kind with
-          | Theorem_start name -> (true, Some name)
+          | Theorem_start names ->
+              (true, Some (String.concat ", " names))
           | Axiom_start name -> (true, Some name)
           | _ ->
               let msg_thm = theorem_from_messages res.messages in

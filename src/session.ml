@@ -192,6 +192,12 @@ let current_theorem () =
   | Driver.Process_top _ -> None
   | Driver.Process_proof proc -> Some proc.thm
 
+let current_theorems () =
+  match !Driver.processing_state with
+  | Driver.Process_top _ -> []
+  | Driver.Process_proof proc ->
+      List.map (fun result -> result.Driver.result_name) proc.results
+
 let skip_reached () = !(Driver.Setup.skip_reached)
 
 let current_state () =

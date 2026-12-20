@@ -879,9 +879,15 @@ theorem_typarams:
   | LBRACK; vs=id_list; RBRACK
     { List.map deloc_id vs }
 
+theorem_decl:
+  | x=loc_id; thm=theorem_typarams; COLON; bod=metaterm
+    { (deloc_id x, thm, bod) }
+
 pure_top_command:
-  | THEOREM; x=loc_id; thm=theorem_typarams; COLON; bod=metaterm; DOT
-    { Types.Theorem(deloc_id x, thm, bod) }
+  | THEOREM; decls=separated_nonempty_list(COMMA, theorem_decl); DOT
+    { match decls with
+      | [x, thm, bod] -> Types.Theorem(x, thm, bod)
+      | _ -> Types.TheoremBlock(decls) }
   | AXIOM; x=loc_id; thm=theorem_typarams; COLON; bod=metaterm; DOT
     { Types.Axiom(deloc_id x, thm, bod) }
   | DEFINE; xs=id_tys; BY; option(SEMICOLON); ds=defs; DOT

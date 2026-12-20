@@ -19,14 +19,19 @@ module Setup = Driver_setup
 
 (* Owned proof cursor and top-level frame stack *)
 
+type theorem_result = {
+  result_name : id ;
+  result_typarams : string list ;
+  result_stmt : metaterm ;
+}
+
 type proof_context = {
-  frames : Frame.stack ;
-  thm_id : int ;
-  thm    : string ;
-  tys    : string list ;
-  stmt   : metaterm ;
-  proof  : Prover.proof_state ;
-  bind   : Term.bind_state ;
+  frames  : Frame.stack ;
+  thm_id  : int ;
+  thm     : string ;
+  results : theorem_result list ;
+  proof   : Prover.proof_state ;
+  bind    : Term.bind_state ;
 }
 
 type processing_state =
@@ -865,15 +870,48 @@ let state_json () : Json.t =
 let placeholder_goal () =
   termobj (const "placeholder" propty)
 
-let begin_proof ~frames ~thm_id ~thm ~tys goal : processing_state =
+let theorem_names tc =
+  match tc with
+  | Theorem (name, _, _) -> [name]
+  | TheoremBlock decls -> List.map (fun (name, _, _) -> name) decls
+  | _ -> []
+
+let allow_objseq () = !Setup.file_kind <> `thmod
+
+let prepare_theorem frames (name, typarams, umtm) =
+  let stmt =
+    Frame.Typing.type_umetaterm ~allow_objseq:(allow_objseq ()) frames umtm
+  in
+  check_theorem ~bound:(Frame.all_params frames) typarams stmt ;
+  { result_name = name ; result_typarams = typarams ; result_stmt = stmt }
+
+let prepare_theorems frames decls =
+  match decls with
+  | [] -> [%bug] "prepare_theorems: empty theorem block"
+  | (_, typarams, _) :: rest ->
+      if not (List.for_all (fun (_, tys, _) -> tys = typarams) rest) then
+        failwith
+          "All theorems in a theorem block must have the same type parameters" ;
+      let rec check_names seen = function
+        | [] -> ()
+        | (name, _, _) :: rest ->
+            if List.mem name seen then
+              failwithf
+                "Theorem %s is declared more than once in this block" name ;
+            Frame.check_lemma_name frames "Theorem" name ;
+            check_names (name :: seen) rest
+      in
+      check_names [] decls ;
+      List.map (prepare_theorem frames) decls
+
+let begin_proof ~frames ~thm_id ~thm ~results goal : processing_state =
   let bind = Term.get_bind_state () in
   let sq =
     Prover.(theorem (empty_sequent (placeholder_goal ())) goal)
   in
   let proof = Prover.start_proof sq in
   let proc =
-    Process_proof
-      { frames ; thm_id ; thm ; tys ; stmt = goal ; proof ; bind }
+    Process_proof { frames ; thm_id ; thm ; results ; proof ; bind }
   in
   processing_state := proc ;
   proc
@@ -1048,11 +1086,17 @@ and process_proof1 state =
               match reason with
               | `completed fin ->
                   let frames =
-                    Frame.add_lemma
-                      ctx.frames ctx.thm ctx.tys ctx.stmt fin
+                    List.fold_left
+                      (fun frames result ->
+                         Frame.add_lemma frames
+                           result.result_name result.result_typarams
+                           result.result_stmt fin)
+                      ctx.frames ctx.results
                   in
                   if fin = Unfinished then
-                    Setup.unfinished := ctx.thm :: !Setup.unfinished ;
+                    Setup.unfinished :=
+                      List.map (fun r -> r.result_name) ctx.results
+                      @ !Setup.unfinished ;
                   let msg =
                     Printf.sprintf "completed%s"
                       (match fin with
@@ -1178,18 +1222,32 @@ and exec_resolved_top frames input thm_id =
   let next_state =
     begin match input.el with
     | Theorem (name, tys, thm) -> begin
-        let thm =
-          Frame.Typing.type_umetaterm ~allow_objseq:(!Setup.file_kind <> `thmod) frames thm
-        in
-        check_theorem ~bound:(Frame.all_params frames) tys thm ;
-        (* Reject a repeated name now, not after its proof is checked. *)
-        Frame.check_lemma_name frames "Theorem" name ;
-        let next = begin_proof ~frames ~thm_id ~thm:name ~tys thm in
+        let results = prepare_theorems frames [(name, tys, thm)] in
+        let goal = (List.hd results).result_stmt in
+        let next = begin_proof ~frames ~thm_id ~thm:name ~results goal in
         if !Setup.annotate then
           Output.message "theorem_state"
             ~fields:
               [ "thm_id", `Int thm_id ;
                 "theorem", `String name ;
+                "state", state_json () ]
+          |> Output.commit_message ;
+        next
+      end
+    | TheoremBlock decls -> begin
+        let results = prepare_theorems frames decls in
+        let label =
+          String.concat ", " (List.map (fun r -> r.result_name) results)
+        in
+        let goal =
+          Metaterm.conjoin (List.map (fun r -> r.result_stmt) results)
+        in
+        let next = begin_proof ~frames ~thm_id ~thm:label ~results goal in
+        if !Setup.annotate then
+          Output.message "theorem_state"
+            ~fields:
+              [ "thm_id", `Int thm_id ;
+                "theorem", `String label ;
                 "state", state_json () ]
           |> Output.commit_message ;
         next
@@ -1369,14 +1427,18 @@ and admit_theorem frames tc pos cmd_string =
       annot.id
   in
   let frames =
-    match input.el with
-    | Theorem (name, tys, thm) ->
-        let thm =
-          Frame.Typing.type_umetaterm ~allow_objseq:(!Setup.file_kind <> `thmod) frames thm
-        in
-        check_theorem ~bound:(Frame.all_params frames) tys thm ;
-        Frame.add_lemma frames name tys thm Finished
-    | _ -> [%bug] "admit_theorem called on non-theorem"
+    let decls =
+      match input.el with
+      | Theorem (name, tys, thm) -> [(name, tys, thm)]
+      | TheoremBlock decls -> decls
+      | _ -> [%bug] "admit_theorem called on non-theorem"
+    in
+    let results = prepare_theorems frames decls in
+    List.fold_left
+      (fun frames result ->
+         Frame.add_lemma frames result.result_name
+           result.result_typarams result.result_stmt Finished)
+      frames results
   in
   ignore thm_id ;
   if not !Setup.annotate && not !Setup.quiet then Output.blank_line () ;
@@ -1403,9 +1465,9 @@ and process_top1_body_skip frames =
     | None -> false
   in
   let is_target tc =
-    match !Setup.skip_to, tc with
-    | Some (Setup.Skip_theorem target), Theorem (nm, _, _) ->
-        nm = target
+    match !Setup.skip_to with
+    | Some (Setup.Skip_theorem target) ->
+        List.mem target (theorem_names tc)
     | _ -> false
   in
   begin match any_input.el with
@@ -1414,7 +1476,8 @@ and process_top1_body_skip frames =
       if is_target tc then Setup.skip_reached := true ;
       if is_before && not (is_target tc) then
         begin match tc with
-        | Theorem _ -> admit_theorem frames tc any_input.pos cmd_string
+        | Theorem _ | TheoremBlock _ ->
+            admit_theorem frames tc any_input.pos cmd_string
         | _ -> run_top_command frames tc any_input.pos cmd_string
         end
       else begin
@@ -1461,7 +1524,7 @@ and process1_skip state =
         last_pos := any_input.pos ;
         let next =
           match any_input.el with
-          | Types.ATopCommand (Theorem _ as tc) ->
+          | Types.ATopCommand ((Theorem _ | TheoremBlock _) as tc) ->
               admit_theorem frames tc any_input.pos (top_command_to_string tc)
           | Types.ATopCommand tc ->
               run_top_command frames tc any_input.pos (top_command_to_string tc)

@@ -626,4 +626,52 @@ let tests =
              "apply H with rewrite = in." ;
            assert_command_pprint "rewrite in (at)" "rewrite in (at).") ;
 
+      test_case "Single theorem stays Theorem"
+        (fun () ->
+           match (parse_top_command "Theorem t : true.").el with
+           | Types.Theorem ("t", [], _) -> ()
+           | _ -> Alcotest.fail "Expected a single Theorem") ;
+
+      test_case "Theorem block parses multiple declarations"
+        (fun () ->
+           match
+             (parse_top_command
+                "Theorem first : true, second : false.").el
+           with
+           | Types.TheoremBlock [(n1, [], _); (n2, [], _)] ->
+               Alcotest.check (Alcotest.list Alcotest.string)
+                 "declaration names" ["first"; "second"] [n1; n2]
+           | _ -> Alcotest.fail "Expected a TheoremBlock") ;
+
+      test_case "Theorem block parses typarams and binder commas"
+        (fun () ->
+           let str =
+             "Theorem\n\
+              \  first[A] : forall X, p X -> q X,\n\
+              \  second[A] : forall X, q X -> p X."
+           in
+           match (parse_top_command str).el with
+           | Types.TheoremBlock
+               [(n1, ty1, UBinding (Metaterm.Forall, _, _));
+                (n2, ty2, UBinding (Metaterm.Forall, _, _))] ->
+               Alcotest.check (Alcotest.list Alcotest.string)
+                 "first name" ["first"] [n1] ;
+               Alcotest.check (Alcotest.list Alcotest.string)
+                 "second name" ["second"] [n2] ;
+               Alcotest.check (Alcotest.list Alcotest.string)
+                 "first typarams" ["A"] ty1 ;
+               Alcotest.check (Alcotest.list Alcotest.string)
+                 "second typarams" ["A"] ty2
+           | _ -> Alcotest.fail "Expected a TheoremBlock with binders") ;
+
+      test_case "Theorem block printing"
+        (fun () ->
+           assert_top_pprint
+             "Theorem first [A] : \ntrue,\nsecond [A] : \nfalse"
+             "Theorem first[A] : true, second[A] : false.") ;
+
+      test_case "Theorem block rejects trailing separator"
+        (fun () ->
+           assert_rejected "Theorem first : true, second : false, .") ;
+
     ]

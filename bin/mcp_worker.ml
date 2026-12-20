@@ -1210,7 +1210,7 @@ let tool_show args =
                             "definition", `String (format_def def) ;
                           ]
                       | None ->
-                        if Session.current_theorem () = Some name then
+                        if List.mem name (Session.current_theorems ()) then
                           let msg =
                             Printf.sprintf "Theorem %s is still in progress"
                               name

@@ -1266,6 +1266,127 @@ let test_issue182_tactical_preserves_bind_states () =
     assert_ok (fst (process_command "abort."))
   end
 
+let test_theorem_block_proof () =
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Kind tm type.")) ;
+    assert_ok (fst (process_command "Type p, q tm -> prop.")) ;
+    assert_ok
+      (fst (process_command
+              "Theorem first : forall X, p X -> q X, \
+               second : forall X, q X -> p X.")) ;
+    assert_in_proof () ;
+    begin match D.current_proof () with
+    | Some { Prover.focused = Some sq ; _ } ->
+        begin match sq.Prover.goal with
+        | Metaterm.And _ -> ()
+        | _ -> Alcotest.fail "block proof goal is not a conjunction"
+        end
+    | _ -> Alcotest.fail "expected a focused block proof goal"
+    end ;
+    Alcotest.check Alcotest.bool "first not installed yet" true
+      (Frame.get_lemma (D.current_frames ()) "first" = None) ;
+    Alcotest.check Alcotest.bool "second not installed yet" true
+      (Frame.get_lemma (D.current_frames ()) "second" = None) ;
+    assert_ok (fst (process_command "skip.")) ;
+    assert_proof_done () ;
+    let frames = D.current_frames () in
+    let first = Option.get (Frame.get_lemma frames "first") in
+    let second = Option.get (Frame.get_lemma frames "second") in
+    Alcotest.check Alcotest.bool "first unfinished" true
+      (let (_, _, fin) = first in fin = Unfinished) ;
+    Alcotest.check Alcotest.bool "second unfinished" true
+      (let (_, _, fin) = second in fin = Unfinished) ;
+    Alcotest.check Alcotest.bool "no combined label" true
+      (Frame.get_lemma frames "first, second" = None) ;
+    Alcotest.check (Alcotest.list Alcotest.string)
+      "unfinished includes both names" ["first"; "second"]
+      !D.Setup.unfinished
+  end ;
+  with_session begin fun () ->
+    assert_ok
+      (fst (process_command "Theorem first : true, second : true.")) ;
+    assert_ok (fst (process_command "split ; search.")) ;
+    assert_proof_done () ;
+    let frames = D.current_frames () in
+    let fin_of name =
+      let (_, _, fin) = Option.get (Frame.get_lemma frames name) in fin
+    in
+    Alcotest.check Alcotest.bool "first finished" true
+      (fin_of "first" = Finished) ;
+    Alcotest.check Alcotest.bool "second finished" true
+      (fin_of "second" = Finished)
+  end
+
+let test_theorem_block_nested_conjunction () =
+  with_session begin fun () ->
+    assert_ok
+      (fst (process_command "Theorem first : true /\\ true, \
+                             second : true.")) ;
+    assert_ok (fst (process_command "skip.")) ;
+    let frames = D.current_frames () in
+    let (_, first_stmt, _) = Option.get (Frame.get_lemma frames "first") in
+    begin match first_stmt with
+    | Metaterm.And _ -> ()
+    | _ -> Alcotest.fail "nested conjunction declaration was flattened"
+    end ;
+    let (_, second_stmt, _) = Option.get (Frame.get_lemma frames "second") in
+    Alcotest.check Alcotest.string "second statement" "true"
+      (Metaterm.metaterm_to_string second_stmt) ;
+    Alcotest.check Alcotest.bool "no generated split name" true
+      (Frame.get_lemma frames "first1" = None)
+  end
+
+let test_theorem_block_rejects_bad_headers () =
+  with_session begin fun () ->
+    let (status, msgs) =
+      process_command "Theorem first : true, first : false." in
+    Alcotest.check Alcotest.bool "duplicate name rejected" true
+      (Result.is_error status) ;
+    assert_contains "declared more than once" (system_messages msgs) ;
+    assert_proof_done () ;
+    Alcotest.check Alcotest.bool "no partial declaration" true
+      (Frame.get_lemma (D.current_frames ()) "first" = None)
+  end ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command "Kind tm type.")) ;
+    assert_ok (fst (process_command "Type r tm -> prop.")) ;
+    let (status, msgs) =
+      process_command
+        "Theorem first[T] : forall (x:T), x = x, second : true." in
+    Alcotest.check Alcotest.bool "typaram mismatch rejected" true
+      (Result.is_error status) ;
+    assert_contains "same type parameters" (system_messages msgs) ;
+    assert_ok
+      (fst (process_command
+              "Theorem first[T] : forall (x:T), x = x, \
+               second[T] : true.")) ;
+    assert_ok (fst (process_command "skip.")) ;
+    let frames = D.current_frames () in
+    let tys name =
+      let (tys, _, _) = Option.get (Frame.get_lemma frames name) in tys
+    in
+    Alcotest.check (Alcotest.list Alcotest.string) "first typarams"
+      ["T"] (tys "first") ;
+    Alcotest.check (Alcotest.list Alcotest.string) "second typarams"
+      ["T"] (tys "second")
+  end
+
+let test_theorem_block_abort () =
+  with_session begin fun () ->
+    assert_ok
+      (fst (process_command "Theorem first : true, second : true.")) ;
+    assert_in_proof () ;
+    assert_ok (fst (process_command "abort.")) ;
+    assert_proof_done () ;
+    let frames = D.current_frames () in
+    Alcotest.check Alcotest.bool "aborted first absent" true
+      (Frame.get_lemma frames "first" = None) ;
+    Alcotest.check Alcotest.bool "aborted second absent" true
+      (Frame.get_lemma frames "second" = None) ;
+    Alcotest.check (Alcotest.list Alcotest.string) "no unfinished added"
+      [] !D.Setup.unfinished
+  end
+
 let tests = suite "thm" [
     test_case "read thm defaults" test_read_thm_defaults ;
     test_case "artifact layout" test_thm_artifact_layout ;
@@ -1298,6 +1419,12 @@ let tests = suite "thm" [
     test_case "import replacements are simultaneous"
       test_import_replacements_are_simultaneous ;
     test_case "split propagates tags" test_split_propagates_tags ;
+    test_case "theorem block proof" test_theorem_block_proof ;
+    test_case "theorem block nested conjunction"
+      test_theorem_block_nested_conjunction ;
+    test_case "theorem block rejects bad headers"
+      test_theorem_block_rejects_bad_headers ;
+    test_case "theorem block abort" test_theorem_block_abort ;
     test_case "import cycle" test_import_cycle ;
     test_case "module already imported" test_module_already_imported ;
     test_case "inline module" test_inline_module ;

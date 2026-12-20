@@ -1642,6 +1642,48 @@ End M.
     end
   end
 
+let test_theorem_block_module () =
+  with_session begin fun () ->
+    with_temp_dir begin fun dir ->
+      let bytes = native_compile_thmod dir "BlockMod" {|
+Module BlockMod.
+  Theorem first : true, second : true.
+  split ; search.
+  Theorem first_skip : true, second_skip : true.
+  skip.
+End BlockMod.
+|} in
+      let (_, _, content, _, _) = read_thmod_values bytes in
+      let has_theorem name fin =
+        List.exists (function
+            | CTheorem (n, _, _, f) -> n = name && f = fin
+            | _ -> false)
+          content
+      in
+      Alcotest.check Alcotest.bool "first finished" true
+        (has_theorem "first" Finished) ;
+      Alcotest.check Alcotest.bool "second finished" true
+        (has_theorem "second" Finished) ;
+      Alcotest.check Alcotest.bool "first_skip unfinished" true
+        (has_theorem "first_skip" Unfinished) ;
+      Alcotest.check Alcotest.bool "second_skip unfinished" true
+        (has_theorem "second_skip" Unfinished) ;
+      Alcotest.check Alcotest.bool "no combined theorem" true
+        (not (List.exists (function
+             | CTheorem ("first, second", _, _, _) -> true
+             | _ -> false)
+           content)) ;
+      expect_thmod_error dir "BlockDup" {|
+Module BlockDup.
+  Theorem seed : true.
+  search.
+  Theorem first : true, seed : true.
+  apply nope.
+End BlockDup.
+|} "already exists in this scope"
+    end
+  end
+
 let tests =
   suite "thmod" [
       test_case "inline no shadowing" test_inline_no_shadowing ;
@@ -1653,6 +1695,7 @@ let tests =
       test_case "key classification" test_key_classification ;
       test_case "name scoping errors" test_name_scoping_errors ;
       test_case "split names" test_split_names ;
+      test_case "theorem block module" test_theorem_block_module ;
       test_case "phase 4 checks" test_phase4_checks ;
       test_case "no sequents" test_no_sequents ;
       test_case "show module summary" test_show_module_summary ;

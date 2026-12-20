@@ -325,6 +325,41 @@ let test_duplicate_thmod_theorem_completion () =
   check string "session still usable" "ok" (get_string "status" r2) ;
   check bool "no proof in progress" true (get_field "goal" r2 = Some `Null)
 
+let test_theorem_block_target () =
+  let prefix = "Theorem before : true.\nsearch.\n" in
+  let block =
+    "Theorem first : true, second : true.\nsplit ; search.\n"
+  in
+  let text = prefix ^ block in
+  let st = Emacs_session.create () in
+  ignore (Emacs_session.handle st (init_req ())) ;
+  let r =
+    Emacs_session.handle st
+      (check_to_req ~target:"second" (String.length text - 1) text)
+  in
+  check string "block target ok" "ok" (get_string "status" r) ;
+  check int "skip boundary at block start" (String.length prefix)
+    (get_int "skip_boundary" r) ;
+  let st2 = Emacs_session.create () in
+  ignore (Emacs_session.handle st2 (init_req ())) ;
+  let block_only = "Theorem first : true, second : true.\n" in
+  let r2 =
+    Emacs_session.handle st2
+      (`Assoc [ "op", `String "check_next" ;
+                "text", `String block_only ])
+  in
+  check string "check_next block ok" "ok" (get_string "status" r2) ;
+  let steps =
+    match get_field "steps" r2 with
+    | Some (`List xs) -> xs
+    | _ -> fail "expected steps"
+  in
+  let step = List.hd (List.rev steps) in
+  check bool "starts theorem" true
+    (get_field "startsTheorem" step = Some (`Bool true)) ;
+  check string "block theorem label" "first, second"
+    (get_string "theorem" step)
+
 let () =
   Alcotest.run "Abella_emacs" [
     "Emacs_session", [
@@ -340,5 +375,7 @@ let () =
         test_import_then_silent_no_stale ;
       test_case "duplicate_thmod_theorem_completion" `Quick
         test_duplicate_thmod_theorem_completion ;
+      test_case "theorem_block_target" `Quick
+        test_theorem_block_target ;
     ]
   ]

@@ -82,9 +82,11 @@ by
 % This is because the atomic formula P(t1, ..., tn) is represented as
 % (atm (P t1 ... tn)), where P has type (tm -> ... -> tm -> tm).
 
-Theorem $monotone :
-    (forall L L' C, (forall E, member E L -> member E L') -> seq L C -> seq L' C)
-/\  (forall L L' F A, (forall E, member E L -> member E L') -> bch L F A -> bch L' F A).
+Theorem
+  monotone_seq : forall L L' C,
+    (forall E, member E L -> member E L') -> seq L C -> seq L' C,
+  monotone_bch : forall L L' F A,
+    (forall E, member E L -> member E L') -> bch L F A -> bch L' F A.
 IHseq IHbch : induction on 2 2. split.
 - intros Hsub Hseq.
   case Hseq (keep).
@@ -121,11 +123,9 @@ IHseq IHbch : induction on 2 2. split.
   + Hbch4 =>
     apply IHbch to Hsub Hbch4. search.
 
-Split $monotone as monotone_seq, monotone_bch.
-
-Theorem $weakening :
-   (forall L L' B G, remove L' B L -> seq L G -> seq L' G)
-/\ (forall L L' B F A, remove L' B L -> bch L F A -> bch L' F A).
+Theorem
+  weakening_seq : forall L L' B G, remove L' B L -> seq L G -> seq L' G,
+  weakening_bch : forall L L' B F A, remove L' B L -> bch L F A -> bch L' F A.
 split.
 - intros.
   assert forall E, member E L -> member E L'.
@@ -138,10 +138,9 @@ split.
     backchain remove_incl.
   + backchain monotone_bch.
 
-Split $weakening as weakening_seq, weakening_bch.
-
 Theorem member_inst :
-   forall F (L:tm -> list fm), nabla (n:tm), member (F n) (L n) -> forall t, member (F t) (L t).
+  forall F (L:tm -> list fm), nabla (n:tm), member (F n) (L n) ->
+    forall t, member (F t) (L t).
 IH : induction on 1.
 intros H1.
 case H1.
@@ -152,9 +151,11 @@ case H1.
   search.
 
 % The instantiation lemma
-Theorem $inst :
-   (forall L G, nabla (n:tm), seq (L n) (G n) -> forall t, seq (L t) (G t))
-/\ (forall L F A, nabla (n:tm), bch (L n) (F n) (A n) -> forall t, bch (L t) (F t) (A t)).
+Theorem
+  inst_seq : forall L G, nabla (n:tm), seq (L n) (G n) ->
+    forall t, seq (L t) (G t),
+  inst_bch : forall L F A, nabla (n:tm), bch (L n) (F n) (A n) ->
+    forall t, bch (L t) (F t) (A t).
 IH IH1 : induction on 1 1. split.
 - intros Hseq.
   case Hseq.
@@ -208,21 +209,19 @@ IH IH1 : induction on 1 1. split.
     apply HbchAllI2 with t = t.
     search.
 
-Split $inst as inst_seq, inst_bch.
-
 % The main cut-admissibility theorem.
 % We proceed by nested induction on:
 %
 %  - the structure of the cut-formula, then
 %  - the structure of the container derivation (i.e., the derivation
 %     that contains the cut-formula as a hypothesis).
-Theorem $cut :
-   (forall L K F G, is_fm F ->
-     seq K F -> remove L F K -> seq L G  -> seq K G)
-/\ (forall L K F F' A, is_fm F ->
-     seq K F -> remove L F K -> bch L F' A -> bch K F' A)
-/\ (forall L F A, is_fm F ->
-     seq L F ->                       bch L F A -> seq L (atm A)).
+Theorem
+  cut_main : forall L K F G, is_fm F ->
+    seq K F -> remove L F K -> seq L G  -> seq K G,
+  cut_principal : forall L K F F' A, is_fm F ->
+    seq K F -> remove L F K -> bch L F' A -> bch K F' A,
+  cut_commutative : forall L F A, is_fm F ->
+     seq L F -> bch L F A -> seq L (atm A).
 IHcut IHcutBch IHcutPrin : induction on 1 1 1.
 IHseq IHbch IHprin : induction on 4 4 3.
 split.
@@ -328,4 +327,3 @@ split.
     HseqLInst : apply inst_seq to HseqLNabla.
     HseqLInstT : apply HseqLInst with t = t.
     apply IHcutPrin to HinstApp HseqLInstT HbchEx2. search.
-Split $cut as cut, cut_commutative, cut_principal.

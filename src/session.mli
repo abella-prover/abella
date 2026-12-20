@@ -70,6 +70,7 @@ val all_subgoals : unit -> Json.t list
 val current_display : ?margin:int -> unit -> string
 val in_proof : unit -> bool
 val current_theorem : unit -> string option
+val current_theorems : unit -> string list
 val skip_reached : unit -> bool
 val next_bullet : unit -> string option
 val next_unfocused_subgoal :

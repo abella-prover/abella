@@ -71,6 +71,7 @@ type common_command =
 
 type top_command =
   | Theorem       of id * string list * umetaterm
+  | TheoremBlock  of (id * string list * umetaterm) list
   | Axiom         of id * string list * umetaterm
   | Define        of flavor * tyctx * udef_clause list
   | Import        of string * pos * (string * string) list
@@ -352,6 +353,12 @@ let top_command_to_string tc =
     | Theorem(name, tys, body) ->
         sprintf "Theorem %s%s : \n%s" name (gen_to_string tys)
           (umetaterm_to_formatted_string body)
+    | TheoremBlock decls ->
+        let decl (name, tys, body) =
+          sprintf "%s%s : \n%s" name (gen_to_string tys)
+            (umetaterm_to_formatted_string body)
+        in
+        sprintf "Theorem %s" (String.concat ",\n" (List.map decl decls))
     | Axiom(name, tys, body) ->
         sprintf "Axiom %s%s : \n%s" name (gen_to_string tys)
           (umetaterm_to_formatted_string body)

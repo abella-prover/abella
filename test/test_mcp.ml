@@ -1651,6 +1651,63 @@ let test_timeout () =
         check bool (name ^ " schema has timeout") true (has_timeout name))
       ["check_file" ; "get_state" ; "try_tactic" ; "search_lemmas" ; "show"])
 
+(* 21b. theorem block scoping and in-progress names *)
+let test_theorem_block_scope () =
+  with_coordinator (fun p ->
+    let (_, o) = open_session p ~id:1 () in
+    let sid = get_string "session_id" o in
+    let src =
+      "Theorem first : true, second : true.\n\
+       split.\n\
+       - search.\n\
+       - search.\n\
+       Theorem third : true.\n\
+       search.\n"
+    in
+    let (e_only, r_only) =
+      rpc_call p ~id:2 ~tool:"check_file"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "block_scope.thm" ;
+          "contents", `String src ;
+          "only", `String "second" ;
+          "interactions", `Bool true ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "only=second isError=false" false e_only ;
+    check bool "only=second ok=true" true (get_bool "ok" r_only) ;
+    let inters =
+      match field "interactions" r_only with
+      | Some (`List xs) -> xs
+      | _ -> fail "expected interactions"
+    in
+    check bool "no third interaction" true
+      (List.for_all
+         (fun entry ->
+            get_string "theorem" entry = "first, second")
+         inters) ;
+    let (e_show, r_show) =
+      rpc_call p ~id:3 ~tool:"show"
+        ~args:(`Assoc [
+          "session_id", `String sid ;
+          "path", `String "block_scope.thm" ;
+          "contents", `String src ;
+          "line", `Int 2 ;
+          "name", `String "second" ;
+        ])
+      |> unwrap_tool_result
+    in
+    check bool "show in progress isError=false" false e_show ;
+    check bool "show in progress ok=false" false (get_bool "ok" r_show) ;
+    check bool "show in progress recoverable" true
+      (get_bool "recoverable" r_show) ;
+    check bool "show in progress marker" true
+      (get_bool "in_progress" r_show) ;
+    let err = Option.get (field "error" r_show) in
+    check string "show in progress code" "theorem_in_progress"
+      (get_string "code" err))
+
 (* 22. with_proof_timeout unit behavior *)
 let test_proof_timeout_unit () =
   let quick = Mcp_worker.with_proof_timeout 5.0 (fun () -> 42) in
@@ -1696,6 +1753,7 @@ let () =
       test_case "check_file interactions" `Quick test_check_file_interactions ;
       test_case "scoped checking with only and skip" `Quick
         test_scoped_only_and_skip ;
+      test_case "theorem block scope" `Quick test_theorem_block_scope ;
       test_case "timeout parameter" `Quick test_timeout ;
       test_case "with_proof_timeout unit" `Quick test_proof_timeout_unit ;
     ] ;

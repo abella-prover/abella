@@ -794,7 +794,7 @@ let check_import_collisions stack decls =
 
 let install_imported_decls stack decls =
   let bound_tyvars = Frame.all_params stack in
-  let stack = List.fold_left begin fun stack decl ->
+  List.fold_left begin fun stack decl ->
     match decl with
     | CKind (ids, knd) ->
         Frame.add_kind stack ids knd
@@ -823,9 +823,7 @@ let install_imported_decls stack decls =
         Frame.add_inductive ~log:false stack decl def
     | CImport _ | CClose _ | CSuspend _ ->
         failwith "Unexpected declaration in a reasoning module"
-  end stack decls in
-  let ids = List.flatten_map ids_of_compiled decls in
-  Frame.mark_imported_decls stack ids
+  end stack decls
 
 let import_module ~(load : modname:string -> artifact) stack mi =
   let tmpl, default_name = resolve_import_target ~load stack mi in

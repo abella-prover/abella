@@ -61,7 +61,6 @@ type frame = {
   templates : template Itab.t ;
   nested    : string list ;
   aliases   : string list ;
-  imported_decls : Iset.t ;
   sr        : Subordination.sr ;
   spec      : spec_state option ;
   completed_thmod : template option ;
@@ -96,7 +95,6 @@ val all_params : stack -> string list
 val all_template_names : stack -> string list
 val has_alias : stack -> string -> bool
 val add_alias : stack -> string -> stack
-val mark_imported_decls : stack -> id list -> stack
 val in_module : stack -> bool
 val current_name : stack -> string option
 val current_params : stack -> string list
@@ -117,10 +115,6 @@ val add_type : ?log:bool -> stack -> id list -> string list -> ty -> stack
 val add_define : ?log:bool -> ?override:bool -> stack -> def -> stack
 val add_inductive_types : ?log:bool -> stack -> (id * ty) list -> stack
 val add_inductive : ?log:bool -> stack -> inductive_decl -> def -> stack
-val collect_retroactive_inductive :
-  stack -> id list -> (id * knd) list * (id * ty) list
-val add_retroactive_inductive :
-  stack -> inductive_decl -> def -> stack
 val split_ctor_type : id -> ty -> ty list * ty * id * ty list
 val build_inductive_def : stack -> inductive_decl -> def
 val add_lemma :

@@ -86,13 +86,6 @@ let assert_inductive_type str tycon_names ctor_names =
         ctor_names (List.map fst ctors)
   | _ -> Alcotest.failf "%S is not an inductive type declaration" str
 
-let assert_inductive_type_retro str tycon_names =
-  match (parse_top_command str).el with
-  | Types.InductiveTypeRetro names ->
-      Alcotest.check (Alcotest.list Alcotest.string) "tycons"
-        tycon_names names
-  | _ -> Alcotest.failf "%S is not a retroactive inductive declaration" str
-
 let tests =
   suite "Parser" [
       test_case "Empty bodied clause"
@@ -606,20 +599,6 @@ let tests =
            assert_inductive_type
              "Inductive Type void : type by."
              ["void"] []) ;
-
-      test_case "Retroactive inductive type declarations"
-        (fun () ->
-           assert_inductive_type_retro
-             "Inductive Type nat." ["nat"] ;
-           assert_inductive_type_retro
-             "Inductive Type even, odd." ["even"; "odd"] ;
-           assert_top_pprint "Inductive Type nat" "Inductive Type nat." ;
-           assert_top_pprint "Inductive Type even, odd"
-             "Inductive Type even, odd." ;
-           assert_rejected "Inductive Type nat : type." ;
-           assert_rejected "Inductive Type nat, odd : type by." ;
-           assert_rejected "Inductive Type nat,." ;
-           assert_rejected "Inductive Type .") ;
 
       test_case "Induction on ident"
         (fun () ->

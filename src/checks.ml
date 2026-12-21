@@ -58,7 +58,10 @@ let contains_prop_argument ty =
   let Ty(tys, _) = observe_ty ty in
   List.exists contains_prop tys
 
+let check_no_mixed_tyvar_kinds = Typing.check_no_mixed_tyvar_kinds
+
 let check_theorem ?(bound = []) tys thm =
+  check_no_mixed_tyvar_kinds (tys @ bound) ;
   begin match List.intersect tys bound with
   | param :: _ ->
       failwithf "Module parameter %s may not be listed as a \
@@ -66,6 +69,7 @@ let check_theorem ?(bound = []) tys thm =
   | [] -> ()
   end ;
   let tys' = List.minus (metaterm_collect_gentyvar_names thm) bound in
+  check_no_mixed_tyvar_kinds (tys' @ tys @ bound) ;
   if List.minus tys' tys <> [] then
     failwith "Some type variables in the theorem is not bounded";
   ensure_no_restrictions thm
@@ -88,6 +92,7 @@ let ensure_wellformed_head t =
 (** The list of type parameters of a definition must be
     exactly those occuring in the type of the constants being defined *)
 let check_typaram ?(bound = []) tyvars ty =
+  check_no_mixed_tyvar_kinds (tyvars @ bound) ;
   let tyvars' = List.minus (get_typaram ty) bound in
   let extra1 = (List.minus tyvars tyvars') in
   let extra2 = (List.minus tyvars' tyvars) in

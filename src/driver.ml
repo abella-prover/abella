@@ -329,6 +329,7 @@ let query frames q =
           ~def_unfold:(Prover.def_unfold frames)
           ~retype:(fun t -> Frame.Typing.type_uterm frames ~ctx t)
           ~sr
+          ~is_itype:(Frame.is_itype frames)
           ~sc:(fun _w ->
               if not !Setup.quiet then begin
                 Output.msg_printf "Found solution:" ;

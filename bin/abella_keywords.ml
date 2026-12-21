@@ -39,7 +39,7 @@ let category (name, token) =
       ProofSpec
   | EXISTS | FALSE | FORALL | NABLA | TRUE ->
       Term
-  | KIND | TYPE ->
+  | ITYPE | KIND | TYPE ->
       Sig
   | ACCUMSIG | ACCUM | END | MODULE | SIG ->
       Lprolog

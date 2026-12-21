@@ -43,7 +43,7 @@
   "Abella term-level keywords.")
 
 (defconst abella-signature-keywords
-  '("kind" "type")
+  '("itype" "kind" "type")
   "Abella signature keywords.")
 
 (defconst abella-lprolog-keywords

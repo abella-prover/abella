@@ -4,7 +4,7 @@
 %% predicate has to be named or carried as a hypothesis, and add
 %% is an ordinary Define instead of specification-logic clauses.
 
-Inductive Type nat : type by
+Inductive Type nat : itype by
 ; z : nat
 ; s : nat -> nat.
 

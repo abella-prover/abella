@@ -1447,10 +1447,18 @@ let validate_inductive_type env headers ctors =
           failwithf "Constructor %s already exists" id
   end ctors ;
   let group = List.map fst headers in
+  List.iter begin fun (name, knd) ->
+    if knd_result knd <> KItype then
+      failwithf "Inductive type %s must have result kind itype" name
+  end headers ;
   let tycons =
     List.map begin fun (name, knd) ->
       let params =
-        List.init (karity knd) (fun i -> name ^ "#" ^ string_of_int i)
+        List.mapi
+          (fun i pk ->
+            let base = name ^ "#" ^ string_of_int i in
+            if pk = KItype then "!" ^ base else base)
+          (knd_args knd)
       in
       (name, knd, params)
     end headers
@@ -1465,8 +1473,8 @@ let validate_inductive_type env headers ctors =
     let result_vars =
       List.map begin fun rarg ->
         match observe_ty rarg with
-        | Ty ([], Tygenvar v) -> v
-        | Ty ([], Typtr {contents = TV (v, _, _)}) -> v
+        | Ty ([], Tygenvar v) -> (v, tyvar_base_knd v)
+        | Ty ([], Typtr {contents = TV (v, _, k, _)}) -> (v, k)
         | _ ->
             failwithf
               "Constructor %s has an indexed result type; indexed \
@@ -1474,8 +1482,9 @@ let validate_inductive_type env headers ctors =
               ctor_id
       end rargs
     in
+    let result_var_names = List.map fst result_vars in
     let free_result_vars =
-      List.filter (fun v -> not (List.mem v bound)) result_vars
+      List.filter (fun v -> not (List.mem v bound)) result_var_names
     in
     if List.length (List.unique free_result_vars)
        <> List.length free_result_vars then
@@ -1483,13 +1492,26 @@ let validate_inductive_type env headers ctors =
         "Constructor %s result type arguments must be distinct"
         ctor_id ;
     Frame.Typing.kind_check env ty ;
+    let expected_knds = knd_args (List.assoc rname headers) in
+    List.iter2 begin fun (v, vk) pk ->
+      if vk <> pk then
+        failwithf
+          "Constructor %s result type parameter %s has kind %s, \
+           but %s expects kind %s"
+          ctor_id v
+          (String.lowercase_ascii (base_knd_to_string vk))
+          rname
+          (String.lowercase_ascii (base_knd_to_string pk))
+    end result_vars expected_knds ;
+    let typarams = get_typaram ty in
+    Checks.check_no_mixed_tyvar_kinds (typarams @ bound) ;
     List.iter begin fun v ->
-      if not (List.mem v bound || List.mem v result_vars) then
+      if not (List.mem v bound || List.mem v result_var_names) then
         failwithf
           "Type variable %s in constructor %s is not a parameter \
            of its result type %s"
           v ctor_id rname
-    end (get_typaram ty) ;
+    end typarams ;
     List.iter (check_first_order_arg group) args
   end ctors ;
   { tycons ; ctors }
@@ -1505,13 +1527,18 @@ let instantiate_clause tysub cl =
   { head = map_on_tys (apply_sub_ty tysub) cl.head ;
     body = map_on_tys (apply_sub_ty tysub) cl.body }
 
-let instantiate_clauses p def =
+let instantiate_clauses ~is_itype p def =
   let pn = term_head_name p in
   let pty = term_head_ty p in
-  let tysub = List.map (fun id -> (id, Term.fresh_first_tyvar ~source:id ())) def.typarams in
+  let tysub =
+    List.map
+      (fun id ->
+        (id, Term.fresh_first_tyvar ~knd:(tyvar_base_knd id) ~source:id ()))
+      def.typarams
+  in
   let mutual = instantiate_pred_types tysub def.mutual in
   let dpty = Itab.find pn mutual in
-  unify_constraints [(pty, dpty, def_cinfo)] ;
+  unify_constraints ~is_itype [(pty, dpty, def_cinfo)] ;
   assert (ty_tyvars dpty = []) ;
   let clauses = List.map (instantiate_clause tysub) def.clauses in
   (mutual, clauses)
@@ -1522,7 +1549,8 @@ let def_unfold env term =
       let pn = term_head_name p in
       begin match Frame.get_def env pn with
       | Some def ->
-          let (mutual, clauses) = instantiate_clauses p def in
+          let is_itype = Frame.is_itype env in
+          let (mutual, clauses) = instantiate_clauses ~is_itype p def in
           let sr = Frame.get_sr env in
           List.iter begin fun cl ->
             metaterm_ensure_subordination sr cl.head ;
@@ -1574,7 +1602,10 @@ let get_lemma env ?(tys : ty option list = []) name
   | Some (argtys, bod, _) ->
       let tys =
         if List.length argtys > 0 && List.length tys = 0 then
-          List.map (fun id -> fresh_first_tyvar ~source:id ()) argtys
+          List.map
+            (fun id ->
+              fresh_first_tyvar ~knd:(tyvar_base_knd id) ~source:id ())
+            argtys
         else
           List.mapi
             (fun i -> function
@@ -1583,7 +1614,12 @@ let get_lemma env ?(tys : ty option list = []) name
                   let src =
                     (try Some (List.nth argtys i) with _ -> None)
                   in
-                  fresh_first_tyvar ?source:src ())
+                  let knd =
+                    match src with
+                    | Some id -> tyvar_base_knd id
+                    | None -> KItype
+                  in
+                  fresh_first_tyvar ~knd ?source:src ())
             tys
       in
       if List.length tys <> List.length argtys then
@@ -1595,8 +1631,38 @@ let get_lemma env ?(tys : ty option list = []) name
         Result.error
           (Printf.sprintf "Type argument %s may not contain prop" name)
       else
-        let tysub = List.map2 (fun id ty -> (id, ty)) argtys tys in
-        Result.ok (map_on_tys (apply_sub_ty tysub) bod)
+        let check_kind param ty =
+          try
+            Frame.Typing.kind_check env ty ;
+            let ak = Frame.kind_of env ty in
+            let pk = tyvar_base_knd param in
+            if not (subknd ak pk) then
+              Result.error
+                (Printf.sprintf
+                   "Type argument %s has kind %s, but parameter %s of \
+                    lemma %s has kind %s"
+                   (ty_to_string ty)
+                   (String.lowercase_ascii (base_knd_to_string ak))
+                   param name
+                   (String.lowercase_ascii (base_knd_to_string pk)))
+            else Result.ok ()
+          with Failure msg -> Result.error msg
+        in
+        let rec check_all ps ts =
+          match ps, ts with
+          | [], [] -> Result.ok ()
+          | p :: ps, t :: ts ->
+              begin match check_kind p t with
+              | Result.Error _ as e -> e
+              | Result.Ok () -> check_all ps ts
+              end
+          | _ -> Result.ok ()
+        in
+        match check_all argtys tys with
+        | Result.Error _ as e -> e
+        | Result.Ok () ->
+            let tysub = List.map2 (fun id ty -> (id, ty)) argtys tys in
+            Result.ok (map_on_tys (apply_sub_ty tysub) bod)
 
 let get_hyp_or_lemma env sq ?(tys : ty option list = []) name =
   match get_hyp sq name with
@@ -1896,6 +1962,7 @@ let search_goal_witness env sq ?depth goal witness =
   let depth = Option.value ~default:!search_depth depth in
   Tactics.search ~depth ~hyps ~clauses:(Frame.get_clauses env)
     ~def_unfold:(def_unfold env) ~sr:(Frame.get_sr env)
+    ~is_itype:(Frame.is_itype env)
     ~retype:(retype env sq) ~witness goal
 
 let search_goal env sq ?depth goal =
@@ -2191,7 +2258,8 @@ let apply env sq ?depth ?hint ?(term_witness = ignore) h args ws
                     (fun () ->
                       let sr = Frame.get_sr env in
                       let result, obligations =
-                        Tactics.apply_with ~sr stmt args ws
+                        Tactics.apply_with ~sr ~is_itype:(Frame.is_itype env)
+                          stmt args ws
                       in
                       let remaining, witnessed =
                         partition_obligations env sq ?depth obligations
@@ -2313,7 +2381,8 @@ let backchain env sq ?depth ?(term_witness = ignore) h ws
           map_tactic_failure
             (fun () ->
               let obligations =
-                Tactics.backchain_with ~sr:(Frame.get_sr env) stmt ws sq.goal
+                Tactics.backchain_with ~sr:(Frame.get_sr env)
+                  ~is_itype:(Frame.is_itype env) stmt ws sq.goal
               in
               let remaining, witnessed =
                 partition_obligations env sq ?depth obligations
@@ -2414,6 +2483,7 @@ let rec case_raw env sq h
             Result.ok
               ( sq,
                 Tactics.case ~used:sq.vars ~sr:(Frame.get_sr env)
+                  ~is_itype:(Frame.is_itype env)
                   ~clauses:(Frame.get_clauses env) ~mutual ~defs
                   ~global_support term )
           with e -> begin
@@ -2612,7 +2682,8 @@ let unfold env sq clause_sel sol_sel : (sequent list, string) result =
       let mdefs = def_unfold env sq.goal in
       let goals =
         Tactics.unfold ~get_clause:(Frame.get_clause env)
-          ~sr:(Frame.get_sr env) ~used:sq.vars ~mdefs clause_sel
+          ~sr:(Frame.get_sr env) ~is_itype:(Frame.is_itype env)
+          ~used:sq.vars ~mdefs clause_sel
           sol_sel sq.goal
         |> List.flatten_map and_to_list
       in

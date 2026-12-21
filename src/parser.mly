@@ -112,6 +112,13 @@
     else
       Term.atybase id
 
+  let make_itype_tyvar pos id =
+    if Term.is_capital_name id then
+      "!" ^ id
+    else
+      error_report ~pos
+        "Type variable after '!' must begin with a capital letter: %s" id
+
   let cmdline_arg_one a =
     match String.split_on_char '=' a with
     | [a ; b] -> begin
@@ -143,13 +150,13 @@
          Module names must match [A-Z][A-Za-z0-9_]*." id
 
   let check_module_param ~pos id =
-    if not (Term.is_capital_name id) then
+    if not (Term.is_tyvar_name id) then
       error_report ~pos
         "Invalid module parameter %S.@\n\
          Module parameters must be type variables." id
 
   let check_module_params params =
-    match List.find_duplicate params with
+    match List.find_duplicate (List.map Term.tyvar_stem params) with
     | None -> ()
     | Some id -> error_report "Duplicate module parameter %s" id
 
@@ -177,7 +184,7 @@
 %token SPECIFICATION SSPLIT SUSPEND THEOREM
 
 /* Signature and module structure */
-%token ACCUM ACCUMSIG END KIND KKIND MODULE REND RMODULE SIG TTYPE TYPE
+%token ACCUM ACCUMSIG END ITYPE KIND KKIND MODULE REND RMODULE SIG TTYPE TYPE
 
 /* Symbols, operators, and punctuation */
 %token AMP AND AT BANG BAR BSLASH CARET CLAUSEEQ COLON COMMA CONS DEFEQ
@@ -329,11 +336,17 @@ id:
   | WITNESS       { "witness" }
 
 /* Kind */
-knd:
+base_knd:
   | TYPE
-    {Term.kind 0}
-  | TYPE; RARROW; k=knd
-    {Term.kincr k}
+    { Term.KType }
+  | ITYPE
+    { Term.KItype }
+
+knd:
+  | b=base_knd
+    { Term.Knd ([], b) }
+  | b=base_knd; RARROW; k=knd
+    { Term.knd_arrow b k }
 
 /* Annotated ID */
 aid:
@@ -448,6 +461,8 @@ id_list:
 pty:
   | a=id
     { Term.tybase (id_to_aty a) }
+  | BANG; a=id
+    { Term.tybase (Term.Tygenvar (make_itype_tyvar $startpos(a) a)) }
   | q=QUALID
     { Term.tybase (Term.atybase (qualid_to_string q)) }
   | LPAREN; a=ty; RPAREN
@@ -456,6 +471,8 @@ pty:
 aty:
   | a=id
     { id_to_aty a }
+  | BANG; a=id
+    { Term.Tygenvar (make_itype_tyvar $startpos(a) a) }
   | q=QUALID
     { Term.atybase (qualid_to_string q) }
   | a=aty; b=pty
@@ -885,9 +902,15 @@ top_command:
   | com=common_command
     { Types.TopCommon(com) }
 
+loc_tyvar_id:
+  | x=loc_id
+    { x }
+  | BANG; x=loc_id
+    { { el = make_itype_tyvar (fst x.pos) x.el ; pos = ($startpos, snd x.pos) } }
+
 theorem_typarams:
   | { [ ] }
-  | LBRACK; vs=id_list; RBRACK
+  | LBRACK; vs=separated_nonempty_list(COMMA, loc_tyvar_id); RBRACK
     { List.map deloc_id vs }
 
 theorem_decl:
@@ -966,7 +989,7 @@ module_source:
 
 module_params:
   | { [ ] }
-  | LBRACK; ps=separated_nonempty_list(COMMA, loc_id); RBRACK
+  | LBRACK; ps=separated_nonempty_list(COMMA, loc_tyvar_id); RBRACK
     { List.map (fun p ->
           check_module_param ~pos:(fst p.pos) p.el ;
           deloc_id p) ps }

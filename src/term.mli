@@ -8,11 +8,14 @@
 type id = string
 
 (* Kinds *)
-type knd = Knd of int
+type base_knd = KType | KItype
+type knd = Knd of base_knd list * base_knd
 
-val kind : int -> knd
-val kincr : knd -> knd
+val knd_args : knd -> base_knd list
+val knd_result : knd -> base_knd
+val knd_arrow : base_knd -> knd -> knd
 val karity : knd -> int
+val subknd : base_knd -> base_knd -> bool
 
 (* Types *)
 
@@ -28,7 +31,7 @@ and aty =
   | Typtr of typtr
   | Tycons of tycons * ty list
 and typtr = in_typtr ref
-and in_typtr = TV of tyvar * ty_order * ty_source | TT of ty
+and in_typtr = TV of tyvar * ty_order * base_knd * ty_source | TT of ty
 
 val eq_ty : ty -> ty -> bool
 val eq_aty : aty -> aty -> bool
@@ -116,13 +119,15 @@ val eq_idterm : (id * term) -> (id * term) -> bool
    itself. *)
 
 val bind : term -> term -> unit
-val bind_ty : aty -> ty -> unit
-val bind_ty_untrailed : aty -> ty -> unit
+val bind_ty : ?is_itype:(tycons -> bool) -> aty -> ty -> unit
+val bind_ty_untrailed : ?is_itype:(tycons -> bool) -> aty -> ty -> unit
 
 type bind_state
 val get_bind_state : unit -> bind_state
 val set_bind_state : bind_state -> unit
 val map_bind_state_terms : (term -> term) -> bind_state -> bind_state
+val check_ktype_bindings :
+  is_itype:(tycons -> bool) -> since:bind_state -> unit
 
 (* Scoped bind state is more efficient than regular bind state, but it
    must always be used in a lexically scoped fashion. The unwind_state
@@ -168,6 +173,7 @@ val pretty_ty : ty -> Pretty.expr
 val format_ty : Format.formatter -> ty -> unit
 val ty_to_string : ty -> string
 val aty_to_string : aty -> string
+val base_knd_to_string : base_knd -> string
 val knd_to_string : knd -> string
 
 val var_to_string : var -> string
@@ -193,17 +199,22 @@ val term_head_name : term -> string
 val term_head_ty : term -> ty
 
 val is_capital_name : string -> bool
+val is_itype_tyvar : string -> bool
+val tyvar_base_knd : string -> base_knd
+val tyvar_stem : string -> string
+val is_tyvar_name : string -> bool
 val capital_tids : term list -> (id * ty) list
 val nominal_tids : term list -> (id * ty) list
 
 val tc : tyctx -> term -> ty
 
-val atyvar : ?order:ty_order -> ?source:id -> string -> aty
+val atyvar : ?order:ty_order -> ?knd:base_knd -> ?source:id -> string -> aty
 val atybase : string -> aty
 val atyapp : aty -> ty -> aty
-val tyvar : ?order:ty_order -> ?source:id -> string -> ty
-val fresh_tyvar : ?order:ty_order -> ?source:id -> unit -> ty
-val fresh_first_tyvar : ?source:id -> unit -> ty
+val tyvar : ?order:ty_order -> ?knd:base_knd -> ?source:id -> string -> ty
+val fresh_tyvar :
+  ?order:ty_order -> ?knd:base_knd -> ?source:id -> unit -> ty
+val fresh_first_tyvar : ?knd:base_knd -> ?source:id -> unit -> ty
 
 val is_imp : term -> bool
 val extract_imp : term -> term * term
@@ -220,6 +231,7 @@ val term_iter_tys : (ty -> unit) -> term -> unit
 val ty_tyvars : ty -> string list
 val ty_contains_tyvar : ty -> bool
 val term_collect_tyvar_names : term -> string list
+val term_collect_tyvars : term -> (string * base_knd) list
 val terms_contain_tyvar : term list -> bool
 
 val ty_gentyvars : ty -> string list

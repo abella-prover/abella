@@ -53,6 +53,7 @@
     "induction",     IND ;
     "inst",          INST ;
     "intros",        INTROS ;
+    "itype",         ITYPE ;
     "keep",          KEEP ;
     "kind",          KIND ;
     "left",          LEFT ;

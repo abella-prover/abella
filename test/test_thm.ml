@@ -1406,12 +1406,12 @@ let test_inductive_type_declaration () =
   with_session begin fun () ->
     let (status, _) =
       process_command
-        "Inductive Type nat : type by ; z : nat ; s : nat -> nat."
+        "Inductive Type nat : itype by ; z : nat ; s : nat -> nat."
     in
     assert_ok status ;
     let (status, _) =
       process_command
-        "Inductive Type lst : type -> type by ; lnil : lst A ; cons : A -> lst A -> lst A."
+        "Inductive Type lst : itype -> itype by ; lnil : lst !A ; cons : !A -> lst !A -> lst !A."
     in
     assert_ok status ;
     let (status, _) = process_command "Kind w type." in
@@ -1442,58 +1442,64 @@ let test_inductive_type_rejections () =
       assert_error_contains (process_command source) needle
     end
   in
-  rejects ["Kind nat type."]
-    "Inductive Type box : type -> type by ; mk : box nat."
+  rejects ["Kind nat itype."]
+    "Inductive Type box : itype -> itype by ; mk : box nat."
     "indexed" ;
   rejects []
-    "Inductive Type tm : type by ; lam : (tm -> tm) -> tm."
+    "Inductive Type tm : itype by ; lam : (tm -> tm) -> tm."
     "first-order" ;
-  rejects ["Kind nat type."]
-    "Inductive Type holder : type by ; mk : list (nat -> nat) -> holder."
+  rejects ["Kind nat itype."]
+    "Inductive Type holder : itype by ; mk : list (nat -> nat) -> holder."
     "first-order" ;
   rejects []
-    "Inductive Type t : type -> type by ; mk : t (t A) -> t A."
+    "Inductive Type t : itype -> itype by ; mk : t (t !A) -> t !A."
     "nested" ;
-  rejects ["Kind w2 type."]
-    "Inductive Type w : type by ; mk : w2."
+  rejects ["Kind w2 itype."]
+    "Inductive Type w : itype by ; mk : w2."
     "does not return" ;
-  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
-    "Inductive Type nat : type by ; z : nat ; s : nat -> nat."
+  rejects ["Inductive Type nat : itype by ; z : nat ; s : nat -> nat."]
+    "Inductive Type nat : itype by ; z : nat ; s : nat -> nat."
     "already exists" ;
   rejects []
-    "Inductive Type w : type by ; mk : B -> w."
+    "Inductive Type w : itype by ; mk : !B -> w."
     "not a parameter" ;
   rejects []
-    "Inductive Type both : type -> type -> type by ; mk : A -> both A A."
+    "Inductive Type both : itype -> itype -> itype by ; mk : !A -> both !A !A."
     "distinct" ;
-  rejects ["Kind nat type."]
-    "Inductive Type nat : type by ; z : nat ; s : nat -> nat."
+  rejects ["Kind nat itype."]
+    "Inductive Type nat : itype by ; z : nat ; s : nat -> nat."
     "already exists" ;
   rejects []
-    "Inductive Type nat : type by ; z : nat ; z : nat."
+    "Inductive Type nat : itype by ; z : nat ; z : nat."
     "Duplicate" ;
   rejects []
-    "Inductive Type nat : type, nat : type by ; z : nat."
+    "Inductive Type nat : itype, nat : itype by ; z : nat."
     "Duplicate" ;
-  rejects ["Kind w type."; "Type z w."]
-    "Inductive Type nat : type by ; z : nat."
+  rejects ["Kind w itype."; "Type z w."]
+    "Inductive Type nat : itype by ; z : nat."
     "already exists" ;
   rejects []
-    "Inductive Type list : type -> type by ; nil : list A ; cons : A -> list A -> list A."
+    "Inductive Type list : itype -> itype by ; nil : list !A ; cons : !A -> list !A -> list !A."
     "already exists" ;
-  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+  rejects ["Inductive Type nat : itype by ; z : nat ; s : nat -> nat."]
     "Type j nat."
     "fixed constructors" ;
-  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+  rejects ["Inductive Type nat : itype by ; z : nat ; s : nat -> nat."]
     "Type f nat -> nat."
     "fixed constructors" ;
-  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
-    "Inductive Type w : type by ; mk : nat."
+  rejects ["Inductive Type nat : itype by ; z : nat ; s : nat -> nat."]
+    "Inductive Type w : itype by ; mk : nat."
     "does not return" ;
+  rejects []
+    "Inductive Type nat : type by ; z : nat."
+    "result kind itype" ;
+  rejects []
+    "Inductive Type lst : itype -> itype by ; lnil : lst A."
+    "expects kind itype" ;
   with_session begin fun () ->
     assert_ok (fst (process_command "Module M.")) ;
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
     assert_error_contains (process_command "Type j nat.")
       "fixed constructors"
   end
@@ -1502,11 +1508,11 @@ let test_inductive_type_junk_import () =
   with_session begin fun () ->
     Source.add_virtual "main.thm" "" ;
     Source.add_virtual "a.thm" {|
-Kind w type.
+Kind w itype.
 Type c w.
 |} ;
     Source.add_virtual "b.thm" {|
-Inductive Type w : type by
+Inductive Type w : itype by
 ; z : w
 ; s : w -> w.
 |} ;
@@ -1522,7 +1528,7 @@ Inductive Type w : type by
   end
 
 let nats_source = {|
-Inductive Type nat : type by
+Inductive Type nat : itype by
 ; z : nat
 ; s : nat -> nat.
 Theorem szz : s z = s z.
@@ -1556,7 +1562,7 @@ let test_inductive_type_show_module () =
   with_session begin fun () ->
     assert_ok (fst (process_command "Module M.")) ;
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
     assert_ok (fst (process_command "End M.")) ;
     let (_, msgs) = process_command "Show Module M." in
     let texts = system_messages msgs in
@@ -1571,11 +1577,11 @@ let test_inductive_type_module_collision () =
   with_session begin fun () ->
     assert_ok (fst (process_command "Module A.")) ;
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
     assert_ok (fst (process_command "End A.")) ;
     assert_ok (fst (process_command "Module B.")) ;
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
     assert_ok (fst (process_command "End B.")) ;
     assert_ok (fst (process_command "Import Module A.")) ;
     let (status, _) = process_command "Import Module B." in
@@ -1586,7 +1592,7 @@ let test_inductive_type_module_collision () =
 let test_induction_on_ident () =
   with_session begin fun () ->
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
     assert_ok (fst (process_command
       "Define my_nat : nat -> prop by ; my_nat z ; my_nat (s X) := my_nat X.")) ;
     assert_ok (fst (process_command
@@ -1619,7 +1625,7 @@ let test_induction_on_ident () =
 let test_induction_on_ident_empty_and_undo () =
   with_session begin fun () ->
     let decl =
-      "Inductive Type void : type by."
+      "Inductive Type void : itype by."
     in
     assert_ok (fst (process_command decl)) ;
     assert_ok (fst (process_command "#back.")) ;
@@ -1640,27 +1646,27 @@ let test_induction_on_ident_errors () =
       assert_error_contains (process_command "induction on x.") needle
     end
   in
-  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+  rejects ["Inductive Type nat : itype by ; z : nat ; s : nat -> nat."]
     "Theorem t : forall y, y = z." "No forall-bound variable" ;
   rejects ["Kind w type."; "Type c w."]
     "Theorem t : forall x, x = c." "not an inductive type" ;
   rejects ["Kind nat type."]
     "Theorem t : nabla (x:nat), true." "nabla" ;
-  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+  rejects ["Inductive Type nat : itype by ; z : nat ; s : nat -> nat."]
     "Theorem t : forall (x:nat), forall (x:nat), x = x." "Ambiguous" ;
-  rejects ["Inductive Type nat : type by ; z : nat ; s : nat -> nat."]
+  rejects ["Inductive Type nat : itype by ; z : nat ; s : nat -> nat."]
     "Theorem t : (forall (x:nat), true) /\\ (forall (x:nat), true)."
     "Expecting 2 induction arguments but got 1" ;
   with_session begin fun () ->
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
     assert_ok (fst (process_command "Theorem t : forall (x:nat), x = x.")) ;
     assert_error_contains (process_command "induction on x x.")
       "Expecting 1 induction arguments but got 2"
   end ;
   with_session begin fun () ->
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
     assert_ok (fst (process_command
       "Theorem t : (forall (x:nat), true) /\\ (forall (y:nat), true).")) ;
     assert_error_contains (process_command "induction on x x.")
@@ -1668,7 +1674,7 @@ let test_induction_on_ident_errors () =
   end ;
   with_session begin fun () ->
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
     Alcotest.check Alcotest.bool "printed form rejected" true
       (Result.is_error
          (fst (process_command
@@ -1678,9 +1684,10 @@ let test_induction_on_ident_errors () =
 let test_induction_on_ident_crossing_nabla () =
   with_session begin fun () ->
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "Kind name type.")) ;
     assert_ok (fst (process_command
-      "Theorem tn : nabla (y:nat), forall x, x = z \\/ exists u, x = s u.")) ;
+      "Theorem tn : nabla (y:name), forall x, x = z \\/ exists u, x = s u.")) ;
     assert_ok (fst (process_command "IH : induction on x.")) ;
     assert_ok (fst (process_command "intros !n1 !X Hx.")) ;
     assert_ok (fst (process_command "case Hx (keep).")) ;
@@ -1695,7 +1702,7 @@ let test_inductive_type_module_import () =
   with_session begin fun () ->
     assert_ok (fst (process_command "Module Nats.")) ;
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
     assert_ok (fst (process_command "End Nats.")) ;
     assert_ok (fst (process_command "Import Module M = Nats.")) ;
     assert_ok (fst (process_command
@@ -1713,10 +1720,10 @@ let test_inductive_type_module_import () =
 let test_inductive_type_module_param () =
   with_session begin fun () ->
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
-    assert_ok (fst (process_command "Module Wrap[P].")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
+    assert_ok (fst (process_command "Module Wrap[!P].")) ;
     assert_ok (fst (process_command
-      "Inductive Type wrap : type by ; mk : P -> wrap.")) ;
+      "Inductive Type wrap : itype by ; mk : !P -> wrap.")) ;
     assert_ok (fst (process_command "End Wrap.")) ;
     assert_ok (fst (process_command "Import Module W = Wrap[nat].")) ;
     assert_ok (fst (process_command "Theorem t : exists w, w = W.mk z.")) ;
@@ -1728,7 +1735,7 @@ let test_inductive_type_module_param () =
 let test_inductive_type_duplicate_import () =
   with_session begin fun () ->
     let decl = {|
-Inductive Type nat : type by
+Inductive Type nat : itype by
 ; z : nat
 ; s : nat -> nat.
 |} in
@@ -1749,7 +1756,7 @@ Inductive Type nat : type by
 let test_induction_on_idents_conjuncts () =
   with_session begin fun () ->
     assert_ok (fst (process_command
-      "Inductive Type even : type, odd : type by ; ez : even ; so : odd -> even ; se : even -> odd.")) ;
+      "Inductive Type even : itype, odd : itype by ; ez : even ; so : odd -> even ; se : even -> odd.")) ;
     assert_ok (fst (process_command
       "Theorem even_odd : (forall x, x = ez \\/ exists y, x = so y) /\\ (forall x, exists y, x = se y).")) ;
     let (status, msgs) = process_command "IH IH1 : induction on x x." in
@@ -1777,7 +1784,7 @@ let test_induction_on_idents_conjuncts () =
 let test_case_on_inductive_var () =
   with_session begin fun () ->
     assert_ok (fst (process_command
-      "Inductive Type even : type, odd : type by ; ez : even ; so : odd -> even ; se : even -> odd.")) ;
+      "Inductive Type even : itype, odd : itype by ; ez : even ; so : odd -> even ; se : even -> odd.")) ;
     assert_ok (fst (process_command
       "Theorem odd_cases : forall x, exists y, x = se y.")) ;
     assert_ok (fst (process_command "intros !X.")) ;
@@ -1808,15 +1815,20 @@ let test_case_on_var_errors () =
       "not an inductive type"
   end ;
   with_session begin fun () ->
-    assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
-    assert_ok (fst (process_command "Theorem t : nabla (y:nat), true.")) ;
+    assert_ok (fst (process_command "Kind w type.")) ;
+    assert_ok (fst (process_command "Theorem t : nabla (y:w), true.")) ;
     assert_ok (fst (process_command "intros !n1.")) ;
     assert_error_contains (process_command "case n1.") "nominal"
   end ;
   with_session begin fun () ->
     assert_ok (fst (process_command
-      "Inductive Type nat : type by ; z : nat ; s : nat -> nat.")) ;
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
+    assert_error_contains (process_command "Theorem t : nabla (y:nat), true.")
+      "itype"
+  end ;
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat.")) ;
     assert_ok (fst (process_command "Theorem t : forall (x:nat), x = x.")) ;
     assert_ok (fst (process_command "intros !X.")) ;
     assert_error_contains (process_command "case Z.")
@@ -1826,9 +1838,9 @@ let test_case_on_var_errors () =
 let test_builtin_list_inductive () =
   with_session begin fun () ->
     assert_ok (fst (process_command
-      "Define my_list : list A -> prop by ; my_list nil ; my_list (X :: Y) := my_list Y.")) ;
+      "Define my_list : list !A -> prop by ; my_list nil ; my_list (X :: Y) := my_list Y.")) ;
     assert_ok (fst (process_command
-      "Theorem list_charac[A] : forall (x : list A), my_list x.")) ;
+      "Theorem list_charac[!A] : forall (x : list !A), my_list x.")) ;
     assert_ok (fst (process_command "IH : induction on x.")) ;
     assert_ok (fst (process_command "intros !X Hx.")) ;
     assert_ok (fst (process_command "case Hx (keep).")) ;
@@ -1839,7 +1851,7 @@ let test_builtin_list_inductive () =
     assert_ok (fst (process_command "apply IH to H1.")) ;
     assert_ok (fst (process_command "search.")) ;
     assert_ok (fst (process_command
-      "Theorem tl[A] : forall (x : list A), x = nil \\/ exists y z, x = y :: z.")) ;
+      "Theorem tl[!A] : forall (x : list !A), x = nil \\/ exists y z, x = y :: z.")) ;
     assert_ok (fst (process_command "intros !X.")) ;
     assert_ok (fst (process_command "case X.")) ;
     assert_ok (fst (process_command "-")) ;
@@ -1851,10 +1863,10 @@ let test_builtin_list_inductive () =
 
 let test_builtin_list_sealed () =
   with_session begin fun () ->
-    assert_ok (fst (process_command "Type nil list A.")) ;
-    assert_error_contains (process_command "Type j list A.")
+    assert_ok (fst (process_command "Type nil list !A.")) ;
+    assert_error_contains (process_command "Type j list !A.")
       "fixed constructors" ;
-    assert_error_contains (process_command "Type f A -> list A.")
+    assert_error_contains (process_command "Type f !A -> list !A.")
       "fixed constructors"
   end ;
   with_session begin fun () ->
@@ -1868,6 +1880,155 @@ module junk.
 |} ;
     assert_error_contains (process_command "Specification \"junk\".")
       "fixed constructors"
+  end
+
+let test_itype_soundness_positive () =
+  let ok cmds =
+    List.iter (fun c -> assert_ok (fst (process_command c))) cmds
+  in
+  with_session begin fun () ->
+    ok [
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat." ;
+      "Kind tm type." ;
+      "Type a tm." ;
+      "Kind foo itype." ;
+      "Kind box itype -> type." ;
+      "Type bn nat -> box nat." ;
+      "Type bt tm -> box tm." ;
+      "Theorem f[!A] : forall (x : !A), x = x." ;
+      "intros." ; "search." ;
+      "Theorem use_f : z = z /\\ a = a." ;
+      "split." ;
+      "-" ; "apply f[nat] with x = z." ; "search." ;
+      "-" ; "apply f[tm] with x = a." ; "search." ;
+      "Theorem ho_nom : nabla (g : nat -> tm), g z = g z." ;
+      "intros." ; "search." ;
+      "Define fresh : A -> !B -> prop by ; nabla x, fresh x Z." ;
+      "Theorem use_fresh : nabla (x : tm), fresh x z." ;
+      "intros." ; "search." ;
+      "Theorem list_both : forall (l1 : list nat) (l2 : list o), l1 = l1 /\\ l2 = l2." ;
+      "intros." ; "search." ;
+      "Theorem list_mem_nat : member z (z :: nil)." ;
+      "search." ;
+    ]
+  end
+
+let test_itype_soundness_negative () =
+  let ok cmds =
+    List.iter (fun c -> assert_ok (fst (process_command c))) cmds
+  in
+  let setup_nat () =
+    ok [
+      "Inductive Type nat : itype by ; z : nat ; s : nat -> nat." ;
+      "Define my_nat : nat -> prop by ; my_nat z ; my_nat (s X) := my_nat X." ;
+      "Kind tm type." ;
+      "Type a tm." ;
+    ]
+  in
+  (* Surface nominal of itype *)
+  with_session begin fun () ->
+    setup_nat () ;
+    assert_ok (fst (process_command "Theorem bad : false.")) ;
+    assert_error_contains (process_command "assert my_nat n1 -> false.") "itype"
+  end ;
+  (* nabla over itype *)
+  with_session begin fun () ->
+    setup_nat () ;
+    assert_error_contains (process_command "Theorem t : nabla (x : nat), true.")
+      "itype"
+  end ;
+  (* nabla in Define head over itype *)
+  with_session begin fun () ->
+    setup_nat () ;
+    assert_error_contains
+      (process_command "Define p : nat -> prop by ; nabla x, p x.")
+      "itype"
+  end ;
+  (* Higher-order nominal with itype target *)
+  with_session begin fun () ->
+    setup_nat () ;
+    assert_error_contains
+      (process_command "Theorem t : nabla (f : tm -> nat), true.")
+      "itype"
+  end ;
+  with_session begin fun () ->
+    setup_nat () ;
+    assert_ok (fst (process_command "Theorem t : false.")) ;
+    assert_error_contains
+      (process_command "assert my_nat (n1 a) -> false.")
+      "itype"
+  end ;
+  (* Spec-logic pi over itype *)
+  with_session begin fun () ->
+    setup_nat () ;
+    ok ["Type p nat -> o."] ;
+    assert_error_contains
+      (process_command "Theorem bad_pi : {pi x : nat\\ p x => p x}.")
+      "itype"
+  end ;
+  (* Builtin list is itype *)
+  with_session begin fun () ->
+    ok ["Kind tm type."] ;
+    assert_error_contains
+      (process_command "Theorem bad_list : nabla (x : list tm), true.")
+      "itype"
+  end ;
+  (* Polymorphic !A cannot form nabla *)
+  with_session begin fun () ->
+    assert_ok (fst (process_command
+      "Theorem nonempty[!A] : (forall (x : !A), false) -> false.")) ;
+    assert_ok (fst (process_command "intros H.")) ;
+    assert_error_contains
+      (process_command "assert nabla (x : !A), false.")
+      "itype"
+  end ;
+  (* Polymorphic A (type) cannot instantiate with nat (explicit & implicit) *)
+  with_session begin fun () ->
+    setup_nat () ;
+    ok [
+      "Axiom ne[A] : (forall (x : A), false) -> false." ;
+      "Theorem use_exp : (forall (x : nat), false) -> false." ;
+      "intros H." ;
+    ] ;
+    assert_error_contains (process_command "apply ne[nat] to H.") "itype" ;
+    assert_error_contains (process_command "apply ne to H.") "itype"
+  end ;
+  (* Define is_nom : A -> prop rejects nat *)
+  with_session begin fun () ->
+    setup_nat () ;
+    ok ["Define is_nom : A -> prop by ; nabla x, is_nom x."] ;
+    assert_ok (fst (process_command "Theorem t : true.")) ;
+    assert_error_contains (process_command "assert is_nom z.") "itype" ;
+    assert_error_contains
+      (process_command "assert exists (x : nat), is_nom x.")
+      "itype"
+  end ;
+  (* Module M[A] rejects Import Module M[nat] *)
+  with_session begin fun () ->
+    setup_nat () ;
+    ok [
+      "Module M[A]." ;
+      "Theorem t : nabla (x : A), x = x." ;
+      "intros." ; "search." ;
+      "End M." ;
+    ] ;
+    assert_error_contains (process_command "Import Module M1 = M[nat].") "itype"
+  end ;
+  (* Module M[!A] rejects nabla (x : !A) *)
+  with_session begin fun () ->
+    ok ["Module M[!A]."] ;
+    assert_error_contains
+      (process_command "Theorem t : nabla (x : !A), x = x.")
+      "itype"
+  end ;
+  (* Mixed A and !A rejected in Theorem / Define *)
+  with_session begin fun () ->
+    assert_error_contains
+      (process_command "Theorem t[A] : forall (x : A) (y : !A), true.")
+      "both" ;
+    assert_error_contains
+      (process_command "Define d : A -> !A -> prop by ; d X Y.")
+      "both"
   end
 
 let tests = suite "thm" [
@@ -1960,4 +2121,8 @@ let tests = suite "thm" [
       test_builtin_list_inductive ;
     test_case "builtin list sealed"
       test_builtin_list_sealed ;
+    test_case "itype soundness positive"
+      test_itype_soundness_positive ;
+    test_case "itype soundness negative"
+      test_itype_soundness_negative ;
   ]

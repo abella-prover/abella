@@ -3,7 +3,7 @@
 %% Induction on a variable of the type synthesizes it as an
 %% antecedent, displayed as a sized type ascription.
 
-Inductive Type nat : type by
+Inductive Type nat : itype by
 ; z : nat
 ; s : nat -> nat.
 
@@ -26,15 +26,15 @@ IH : induction on x. intros !X Hx. case Hx (keep).
 
 %% Parameterized types
 
-Inductive Type lst : type -> type by
-; lnil : lst A
-; cons : A -> lst A -> lst A.
+Inductive Type lst : itype -> itype by
+; lnil : lst !A
+; cons : !A -> lst !A -> lst !A.
 
-Define my_list : lst A -> prop by
+Define my_list : lst !A -> prop by
 ; my_list lnil
 ; my_list (cons X Y) := my_list Y.
 
-Theorem list_charac[A] : forall (x : lst A), my_list x.
+Theorem list_charac[!A] : forall (x : lst !A), my_list x.
 IH : induction on x. intros !X Hx. case Hx (keep).
 - search.
 - H1 => apply IH to H1. search.
@@ -50,7 +50,7 @@ IH : induction on x. intros !X Hx. case Hx (keep).
 
 %% Mutually inductive types
 
-Inductive Type even : type, odd : type by
+Inductive Type even : itype, odd : itype by
 ; ez : even
 ; so : odd -> even
 ; se : even -> odd.

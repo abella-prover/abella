@@ -7,7 +7,7 @@ Define ctx : olist -> prop by
 ; nabla x, ctx (of x T :: G) := ctx G
 .
 
-Define fresh : A -> B -> prop by
+Define fresh : A -> !B -> prop by
   nabla x, fresh x X.
 
 Define name : A -> prop by

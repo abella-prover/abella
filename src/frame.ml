@@ -149,6 +149,9 @@ end
 module Checks = Checks.Make (Env)
 module Typing = Typing.Make (Env)
 
+let is_itype = Typing.is_itype
+let kind_of = Typing.kind_of
+
 let all_params stack =
   List.flatten_map (fun fr -> fr.params) (List.rev stack)
 
@@ -629,21 +632,23 @@ let reconstruct_frame_decls (fr : frame) =
 (** Pervasive signature *)
 
 let pervasive_sign =
-  let aty = tybase (Tygenvar "A") in
-  let alistty = tybase (atyapp (atybase "list") aty) in
+  let iaty = tybase (Tygenvar "!A") in
+  let ialistty = tybase (atyapp (atybase "list") iaty) in
   let ktable =
     List.fold_left (fun ktable (id, knd) -> Itab.add id knd ktable)
       Itab.empty
-      [(Reserved.o, Knd 0); ("list", Knd 1); (Reserved.prop, Knd 0)]
+      [(Reserved.o, Knd ([], KType));
+       ("list", Knd ([KItype], KItype));
+       (Reserved.prop, Knd ([], KType))]
   in
   let ctable =
     List.fold_left (fun ctable (id, pty) -> Itab.add id {pty ; how=`declared} ctable)
       Itab.empty
-      [(Reserved.pi,     {vars=["A"]; ty=tyarrow [tyarrow [aty] oty] oty}) ;
-       (Reserved.imp,     {vars=[];    ty=tyarrow [oty; oty] oty}) ;
-       (Reserved.amp,      {vars=[];    ty=tyarrow [oty; oty] oty}) ;
-       (Reserved.cons,   {vars=["A"]; ty=tyarrow [aty; alistty] alistty}) ;
-       (Reserved.nil,    {vars=["A"]; ty=alistty}) ]
+      [(Reserved.pi,   {vars=["!A"]; ty=tyarrow [tyarrow [iaty] oty] oty}) ;
+       (Reserved.imp,  {vars=[];     ty=tyarrow [oty; oty] oty}) ;
+       (Reserved.amp,  {vars=[];     ty=tyarrow [oty; oty] oty}) ;
+       (Reserved.cons, {vars=["!A"]; ty=tyarrow [iaty; ialistty] ialistty}) ;
+       (Reserved.nil,  {vars=["!A"]; ty=ialistty}) ]
   in
   (ktable, ctable)
 
@@ -685,7 +690,7 @@ let empty =
   }]
 
 let initial =
-  let ty_a = tybase (Tygenvar "A") in
+  let ty_a = tybase (Tygenvar "!A") in
   let ty_list_a = tybase (Tycons ("list", [ty_a])) in
   let ty_member = tyarrow [ty_a ; ty_list_a] propty in
   let cons_c = const Reserved.cons (tyarrow [ty_a ; ty_list_a] ty_list_a) in
@@ -705,7 +710,7 @@ let initial =
   } in
   let member_def = {
     flavor = Inductive ;
-    typarams = ["A"] ;
+    typarams = ["!A"] ;
     mutual = Itab.singleton Reserved.member ty_member ;
     clauses = [cl_nil ; cl_cons] ;
   } in
@@ -718,7 +723,7 @@ let initial =
     condition = [guard_l] ;
   } in
   let list_decl = {
-    tycons = [("list", Knd 1, ["list#0"])] ;
+    tycons = [("list", Knd ([KItype], KItype), ["!list#0"])] ;
     ctors = [
       (Reserved.nil, ty_list_a) ;
       (Reserved.cons, tyarrow [ty_a ; ty_list_a] ty_list_a) ;

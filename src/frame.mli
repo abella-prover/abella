@@ -80,6 +80,8 @@ val sign_to_tys : Typing.sign -> ty list
 (** {1 Lookups} *)
 
 val get_kind : stack -> id -> knd option
+val is_itype : stack -> tycons -> bool
+val kind_of : stack -> ty -> base_knd
 val get_const : stack -> id -> centry option
 val get_def : stack -> id -> def option
 val get_inductive : stack -> id -> inductive_decl option

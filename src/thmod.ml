@@ -148,7 +148,7 @@ let rec map_ty r (Ty (args, aty)) =
 and map_aty r = function
   | Tygenvar v -> Tygenvar (r.Ren.tyvar v)
   | Typtr {contents=TT ty} -> Typtr (ref (TT (map_ty r ty)))
-  | Typtr {contents=TV (v, o, s)} -> Typtr (ref (TV (r.tyvar v, o, s)))
+  | Typtr {contents=TV (v, o, k, s)} -> Typtr (ref (TV (r.tyvar v, o, k, s)))
   | Tycons (name, args) ->
       Tycons (r.tycons name, List.map (map_ty r) args)
 
@@ -348,27 +348,28 @@ let prefix_renamer ~alias ~const_ids ~kind_ids ~lemma_ids () =
         tyvar = (fun name -> name) ;
       }
 
-let fresh_tyvar_names count used =
+let fresh_tyvar_names typarams used =
+  let used_stems = List.map tyvar_stem used in
   let next = ref 1 in
-  let pick () =
+  let pick is_it =
     let rec spin i =
-      let name = "A" ^ string_of_int i in
-      if List.mem name used then spin (i + 1)
+      let stem = "A" ^ string_of_int i in
+      if List.mem stem used_stems then spin (i + 1)
       else begin
         next := i + 1 ;
-        name
+        if is_it then "!" ^ stem else stem
       end
     in
     spin !next
   in
-  List.init count (fun _ -> pick ())
+  List.map (fun p -> pick (is_itype_tyvar p)) typarams
 
 let alpha_rename_decl ~avoid comp =
   match typarams_of_compiled comp with
   | [] -> comp
   | typarams ->
       let used = List.unique (avoid @ tyvars_of_compiled comp @ typarams) in
-      let fresh = fresh_tyvar_names (List.length typarams) used in
+      let fresh = fresh_tyvar_names typarams used in
       let pairs = List.combine typarams fresh in
       let rename name =
         match List.assoc_opt name pairs with
@@ -389,6 +390,9 @@ let tyvar_subst params args =
 let scheme_matches ~key_params ~key_ty ~value_params ~value_ty =
   List.length key_params = List.length value_params &&
   List.exists begin fun perm ->
+    List.for_all2
+      (fun p v -> tyvar_base_knd p = tyvar_base_knd v)
+      key_params perm &&
     let subst =
       List.map2
         (fun param value -> (param, tybase (Tygenvar value)))
@@ -400,6 +404,9 @@ let scheme_matches ~key_params ~key_ty ~value_params ~value_ty =
 let statements_match ~key_params ~key_stmt ~value_params ~value_stmt =
   List.length key_params = List.length value_params &&
   List.exists begin fun perm ->
+    List.for_all2
+      (fun p v -> tyvar_base_knd p = tyvar_base_knd v)
+      key_params perm &&
     let subst =
       List.map2
         (fun param value -> (param, tybase (Tygenvar value)))
@@ -696,6 +703,9 @@ let can_merge_define stack flavor typarams idtys clauses =
           Itab.cardinal def.mutual = List.length idtys &&
           List.for_all (fun (id, _) -> Itab.mem id def.mutual) idtys &&
           List.exists begin fun perm ->
+            List.for_all2
+              (fun p v -> tyvar_base_knd p = tyvar_base_knd v)
+              typarams perm &&
             let subst =
               List.map2
                 (fun param value -> (param, tybase (Tygenvar value)))
@@ -842,6 +852,19 @@ let import_module ~(load : modname:string -> artifact) stack mi =
   if List.length args <> List.length tmpl.params then
     failwithf "Module %s expects %d type arguments but got %d"
       tmpl.name (List.length tmpl.params) (List.length args) ;
+  List.iter2 begin fun param arg ->
+    Frame.Typing.kind_check stack arg ;
+    let ak = Frame.kind_of stack arg in
+    let pk = tyvar_base_knd param in
+    if not (subknd ak pk) then
+      failwithf
+        "Type argument %s has kind %s, but parameter %s of module %s \
+         has kind %s"
+        (ty_to_string arg)
+        (String.lowercase_ascii (base_knd_to_string ak))
+        param tmpl.name
+        (String.lowercase_ascii (base_knd_to_string pk))
+  end tmpl.params args ;
   let source_decls = Frame.reconstruct_decls tmpl in
   let renamer =
     prefix_renamer ~alias:mi.alias

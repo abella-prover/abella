@@ -706,4 +706,27 @@ let tests =
         (fun () ->
            assert_rejected "Theorem first : true, second : false, .") ;
 
+      test_case "itype kinds and !A type variables"
+        (fun () ->
+           assert_top_pprint "Kind foo IType" "Kind foo itype." ;
+           assert_top_pprint "Kind pair IType -> Type -> IType"
+             "Kind pair itype -> type -> itype." ;
+           assert_inductive_type
+             "Inductive Type nat : itype by ; z : nat ; s : nat -> nat."
+             ["nat"] ["z"; "s"] ;
+           assert_inductive_type
+             "Inductive Type lst : itype -> itype by ; lnil : lst !A ; cons : !A -> lst !A -> lst !A."
+             ["lst"] ["lnil"; "cons"] ;
+           assert_top_pprint
+             "Theorem t [!A,B] : \nforall x y, x = x"
+             "Theorem t[!A, B] : forall (x : !A) (y : B), x = x." ;
+           assert_top_pprint
+             "Define d : (list !A) -> prop by \nd nil"
+             "Define d : list !A -> prop by ; d nil." ;
+           assert_module "Module M[!A, B]." "M" ["!A"; "B"] ;
+           assert_command_pprint "apply t[!A,nat]" "apply t[!A, nat]." ;
+           assert_rejected "Theorem t[!a] : true." ;
+           assert_rejected "Type f !a -> !a." ;
+           assert_rejected "Module M[A, !A].") ;
+
     ]

@@ -20,7 +20,7 @@ let test_initial () =
 
 let test_push_pop_and_lookup () =
   let st = Frame.initial in
-  let st = Frame.add_kind st ["nat"] (Knd 0) in
+  let st = Frame.add_kind st ["nat"] (Knd ([], KType)) in
   let nat_ty = tybase (atybase "nat") in
   let st = Frame.add_type st ["z"] [] nat_ty in
   let st = Frame.push_module st "M" ["T"] in
@@ -52,11 +52,11 @@ let test_push_pop_and_lookup () =
 
 let test_no_shadowing () =
   let st = Frame.initial in
-  let st = Frame.add_kind st ["nat"] (Knd 0) in
+  let st = Frame.add_kind st ["nat"] (Knd ([], KType)) in
   let st = Frame.push_module st "M" ["T"] in
   Alcotest.check_raises "kind shadowing rejected"
     (Failure "Type constructor nat shadows a declaration in an enclosing module")
-    (fun () -> ignore (Frame.add_kind st ["nat"] (Knd 0))) ;
+    (fun () -> ignore (Frame.add_kind st ["nat"] (Knd ([], KType)))) ;
   Alcotest.check_raises "param shadowing rejected"
     (Failure "Module parameter T shadows an enclosing parameter")
     (fun () -> ignore (Frame.push_module st "Inner" ["T"])) ;

@@ -74,6 +74,7 @@ export const abellaKeywords = {
     "true",
   ],
   sig: [
+    "itype",
     "kind",
     "type",
   ],
@@ -129,6 +130,7 @@ export const allAbellaKeywords = [
   "induction",
   "inst",
   "intros",
+  "itype",
   "keep",
   "kind",
   "left",

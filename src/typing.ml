@@ -85,6 +85,9 @@ type umetaterm =
 let ids_to_fresh_tyctx ids =
   List.map (fun id -> (id, fresh_tyvar ())) ids
 
+let ids_to_fresh_nominal_tyctx ids =
+  List.map (fun id -> (id, fresh_tyvar ~knd:KType ())) ids
+
 let tyctx_to_ctx tyctx =
   List.map (fun (id, ty) -> (id, const id ty)) tyctx
 
@@ -135,24 +138,64 @@ let lookup_type (ktable, _) id =
 
 (** Constants *)
 
-let kind_check sign ty =
+let check_no_mixed_tyvar_kinds tyvars =
+  let seen = Hashtbl.create 13 in
+  List.iter begin fun v ->
+    let stem = tyvar_stem v in
+    let knd = tyvar_base_knd v in
+    match Hashtbl.find_opt seen stem with
+    | None -> Hashtbl.add seen stem (v, knd)
+    | Some (v', knd') when knd <> knd' ->
+        failwithf
+          "Type variable %s cannot be used as both %s (type) and %s (itype)"
+          stem
+          (if knd = KType then v else v')
+          (if knd = KItype then v else v')
+    | Some _ -> ()
+  end (List.unique tyvars)
+
+let kind_of_with lookup_type ty =
+  let Ty (_, target) = observe_ty ty in
+  match target with
+  | Tycons (c, _) -> knd_result (lookup_type c)
+  | Tygenvar v -> tyvar_base_knd v
+  | Typtr {contents = TV (_, _, k, _)} -> k
+  | Typtr {contents = TT _} ->
+      [%bug] "kind_of_with: unexpected bound type pointer"
+
+let kind_check_with lookup_type ty =
   let rec aux ty =
     match observe_ty ty with
-    | Ty(tys, aty) ->
-       List.iter aux tys;
-       match aty with
-       | Tygenvar _
-       | Typtr {contents = TV _} -> ()
-       | Tycons(cty,args) ->
-          let knd = lookup_type sign cty in
-          let arity = karity knd in
-          let nargs = List.length args in
-          if not (nargs = arity) then
-            failwithf "%s expects %i arguments but has %i" cty arity nargs ;
-          List.iter aux args
-       | Typtr {contents = TT _} ->
-           [%bug] "kind_check: unexpected bound type pointer"
-  in aux (observe_ty ty)
+    | Ty (tys, aty) ->
+        List.iter aux tys ;
+        match aty with
+        | Tygenvar _
+        | Typtr {contents = TV _} -> ()
+        | Tycons (cty, args) ->
+            let knd = lookup_type cty in
+            let expected = knd_args knd in
+            let arity = List.length expected in
+            let nargs = List.length args in
+            if not (nargs = arity) then
+              failwithf "%s expects %i arguments but has %i" cty arity nargs ;
+            List.iter aux args ;
+            List.iter2 begin fun ek arg ->
+              let ak = kind_of_with lookup_type arg in
+              if not (subknd ak ek) then
+                failwithf
+                  "Type %s has kind %s, but %s expects kind %s"
+                  (ty_to_string arg)
+                  (String.lowercase_ascii (base_knd_to_string ak))
+                  cty
+                  (String.lowercase_ascii (base_knd_to_string ek))
+            end expected args
+        | Typtr {contents = TT _} ->
+            [%bug] "kind_check: unexpected bound type pointer"
+  in
+  aux (observe_ty ty)
+
+let kind_check sign ty =
+  kind_check_with (lookup_type sign) ty
 
 let kind_check_poly (ktable,ctable) {ty ; _} =
   kind_check (ktable,ctable) ty
@@ -168,8 +211,11 @@ let eq_pty pty1 pty2 =
   let ids1, ty1 = pty1.vars, pty1.ty in
   let ids2, ty2 = pty2.vars, pty2.ty in
   List.length ids1 = List.length ids2 &&
+  List.for_all2 (fun v1 v2 -> tyvar_base_knd v1 = tyvar_base_knd v2) ids1 ids2 &&
   begin
-    let tyvars = List.map (fun _ -> Term.fresh_tyvar ()) ids1 in
+    let tyvars =
+      List.map (fun id -> Term.fresh_tyvar ~knd:(tyvar_base_knd id) ()) ids1
+    in
     let sub1 = List.map2 (fun id ty -> (id,ty)) ids1 tyvars in
     let sub2 = List.map2 (fun id ty -> (id,ty)) ids2 tyvars in
     let ty1' = apply_sub_ty sub1 ty1 in
@@ -202,13 +248,18 @@ let get_typaram ty =
   iter_ty begin fun aty ->
     match aty with
     | Tygenvar v ->
-       if is_capital_name v then
+       if is_tyvar_name v then
          params := v::(!params)
     | _ -> ()
     end ty;
-  List.unique (List.rev !params)
+  let params = List.unique (List.rev !params) in
+  check_no_mixed_tyvar_kinds params ;
+  params
 
-let get_typarams tys = List.flatten_map get_typaram tys
+let get_typarams tys =
+  let params = List.flatten_map get_typaram tys in
+  check_no_mixed_tyvar_kinds params ;
+  params
 
 let add_consts ?typarams ?(how=`declared) sign idtys =
   let typarams = match typarams with
@@ -220,7 +271,11 @@ let add_consts ?typarams ?(how=`declared) sign idtys =
   add_poly_consts ~how sign idptys
 
 let freshen_ty {vars = ids ; ty} =
-  let sub = List.map (fun id -> (id, fresh_first_tyvar ~source:id ())) ids in
+  let sub =
+    List.map
+      (fun id -> (id, fresh_first_tyvar ~knd:(tyvar_base_knd id) ~source:id ()))
+      ids
+  in
   apply_sub_ty sub ty
 
 let lookup_centry (_, ctable) id =
@@ -282,7 +337,7 @@ let uterms_extract_if test ts =
   List.unique (List.flatten_map aux ts)
 
 let uterm_nominals_to_tyctx t =
-  ids_to_fresh_tyctx (uterms_extract_if is_nominal_name [t])
+  ids_to_fresh_nominal_tyctx (uterms_extract_if is_nominal_name [t])
 
 let uterm_to_term t =
   let rec aux t =
@@ -363,8 +418,14 @@ let replace_underscores head body =
 
 
 let generalize_tyvars t =
-  let tyvars = term_collect_tyvar_names t in
-  let tysub = List.map (fun id -> (id, tybase (Tygenvar id))) tyvars in
+  let tyvars = term_collect_tyvars t in
+  let names_and_subs =
+    List.map begin fun (id, knd) ->
+      let gen_name = if knd = KItype then "!" ^ id else id in
+      (gen_name, (id, tybase (Tygenvar gen_name)))
+    end tyvars
+  in
+  let (tyvars, tysub) = List.split names_and_subs in
   let t = term_map_on_tys (apply_sub_ty_tyvar tysub) t in
   (tyvars, t)
 
@@ -390,7 +451,7 @@ let umetaterm_extract_if test t =
   List.unique (aux t)
 
 let umetaterm_nominals_to_tyctx t =
-  ids_to_fresh_tyctx (umetaterm_extract_if is_nominal_name t)
+  ids_to_fresh_nominal_tyctx (umetaterm_extract_if is_nominal_name t)
 
 let umetaterm_to_metaterm ?sign:_ t =
   let rec aux t =
@@ -441,15 +502,59 @@ let check_meta_logic_quantification_type ty =
          failwith "Cannot quantify over type prop")
     ty
 
-let check_meta_quantification t =
+let check_nominal_ty ~is_itype ty =
+  let Ty (_, target) = observe_ty ty in
+  match target with
+  | Tycons (c, _) when is_itype c ->
+      failwithf
+        "Type %s has kind itype and cannot be inhabited by nominal constants"
+        (ty_to_string ty)
+  | Tygenvar v when tyvar_base_knd v = KItype ->
+      failwithf
+        "Type variable %s has kind itype and cannot be inhabited by nominal constants"
+        v
+  | Typtr {contents = TV (_, _, KItype, _)} ->
+      failwithf
+        "Type %s has kind itype and cannot be inhabited by nominal constants"
+        (ty_to_string ty)
+  | Tycons _ | Tygenvar _ | Typtr {contents = TV (_, _, KType, _)} -> ()
+  | Typtr {contents = TT _} ->
+      [%bug] "check_nominal_ty: unexpected bound type pointer"
+
+let check_pi_nominal ~is_itype ts =
+  ignore
+    (map_vars
+       (fun v ->
+          if v.name = Reserved.pi then
+            match observe_ty v.ty with
+            | Ty ([Ty ([tau], _)], _) ->
+                check_nominal_ty ~is_itype tau
+            | _ -> [%bug] "check_pi_nominal: unexpected type for pi")
+       ts)
+
+let constrain_pi_ktype ~is_itype ts =
+  let eqns = ref [] in
+  ignore
+    (map_vars
+       (fun v ->
+          if v.name = Reserved.pi then
+            match observe_ty v.ty with
+            | Ty ([Ty ([tau], _)], _) ->
+                eqns := (tau, fresh_tyvar ~knd:KType (), def_cinfo) :: !eqns
+            | _ -> [%bug] "constrain_pi_ktype: unexpected type for pi")
+       ts) ;
+  if !eqns <> [] then unify_constraints ~is_itype !eqns
+
+let check_meta_quantification ?(is_itype = fun _ -> false) t =
   let rec aux t =
     match t with
     | True | False | Eq _ | Obj _ | Pred _ -> ()
     | And(a, b) | Or(a, b) | Arrow(a, b) -> aux a; aux b
-    | Binding(_, tids, body) ->
-        List.iter
-          check_meta_logic_quantification_type
-          (List.map snd tids) ;
+    | Binding(binder, tids, body) ->
+        let tys = List.map snd tids in
+        List.iter check_meta_logic_quantification_type tys ;
+        if binder = Nabla then
+          List.iter (check_nominal_ty ~is_itype) tys ;
         aux body
   in
   aux t
@@ -546,25 +651,16 @@ module Make (Env : ENV) = struct
   let lookup_pty env id =
     (lookup_centry env id).pty
 
+  let is_itype env c =
+    match Env.get_kind env c with
+    | Some k -> knd_result k = KItype
+    | None -> false
+
+  let kind_of env ty =
+    kind_of_with (lookup_type env) ty
+
   let kind_check env ty =
-    let rec aux ty =
-      match observe_ty ty with
-      | Ty (tys, aty) ->
-          List.iter aux tys ;
-          match aty with
-          | Tygenvar _
-          | Typtr {contents = TV _} -> ()
-          | Tycons (cty, args) ->
-              let knd = lookup_type env cty in
-              let arity = karity knd in
-              let nargs = List.length args in
-              if not (nargs = arity) then
-                failwithf "%s expects %i arguments but has %i" cty arity nargs ;
-              List.iter aux args
-          | Typtr {contents = TT _} ->
-              [%bug] "kind_check: unexpected bound type pointer"
-    in
-    aux (observe_ty ty)
+    kind_check_with (lookup_type env) ty
 
   let kind_check_poly env {ty ; _} = kind_check env ty
 
@@ -665,11 +761,13 @@ module Make (Env : ENV) = struct
       | None -> eqns
       | Some exp_ty -> (exp_ty, ty, (get_pos t, CArg)) :: eqns
     in
-    unify_constraints eqns ;
+    unify_constraints ~is_itype:(is_itype env) eqns ;
     let ctx = ctx @ (tyctx_to_nominal_ctx nominal_tyctx) in
     let result = replace_term_vars ctx (uterm_to_term t) in
     (match partial_infer with
-     | None -> term_ensure_fully_inferred env result
+     | None ->
+         term_ensure_fully_inferred env result ;
+         check_pi_nominal ~is_itype:(is_itype env) [result]
      | Some _ -> ()) ;
     term_ensure_subordination (Env.get_sr env) result ;
     result
@@ -694,6 +792,19 @@ module Make (Env : ENV) = struct
     in
     let pi_form = get_pi_form cids imp_form in
     let result = type_uterm ~partial_infer:true env ~ctx:[] pi_form in
+    let rec peel_pis n t =
+      if n <= 0 then t
+      else
+        match observe (hnorm t) with
+        | App (pi, [abs]) when is_pi pi ->
+            begin match observe (hnorm abs) with
+            | Lam ([_], body) -> peel_pis (n - 1) body
+            | _ -> t
+            end
+        | _ -> t
+    in
+    let inner = peel_pis (List.length cids) result in
+    constrain_pi_ktype ~is_itype:(is_itype env) [inner] ;
     let result = generalize_tyvars result in
     let _ = check_pi_quantification [snd result] in
     begin match cname with
@@ -743,12 +854,13 @@ module Make (Env : ENV) = struct
           in
           (t, aeqns @ beqns)
       | UBinding (b, tids, body) ->
+          let knd = if b = Nabla then KType else KItype in
           let tids_concrete =
             List.map
               (fun (id, tyo) ->
                 (id, match tyo with
                   | Some ty -> ty
-                  | None -> fresh_tyvar ()))
+                  | None -> fresh_tyvar ~knd ()))
               tids
           in
           let tids = List.map (fun (id, ty) -> (id, Some ty)) tids_concrete in
@@ -770,12 +882,14 @@ module Make (Env : ENV) = struct
       @ nominal_tyctx
     in
     let (t, eqns) = infer_constraints env ~tyctx t in
-    unify_constraints eqns ;
+    unify_constraints ~is_itype:(is_itype env) eqns ;
     let ctx = ctx @ (tyctx_to_nominal_ctx nominal_tyctx) in
     let result = replace_metaterm_vars ctx (umetaterm_to_metaterm t) in
     metaterm_ensure_fully_inferred env result ;
     metaterm_ensure_subordination (Env.get_sr env) result ;
-    check_meta_quantification result ;
+    let is_it = is_itype env in
+    check_meta_quantification ~is_itype:is_it result ;
+    check_pi_nominal ~is_itype:is_it (collect_terms result) ;
     ensure_no_prop_equality result ;
     result
 
@@ -787,16 +901,16 @@ module Make (Env : ENV) = struct
     let cids = umetaterm_extract_if is_capital_name head in
     let capital_tyctx = ids_to_fresh_tyctx cids in
     let head_nominal_tyctx =
-      ids_to_fresh_tyctx (umetaterm_extract_if is_nominal_name head)
+      ids_to_fresh_nominal_tyctx (umetaterm_extract_if is_nominal_name head)
     in
     let body_nominal_tyctx =
-      ids_to_fresh_tyctx (umetaterm_extract_if is_nominal_name body)
+      ids_to_fresh_nominal_tyctx (umetaterm_extract_if is_nominal_name body)
     in
     let head_tyctx = capital_tyctx @ head_nominal_tyctx in
     let body_tyctx = capital_tyctx @ body_nominal_tyctx in
     let (head, eqns1) = infer_constraints env ~tyctx:head_tyctx head in
     let (body, eqns2) = infer_constraints env ~tyctx:body_tyctx body in
-    unify_constraints (eqns1 @ eqns2) ;
+    unify_constraints ~is_itype:(is_itype env) (eqns1 @ eqns2) ;
     let head_ctx =
       (tyctx_to_ctx capital_tyctx)
       @ (tyctx_to_nominal_ctx head_nominal_tyctx)
@@ -814,7 +928,10 @@ module Make (Env : ENV) = struct
     let sr = Env.get_sr env in
     metaterm_ensure_subordination sr rhead ;
     metaterm_ensure_subordination sr rbody ;
-    check_meta_quantification rbody ;
+    let is_it = is_itype env in
+    check_meta_quantification ~is_itype:is_it rhead ;
+    check_meta_quantification ~is_itype:is_it rbody ;
+    check_pi_nominal ~is_itype:is_it (collect_terms rhead @ collect_terms rbody) ;
     ensure_no_prop_equality rhead ;
     ensure_no_prop_equality rbody ;
     (rhead, rbody)

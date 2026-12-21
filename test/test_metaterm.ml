@@ -212,6 +212,18 @@ let tests =
            let t = Pred(p, Smaller 1) in
              assert_pprint_equal "head A B *" t) ;
 
+      test_case "Print hidden predicate"
+        (fun () ->
+           let natty = tybase (atybase "nat") in
+           let x = var Eigen "X" 0 natty in
+           let p =
+             const (hidden_name_for_tycon "nat")
+               (tyarrow [natty] propty) ^^ [x]
+           in
+             assert_pprint_equal "(X : nat) *" (Pred (p, Smaller 1)) ;
+             assert_pprint_equal "(X : nat) @" (Pred (p, Equal 1)) ;
+             assert_pprint_equal "(X : nat)" (Pred (p, Irrelevant))) ;
+
       test_case "Print object quantifier inside of predicate"
         (fun () ->
            let t = pred (uconst "prove" ^^

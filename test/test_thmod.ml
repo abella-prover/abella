@@ -414,6 +414,7 @@ End Keys.
         | CDefine _ -> Some "define"
         | CTheorem (_, _, _, Axiomatic) -> Some "axiom"
         | CTheorem _ -> Some "theorem"
+        | CInductiveType _ -> Some "inductive"
         | CImport _ | CClose _ | CSuspend _ -> None
       in
       let check_class label decl expected =

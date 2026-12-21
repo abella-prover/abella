@@ -112,6 +112,13 @@
     else
       Term.atybase id
 
+  let make_itype_tyvar pos id =
+    if Term.is_capital_name id then
+      "!" ^ id
+    else
+      error_report ~pos
+        "Type variable after '!' must begin with a capital letter: %s" id
+
   let cmdline_arg_one a =
     match String.split_on_char '=' a with
     | [a ; b] -> begin
@@ -143,13 +150,13 @@
          Module names must match [A-Z][A-Za-z0-9_]*." id
 
   let check_module_param ~pos id =
-    if not (Term.is_capital_name id) then
+    if not (Term.is_tyvar_name id) then
       error_report ~pos
         "Invalid module parameter %S.@\n\
          Module parameters must be type variables." id
 
   let check_module_params params =
-    match List.find_duplicate params with
+    match List.find_duplicate (List.map Term.tyvar_stem params) with
     | None -> ()
     | Some id -> error_report "Duplicate module parameter %s" id
 
@@ -173,11 +180,11 @@
 %token ALL AS BY FROM KEEP ON TO WITH
 
 /* Top-level and interactive commands */
-%token AXIOM BACK CLOSE CODEFINE DEFINE IMPORT QUERY QUIT RESET SET SHOW
+%token AXIOM BACK CLOSE CODEFINE DEFINE IMPORT INDUCTIVE QUERY QUIT RESET SET SHOW
 %token SPECIFICATION SSPLIT SUSPEND THEOREM
 
 /* Signature and module structure */
-%token ACCUM ACCUMSIG END KIND KKIND MODULE REND RMODULE SIG TTYPE TYPE
+%token ACCUM ACCUMSIG END ITYPE KIND KKIND MODULE REND RMODULE SIG TTYPE TYPE
 
 /* Symbols, operators, and punctuation */
 %token AMP AND AT BANG BAR BSLASH CARET CLAUSEEQ COLON COMMA CONS DEFEQ
@@ -239,6 +246,8 @@
 %type <Types.udef_clause list> one_defs
 %type <(string * Types.set_value) list> cmdline_flags
 %type <Types.qualid> qualid
+%type <Types.ind_arg list> induction_args
+%type <Types.ind_arg> induction_arg
 %type <string> item_name
 %type <Types.qualid Extensions.wpos> loc_qualid
 %type <string Extensions.wpos> loc_item
@@ -327,11 +336,17 @@ id:
   | WITNESS       { "witness" }
 
 /* Kind */
-knd:
+base_knd:
   | TYPE
-    {Term.kind 0}
-  | TYPE; RARROW; k=knd
-    {Term.kincr k}
+    { Term.KType }
+  | ITYPE
+    { Term.KItype }
+
+knd:
+  | b=base_knd
+    { Term.Knd ([], b) }
+  | b=base_knd; RARROW; k=knd
+    { Term.knd_arrow b k }
 
 /* Annotated ID */
 aid:
@@ -446,6 +461,8 @@ id_list:
 pty:
   | a=id
     { Term.tybase (id_to_aty a) }
+  | BANG; a=id
+    { Term.tybase (Term.Tygenvar (make_itype_tyvar $startpos(a) a)) }
   | q=QUALID
     { Term.tybase (Term.atybase (qualid_to_string q)) }
   | LPAREN; a=ty; RPAREN
@@ -454,6 +471,8 @@ pty:
 aty:
   | a=id
     { id_to_aty a }
+  | BANG; a=id
+    { Term.Tygenvar (make_itype_tyvar $startpos(a) a) }
   | q=QUALID
     { Term.atybase (qualid_to_string q) }
   | a=aty; b=pty
@@ -570,8 +589,8 @@ maybe_depth:
   | n=option(NUM) { n }
 
 pure_command:
-  | ht=hhint; IND; ON; ns=num_list; DOT
-    { Types.Induction(ns, ht) }
+  | ht=hhint; IND; ON; args=induction_args; DOT
+    { Types.Induction(args, ht) }
   | ht=hhint; COIND; DOT
     { Types.CoInduction(ht) }
   | hs=hspec; IMP
@@ -757,6 +776,15 @@ num_list:
   | ns=nonempty_list(NUM) { ns }
 
 %inline
+induction_args:
+  | args=nonempty_list(induction_arg) { args }
+
+%inline
+induction_arg:
+  | n=NUM { Types.Pos n }
+  | x=loc_id { Types.Var (deloc_id x) }
+
+%inline
 ewitnesses:
   | ews=separated_nonempty_list(COMMA, ewitness) { ews }
 
@@ -874,9 +902,15 @@ top_command:
   | com=common_command
     { Types.TopCommon(com) }
 
+loc_tyvar_id:
+  | x=loc_id
+    { x }
+  | BANG; x=loc_id
+    { { el = make_itype_tyvar (fst x.pos) x.el ; pos = ($startpos, snd x.pos) } }
+
 theorem_typarams:
   | { [ ] }
-  | LBRACK; vs=id_list; RBRACK
+  | LBRACK; vs=separated_nonempty_list(COMMA, loc_tyvar_id); RBRACK
     { List.map deloc_id vs }
 
 theorem_decl:
@@ -920,6 +954,12 @@ pure_top_command:
     { Types.Kind(List.map deloc_id tys, ki) }
   | TTYPE; cs=id_list; ty=ty; DOT
     { Types.Type(List.map deloc_id cs, ty) }
+  | INDUCTIVE; TTYPE;
+    tys=separated_nonempty_list(COMMA, x=loc_id; COLON; ki=knd {(deloc_id x, ki)});
+    BY; option(SEMICOLON);
+    cs=loption(separated_nonempty_list(SEMICOLON, c=loc_id; COLON; t=ty {(deloc_id c, t)}));
+    DOT
+    { Types.InductiveType(tys, cs) }
   | CLOSE; tys=aty_list; DOT
     { Types.Close(tys) }
   | SSPLIT; thm=loc_item;
@@ -949,7 +989,7 @@ module_source:
 
 module_params:
   | { [ ] }
-  | LBRACK; ps=separated_nonempty_list(COMMA, loc_id); RBRACK
+  | LBRACK; ps=separated_nonempty_list(COMMA, loc_tyvar_id); RBRACK
     { List.map (fun p ->
           check_module_param ~pos:(fst p.pos) p.el ;
           deloc_id p) ps }

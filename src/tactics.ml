@@ -23,7 +23,12 @@ let is_uninstantiated (x, vtm) =
 let inst_clause_types typarams clause =
   if typarams = [] then clause
   else
-    let sub = List.map (fun id -> (id, Term.fresh_first_tyvar ~source:id ())) typarams in
+    let sub =
+      List.map
+        (fun id ->
+          (id, Term.fresh_first_tyvar ~knd:(tyvar_base_knd id) ~source:id ()))
+        typarams
+    in
     term_map_on_tys (apply_sub_ty sub) clause
 
 let freshen_clause ~used ~sr ?(support=[]) clause =
@@ -406,22 +411,26 @@ let extract_terms_from_cpairs cpairs =
   | None -> []
   | Some pl -> List.fold_left (fun l (a,b) -> a::b::l) [] pl
 
-let try_left_unify_cpairs_fully_inferred ~used ~msg t1 t2 =
+let try_left_unify_cpairs_fully_inferred ~is_itype ~used ~msg t1 t2 =
+  let since = get_bind_state () in
   let cpairs = try_left_unify_cpairs ~used t1 t2 in
   let rterms = t1 :: t2 :: (extract_terms_from_cpairs cpairs) in
   (match cpairs with
    | None -> ()
    | Some _ ->
+     check_ktype_bindings ~is_itype ~since ;
      if terms_contain_tyvar rterms then
        failwith msg);
   cpairs
 
-let try_right_unify_cpairs_fully_inferred ~msg t1 t2 =
+let try_right_unify_cpairs_fully_inferred ~is_itype ~msg t1 t2 =
+  let since = get_bind_state () in
   let cpairs = try_right_unify_cpairs t1 t2 in
   let rterms = t1 :: t2 :: (extract_terms_from_cpairs cpairs) in
   (match cpairs with
    | None -> ()
    | Some _ ->
+     check_ktype_bindings ~is_itype ~since ;
      if terms_contain_tyvar rterms then
        failwith msg);
   cpairs
@@ -437,7 +446,7 @@ let msg_cannot_fully_infer_prog_clause head body =
     (String.concat "," (List.map term_to_string body))
 
 
-let case_aux ~used ~sr ~clauses ~mutual ~defs ~global_support term =
+let case_aux ~used ~sr ~is_itype ~clauses ~mutual ~defs ~global_support term =
   let support = metaterm_support term in
   let def_case ~wrapper term =
     let make_case ~support ~used (head, body) term =
@@ -445,8 +454,8 @@ let case_aux ~used ~sr ~clauses ~mutual ~defs ~global_support term =
         freshen_def ~sr ~support ~used head body
       in
       let msg = msg_cannot_fully_infer_def_clause head body in
-      match try_left_unify_cpairs_fully_inferred ~used:(fresh_used @ used)
-              ~msg head term with
+      match try_left_unify_cpairs_fully_inferred ~is_itype
+              ~used:(fresh_used @ used) ~msg head term with
       | Some cpairs ->
           let used_head = term_vars_alist Eigen [head; term] in
           let used_body = metaterm_vars_alist Eigen body in
@@ -526,7 +535,7 @@ let case_aux ~used ~sr ~clauses ~mutual ~defs ~global_support term =
                  new_hyps = rewrap_succedent fresh_head :: body }
         end else begin
           let msg = msg_cannot_fully_infer_prog_clause fresh_head fresh_body in
-          match try_left_unify_cpairs_fully_inferred
+          match try_left_unify_cpairs_fully_inferred ~is_itype
                   fresh_head sync_obj.right
                   ~used:(fresh_used @ used) ~msg with
           | Some cpairs ->
@@ -617,9 +626,10 @@ let case_aux ~used ~sr ~clauses ~mutual ~defs ~global_support term =
   | _ ->
       failwith "Cannot perform case-analysis on this kind of formula"
 
-let case ~used ~sr ~clauses ~mutual ~defs ~global_support term =
+let case ~used ~sr ?(is_itype = fun _ -> false) ~clauses ~mutual ~defs
+    ~global_support term =
   let state = get_scoped_bind_state () in
-  try case_aux ~used ~sr ~clauses ~mutual ~defs ~global_support term
+  try case_aux ~used ~sr ~is_itype ~clauses ~mutual ~defs ~global_support term
   with e ->
     set_scoped_bind_state state;
     raise e
@@ -728,7 +738,7 @@ let maybe_select sel l = match sel with
   | Types.Select_named _n ->
       failwith "Cannot select named clauses for inductive predicates"
 
-let unfold_defs ~sr ~mdefs clause_sel ~ts goal r =
+let unfold_defs ~sr ~is_itype ~mdefs clause_sel ~ts goal r =
   let p = term_head_name goal in
   let (mutual, defs) = mdefs in
   let support = term_support goal in
@@ -754,7 +764,7 @@ let unfold_defs ~sr ~mdefs clause_sel ~ts goal r =
       let head = replace_term_vars alist head in
       let head, body = freshen_nameless_def ~sr ~support ~ts head body in
       let msg = msg_cannot_fully_infer_def_clause head body in
-      match try_right_unify_cpairs_fully_inferred ~msg head goal with
+      match try_right_unify_cpairs_fully_inferred ~is_itype ~msg head goal with
       | None -> []
       | Some cpairs ->
           [(get_bind_state (), cpairs, normalize (wrapper body), i)]
@@ -793,7 +803,8 @@ let exclaim msg vars head body =
       (List.map term_to_string body |> String.concat ", ")
   end
 
-let unfold ?(get_clause = fun _ -> None) ~sr ~mdefs ~used clause_sel sol_sel goal0 =
+let unfold ?(get_clause = fun _ -> None) ~sr ?(is_itype = fun _ -> false)
+    ~mdefs ~used clause_sel sol_sel goal0 =
   match goal0 with
   | Pred(_, Smaller _) | Pred(_, Equal _) ->
       failwith "Cannot unfold inductively restricted predicate"
@@ -807,7 +818,7 @@ let unfold ?(get_clause = fun _ -> None) ~sr ~mdefs ~used clause_sel sol_sel goa
         | _::rest -> select_non_cpairs emit rest
         | [] -> emit
       in
-      let unfoldings = unfold_defs ~sr ~mdefs clause_sel ~ts:0 goal r in
+      let unfoldings = unfold_defs ~sr ~is_itype ~mdefs clause_sel ~ts:0 goal r in
       begin match select_non_cpairs [] unfoldings with
       | [] -> failwith "No matching clauses"
       | [case1] -> [case1]
@@ -833,7 +844,7 @@ let unfold ?(get_clause = fun _ -> None) ~sr ~mdefs ~used clause_sel sol_sel goa
                   freshen_nameless_clause ~sr ~support ~ts:0 cl in
                 exclaim "unfold" vars head body ;
                 let msg = msg_cannot_fully_infer_prog_clause head body in
-                match try_right_unify_cpairs_fully_inferred ~msg
+                match try_right_unify_cpairs_fully_inferred ~is_itype ~msg
                         head goal.right with
                 | None ->
                     failwithf "Head of program clause named %S not\
@@ -910,7 +921,8 @@ let satisfies r1 r2 =
     sc means success continuation.
 *)
 
-let search ~depth:n ~hyps ~clauses ~def_unfold ~sr ~retype
+let search ~depth:n ~hyps ~clauses ~def_unfold ~sr
+    ?(is_itype = fun _ -> false) ~retype
     ?(witness=WMagic)
     ?(sc=fun w -> raise (SearchSuccess w)) goal =
 
@@ -951,7 +963,7 @@ let search ~depth:n ~hyps ~clauses ~def_unfold ~sr ~retype
     List.map freshen_clause |>
     List.iter ~guard:unwind_state begin fun (i, (head, body)) ->
       let msg = msg_cannot_fully_infer_prog_clause head body in
-      match try_right_unify_cpairs_fully_inferred ~msg head goal with
+      match try_right_unify_cpairs_fully_inferred ~is_itype ~msg head goal with
       | None -> ()
       | Some cpairs ->
           let sc ws =
@@ -1223,7 +1235,7 @@ let search ~depth:n ~hyps ~clauses ~def_unfold ~sr ~retype
         | _ -> bad_witness ()
       in
       let doit () =
-        unfold_defs ~sr ~mdefs csel ~ts goal r |>
+        unfold_defs ~sr ~is_itype ~mdefs csel ~ts goal r |>
         List.iter begin fun (state, cpairs, body, i) ->
           set_bind_state state ;
           metaterm_aux subn hyps body ts
@@ -1269,11 +1281,12 @@ let some_term_to_restriction t =
   | None -> Irrelevant
   | Some t -> term_to_restriction t
 
-let apply_arrow term args =
+let apply_arrow ~is_itype term args =
   let () = check_restrictions
       (map_args term_to_restriction term)
       (List.map some_term_to_restriction args)
   in
+  let since = get_bind_state () in
   let context_pairs = ref [] in
   let obligations = ref [] in
   let argno = ref 0 in
@@ -1307,6 +1320,7 @@ let apply_arrow term args =
   in
   (* [HACK] reconcile does not produce failure trails *)
   Context.reconcile !context_pairs ;
+  check_ktype_bindings ~is_itype ~since ;
   let result = normalize result in
   let obligations = List.map normalize !obligations in
   let args' = List.fold_left (fun l a ->
@@ -1329,7 +1343,7 @@ let try_with_state_all ~fail f =
         -> set_scoped_bind_state state ; fail
       | e -> set_scoped_bind_state state ; raise e
 
-let apply ?(used_nominals=[]) ~sr term args =
+let apply ?(used_nominals=[]) ~sr ?(is_itype = fun _ -> false) term args =
   let hyp_support = metaterm_support term in
   let support = hyp_support @
                   List.flatten_map (Option.fold ~some:metaterm_support ~none:[]) args in
@@ -1341,7 +1355,8 @@ let apply ?(used_nominals=[]) ~sr term args =
   let process_bindings foralls nablas body =
     match nablas with
     | [] -> (* short circuit *)
-        apply_arrow (freshen_nameless_bindings ~sr ~support ~ts:0 foralls body) args
+        apply_arrow ~is_itype
+          (freshen_nameless_bindings ~sr ~support ~ts:0 foralls body) args
     | _ ->
         let n = List.length nablas in
         let (nabla_ids, nabla_tys) = List.split nablas in
@@ -1361,7 +1376,8 @@ let apply ?(used_nominals=[]) ~sr term args =
         List.find_some begin fun nominals ->
             try_with_state_all ~fail:None (fun () ->
                 List.iter2 (fun ty1 ty2 ->
-                    unify_constraints ~enable_bind:true [(ty1,ty2,def_cinfo)])
+                    unify_constraints ~enable_bind:true ~is_itype
+                      [(ty1,ty2,def_cinfo)])
                   nabla_tys (List.map (tc []) nominals);
                 let support = List.minus support nominals in
                 let raised_body =
@@ -1373,7 +1389,7 @@ let apply ?(used_nominals=[]) ~sr term args =
                 in
                 let permuted_body =
                   replace_metaterm_vars ~tag:Constant alist raised_body in
-                Some (apply_arrow permuted_body args)
+                Some (apply_arrow ~is_itype permuted_body args)
                 )
           end |>
         (function
@@ -1389,7 +1405,7 @@ let apply ?(used_nominals=[]) ~sr term args =
   | Binding(Nabla, nablas, body) ->
       process_bindings [] nablas body
   | Arrow _ ->
-      apply_arrow term args
+      apply_arrow ~is_itype term args
   | term when args = [] ->
       (term, [])
   | _ ->
@@ -1447,12 +1463,12 @@ let rec instantiate_withs term withs =
       (normalize (nabla binders' body), nominals @ used_nominals)
   | _ -> (term, [])
 
-let apply_with ~sr term args withs =
+let apply_with ~sr ?(is_itype = fun _ -> false) term args withs =
   if args = [] && withs = [] then
     (term, [])
   else
   let term, used_nominals = instantiate_withs term withs in
-  apply ~sr (normalize term) args ~used_nominals
+  apply ~sr ~is_itype (normalize term) args ~used_nominals
 
 (* Backchain *)
 
@@ -1467,7 +1483,8 @@ let backchain_check_restrictions hr gr =
         (match r with Smaller _ -> "I" | _ -> "Coi")
   | _ -> ()
 
-let backchain_arrow term goal =
+let backchain_arrow ~is_itype term goal =
+  let since = get_bind_state () in
   let obligations, head = decompose_arrow term in
   backchain_check_restrictions (term_to_restriction head) (term_to_restriction goal) ;
   begin match head, goal with
@@ -1479,6 +1496,7 @@ let backchain_arrow term goal =
       | Unify.UnifyFailure fl -> raise (Unify.UnifyFailure (Unify.FailTrail (1, fl)))
     end
   end ;
+  check_ktype_bindings ~is_itype ~since ;
   let obligations = List.map normalize obligations in
   let tms = term :: goal :: obligations in
   if metaterms_contain_tyvar tms then
@@ -1486,7 +1504,7 @@ let backchain_arrow term goal =
   else
     obligations
 
-let backchain ~sr ?(used_nominals=[]) term goal =
+let backchain ~sr ?(is_itype = fun _ -> false) ?(used_nominals=[]) term goal =
   let support = List.minus (metaterm_support goal) used_nominals in
   match term with
   | Binding(Forall, bindings, Binding(Nabla, nablas, body)) ->
@@ -1503,7 +1521,8 @@ let backchain ~sr ?(used_nominals=[]) term goal =
         try_with_state_all ~fail:None
           (fun () ->
             List.iter2 (fun ty1 ty2 ->
-                unify_constraints ~enable_bind:true [(ty1,ty2,def_cinfo)])
+                unify_constraints ~enable_bind:true ~is_itype
+                  [(ty1,ty2,def_cinfo)])
               nabla_tys (List.map (tc []) nominals);
             let support = List.minus support nominals in
             let raised_body =
@@ -1515,7 +1534,7 @@ let backchain ~sr ?(used_nominals=[]) term goal =
             in
             let permuted_body =
               replace_metaterm_vars ~tag:Constant alist raised_body in
-            Some (backchain_arrow permuted_body goal))
+            Some (backchain_arrow ~is_itype permuted_body goal))
       end |>
       (function
         | Some v -> v
@@ -1523,13 +1542,14 @@ let backchain ~sr ?(used_nominals=[]) term goal =
             failwith "Failed to find instantiations for nabla quantified variables")
 
   | Binding(Forall, bindings, body) ->
-      backchain_arrow (freshen_nameless_bindings ~sr ~support ~ts:0 bindings body) goal
+      backchain_arrow ~is_itype
+        (freshen_nameless_bindings ~sr ~support ~ts:0 bindings body) goal
 
-  | _ -> backchain_arrow term goal
+  | _ -> backchain_arrow ~is_itype term goal
 
-let backchain_with term withs goal =
+let backchain_with ~sr ?(is_itype = fun _ -> false) term withs goal =
   let term, used_nominals = instantiate_withs term withs in
-  backchain term goal ~used_nominals
+  backchain ~sr ~is_itype term goal ~used_nominals
 
 (* Permute nominals *)
 

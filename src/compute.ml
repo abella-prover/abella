@@ -149,6 +149,7 @@ let case_subgoals env (sq : P.sequent) clr =
   try
     ( sq,
       Tactics.case ~used:sq.P.vars ~sr:(Frame.get_sr env)
+        ~is_itype:(Frame.is_itype env)
         ~clauses:(Frame.get_clauses env) ~mutual ~defs
         ~global_support term )
   with e ->

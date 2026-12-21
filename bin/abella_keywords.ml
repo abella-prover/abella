@@ -27,7 +27,7 @@ let category (name, token) =
   | CLOSE | IMPORT | QUERY | QUIT | SET | SHOW | SPECIFICATION ->
       TopBuilt
   | CODEFINE | DEFINE | THEOREM | AXIOM | SSPLIT | SUSPEND | KKIND | TTYPE
-  | AS | BY | RMODULE | REND ->
+  | INDUCTIVE | AS | BY | RMODULE | REND ->
       TopCmd
   | ABBREV | ALL | APPLY | ASSERT | BACKCHAIN | CASE | CLEAR | COIND
   | COMPUTE | CUT | FROM | IND | INST | INTROS | KEEP | LEFT
@@ -39,7 +39,7 @@ let category (name, token) =
       ProofSpec
   | EXISTS | FALSE | FORALL | NABLA | TRUE ->
       Term
-  | KIND | TYPE ->
+  | ITYPE | KIND | TYPE ->
       Sig
   | ACCUMSIG | ACCUM | END | MODULE | SIG ->
       Lprolog

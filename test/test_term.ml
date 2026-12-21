@@ -185,7 +185,7 @@ let binding_tests = [
 
 let substitution_tests =
   let gen name = tybase (Tygenvar name) in
-  let tv name = tybase (Typtr (ref (TV (name, Any, None)))) in
+  let tv name = tybase (Typtr (ref (TV (name, Any, KItype, None)))) in
   let list ty = tybase (Tycons ("list", [ty])) in
   [
       test_case "Gentvar substitution is simultaneous"

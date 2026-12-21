@@ -17,6 +17,10 @@ Changes in 2.1.1-dev from 2.1.0.2
   alpha-beta-eta conversion (including curried prefixes), avoids variable
   capture, and preserves inductive/coinductive restrictions. See
   `examples/rewrite/` for examples.
+* Added mutually recursive theorem blocks
+  (`Theorem first : ..., second : ... .`) that prove the conjunction of
+  their declarations and install each statement as a separate theorem
+  without a joined name or `Split` command.
 
 ### Changes
 
